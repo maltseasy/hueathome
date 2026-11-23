@@ -4,14 +4,16 @@ import { h } from './dom.js';
 const MAX_NAME_LENGTH = 32;
 
 /**
- * A heading showing a name that can be tapped to rename it in place.
+ * A heading showing a name that, while renaming is switched on (setEditable),
+ * can be tapped to rename it in place. The rest of the time it is plain text,
+ * so nobody renames a light by brushing its name.
  *
  * Enter or leaving the box saves; Escape cancels. A new name is shown straight
  * away and kept for a short while, so an older name from the server does not
  * flash back before the rename has gone through.
  */
 export class EditableName {
-  #button = h('button', { type: 'button', class: 'name-button' });
+  #button = h('button', { type: 'button', class: 'name-button', disabled: true });
   #input = h('input', {
     type: 'text',
     class: 'name-input',
@@ -55,6 +57,16 @@ export class EditableName {
     return !this.#input.hidden;
   }
 
+  /** Whether tapping the name opens the rename box. */
+  get editable() {
+    return !this.#button.disabled;
+  }
+
+  setEditable(editable) {
+    if (!editable) this.#close({ save: true });
+    this.#button.disabled = !editable;
+  }
+
   /** Name reported by the server: shown unless a rename is still on its way. */
   update(name) {
     this.#serverName = name;
@@ -70,7 +82,8 @@ export class EditableName {
 
   #show(name) {
     this.#button.textContent = name;
-    this.#button.title = `Rename ${name}`;
+    // The full name, for when it is cut short.
+    this.element.title = name;
     this.#button.setAttribute('aria-label', `Rename ${name}`);
     this.#input.setAttribute('aria-label', `New name for ${name}`);
   }

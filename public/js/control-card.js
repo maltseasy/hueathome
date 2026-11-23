@@ -1,5 +1,6 @@
 import { h } from './dom.js';
 import { HeldInput } from './held-input.js';
+import { touchSlider } from './touch-slider.js';
 
 const MIN_KELVIN = 2000;
 const MAX_KELVIN = 6500;
@@ -16,6 +17,11 @@ function rangeInput(className, min, max, step) {
 export class ControlCard {
   /** @type {{on: HeldInput, brightness?: HeldInput, kelvin?: HeldInput, color?: HeldInput}} */
   inputs = {};
+  /**
+   * The elements to put on the page for the sliders (each wraps its input, see touchSlider).
+   * @type {{brightness?: HTMLElement, kelvin?: HTMLElement}}
+   */
+  sliders = {};
   #onChange;
 
   /**
@@ -35,9 +41,11 @@ export class ControlCard {
     );
     if (capabilities.includes('brightness')) {
       this.inputs.brightness = bind('brightness', rangeInput('slider-brightness', 1, 100, 1));
+      this.sliders.brightness = touchSlider(this.inputs.brightness.element);
     }
     if (capabilities.includes('kelvin')) {
       this.inputs.kelvin = bind('kelvin', rangeInput('slider-temperature', MIN_KELVIN, MAX_KELVIN, 100));
+      this.sliders.kelvin = touchSlider(this.inputs.kelvin.element);
     }
     if (capabilities.includes('color')) {
       this.inputs.color = bind('color', h('input', { type: 'color', class: 'color-input' }));

@@ -43,7 +43,7 @@ export class RoomPanel extends ControlCard {
         this.switchElement(),
       ]),
     ]);
-    if (this.inputs.brightness) this.element.append(this.inputs.brightness.element);
+    if (this.sliders.brightness) this.element.append(this.sliders.brightness);
 
     if (group.type === 'room') {
       this.#grid = new TileGrid({
@@ -74,6 +74,12 @@ export class RoomPanel extends ControlCard {
     super.release();
     this.#name.release();
     this.#grid?.release();
+  }
+
+  /** Switches renaming on or off for the group and its tiles. */
+  setEditing(editing) {
+    this.#name.setEditable(editing);
+    this.#grid?.setEditing(editing);
   }
 
   paint() {

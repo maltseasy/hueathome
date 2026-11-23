@@ -435,6 +435,144 @@ test('a light under "Other lights" can be controlled like any other', async () =
   assert.deepEqual(p.api.commands, [{ kind: 'device', driver: 'hue', id: '4', change: { brightness: 10 } }]);
 });
 
+// ---- tapping a tile ---------------------------------------------------------------------------
+
+test('tapping the top of a tile (not just the small switch) turns the light off and on', async () => {
+  const p = await mount(home());
+  const tile = p.tile('Desk lamp');
+  tile.querySelector('.tile-name').click();
+  assert.equal(controls(tile).power.checked, false);
+  assert.equal(controls(tile).status.textContent, 'Off');
+  await tick(20);
+  tile.querySelector('.swatch').click();
+  assert.equal(controls(tile).power.checked, true);
+  await tick(20);
+  assert.deepEqual(
+    p.api.commands.map((call) => [call.id, call.change]),
+    [
+      ['1', { on: false }],
+      ['1', { on: true }],
+    ],
+  );
+});
+
+test('using the switch itself still sends exactly one command', async () => {
+  const p = await mount(home());
+  const power = controls(p.tile('Plug')).power;
+  power.click();
+  await tick(20);
+  assert.deepEqual(
+    p.api.commands.map((call) => call.change),
+    [{ on: false }],
+  );
+});
+
+test('tapping an unreachable tile does nothing', async () => {
+  const p = await mount(home());
+  p.tile('Hallway').querySelector('.tile-head').click();
+  await tick(20);
+  assert.deepEqual(p.api.commands, []);
+});
+
+test('tapping below the top of a tile (sliders, colour section) does not switch it', async () => {
+  const p = await mount(home());
+  const tile = p.tile('Desk lamp');
+  tile.click();
+  controls(tile).moreToggle.click();
+  await tick(20);
+  assert.deepEqual(p.api.commands, []);
+});
+
+test('tapping a tile switches the room status too', async () => {
+  const p = await mount(home());
+  p.tile('Desk lamp').querySelector('.tile-head').click();
+  assert.equal(controls(p.room('Bedroom')).status.textContent, 'All off');
+  assert.equal(controls(p.room('Bedroom')).power.checked, false);
+});
+
+// ---- sliders under a finger ---------------------------------------------------------------------
+
+test('dragging sideways from anywhere on a slider sets it to where the finger is', async () => {
+  const p = await mount(home());
+  const slider = controls(p.tile('Desk lamp')).brightness;
+  p.touch(slider, [
+    [20, 10],
+    [60, 11],
+    [150, 12],
+  ]);
+  assert.equal(slider.value, '75');
+  assert.equal(controls(p.tile('Desk lamp')).status.textContent, '75%');
+  await tick(30);
+  assert.equal(p.api.commands.at(-1).change.brightness, 75);
+});
+
+test('a tap on a slider jumps to that spot', async () => {
+  const p = await mount(home());
+  const slider = controls(p.room('Bedroom')).brightness;
+  p.touch(slider, [[50, 10]]);
+  assert.equal(slider.value, '26');
+  await tick(20);
+  assert.deepEqual(p.api.commands, [{ kind: 'group', driver: 'hue', id: '10', change: { brightness: 26 } }]);
+});
+
+test('a touch that turns into a scroll changes nothing', async () => {
+  const p = await mount(home());
+  const slider = controls(p.tile('Desk lamp')).brightness;
+  p.touch(slider, [[150, 10]], { end: 'pointercancel' });
+  p.touch(
+    slider,
+    [
+      [150, 10],
+      [153, 60],
+    ],
+    { end: 'pointercancel' },
+  );
+  await tick(20);
+  assert.equal(slider.value, '40');
+  assert.deepEqual(p.api.commands, []);
+});
+
+test('a finger dragged past either end stops at the limit', async () => {
+  const p = await mount(home());
+  const slider = controls(p.tile('Desk lamp')).brightness;
+  p.touch(slider, [
+    [100, 10],
+    [400, 10],
+  ]);
+  assert.equal(slider.value, '100');
+  p.touch(slider, [
+    [100, 10],
+    [-50, 10],
+  ]);
+  assert.equal(slider.value, '1');
+});
+
+test('the temperature slider follows a finger in its own steps', async () => {
+  const p = await mount(home());
+  const slider = controls(p.tile('Desk lamp')).temperature;
+  p.touch(slider, [[100, 10]]);
+  assert.equal(slider.value, '4300');
+});
+
+test('touching the slider of an unreachable light does nothing', async () => {
+  const p = await mount(home());
+  const slider = controls(p.tile('Hallway')).brightness;
+  p.touch(slider, [[20, 10]]);
+  assert.equal(slider.value, '100');
+  assert.deepEqual(p.api.commands, []);
+});
+
+test('a mouse is left to the slider itself', async () => {
+  const p = await mount(home());
+  const slider = controls(p.tile('Desk lamp')).brightness;
+  for (const type of ['pointerdown', 'pointerup']) {
+    const event = new p.window.Event(type, { bubbles: true });
+    Object.assign(event, { pointerId: 1, pointerType: 'mouse', clientX: 150, clientY: 10 });
+    slider.parentElement.dispatchEvent(event);
+  }
+  assert.equal(slider.value, '40');
+});
+
 // ---- renaming ---------------------------------------------------------------------------------
 
 test('renaming a light: tap the name, type, Enter; the new name shows at once and is sent', async () => {
@@ -446,6 +584,44 @@ test('renaming a light: tap the name, type, Enter; the new name shows at once an
   assert.equal(p.doc.activeElement, tile.querySelector('.name-button'));
   await tick();
   assert.deepEqual(p.api.calls, [{ kind: 'rename-device', driver: 'hue', id: '1', name: 'Reading lamp' }]);
+});
+
+test('outside rename mode, a name cannot be opened for renaming', async () => {
+  const p = await mount(home());
+  const tile = p.tile('Desk lamp');
+  tile.querySelector('.name-button').click();
+  assert.equal(p.visible(tile.querySelector('.name-input')), false);
+});
+
+test('in rename mode, tapping a tile does not switch the light', async () => {
+  const p = await mount(home());
+  p.startRenaming();
+  p.tile('Desk lamp').querySelector('.tile-head').click();
+  await tick(20);
+  assert.deepEqual(p.api.commands, []);
+});
+
+test('Done leaves rename mode and saves a name still being typed', async () => {
+  const p = await mount(home());
+  p.startRenaming();
+  const tile = p.tile('Desk lamp');
+  tile.querySelector('.name-button').click();
+  tile.querySelector('.name-input').value = 'Reading lamp';
+  p.$('#edit-names').click();
+  await tick();
+  assert.equal(p.$('#edit-names').textContent, 'Rename');
+  assert.ok(p.$$('.name-button').every((button) => button.disabled));
+  assert.equal(p.visible(tile.querySelector('.name-input')), false);
+  assert.deepEqual(p.api.calls, [{ kind: 'rename-device', driver: 'hue', id: '1', name: 'Reading lamp' }]);
+});
+
+test('rename mode survives refreshes and covers lights that appear later', async () => {
+  const p = await mount(home());
+  p.startRenaming();
+  p.api.state.devices.push({ ...p.api.state.devices[3], id: '9', name: 'New plug' });
+  await p.dashboard.refresh();
+  assert.equal(p.$('#edit-names').textContent, 'Done');
+  assert.equal(p.tile('New plug').querySelector('.name-button').disabled, false);
 });
 
 test('leaving the rename box saves too', async () => {
@@ -507,6 +683,7 @@ test('a rename in progress is not undone by an older name from the server', asyn
 test('typing in the rename box is not disturbed by background refreshes', async () => {
   const p = await mount(home());
   const tile = p.tile('Desk lamp');
+  p.startRenaming();
   tile.querySelector('.name-button').click();
   const box = tile.querySelector('.name-input');
   box.value = 'Half typ';

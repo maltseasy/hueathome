@@ -56,6 +56,9 @@ scripts/service.js       install/remove the macOS login service
 - **The page never rebuilds DOM a person may be touching.** Components are created once and updated in
   place (`reconcile`, `HeldInput`, `EditableName`). No `innerHTML`. This rule exists because a periodic re-render once
   wiped the pairing form mid-use.
+- **Controls are built for fingers first.** The top of a tile is the power button, sliders go through
+  `touchSlider` (drag from anywhere, never change on touch-down because that is how a scroll starts),
+  and anything rare or destructive (renaming) sits behind an explicit mode, not a stray tap.
 - Private state uses `#private` fields. Public methods and non-obvious constants get a short JSDoc/comment
   that says _why_, not what.
 

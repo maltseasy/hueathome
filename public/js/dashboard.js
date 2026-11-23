@@ -25,6 +25,9 @@ export class Dashboard {
   #refreshSeq = 0;
   #renderedSeq = 0;
 
+  #body;
+  #editButton;
+  #editing = false;
   #summary;
   #offline;
   #loading;
@@ -59,6 +62,9 @@ export class Dashboard {
     this.#offline = root.getElementById('offline');
     this.#loading = root.getElementById('loading');
     this.#toast = new Toast(root.getElementById('toast'));
+    this.#body = root.body;
+    this.#editButton = root.getElementById('edit-names');
+    this.#editButton.addEventListener('click', () => this.#setEditing(!this.#editing));
 
     this.#queue = new CommandQueue({
       send: (target, change) =>
@@ -171,6 +177,22 @@ export class Dashboard {
     const configured = state.drivers.some((driver) => driver.configured);
     this.#empty.hidden = !configured || Boolean(failing) || state.devices.length > 0;
     this.#summary.textContent = summarize(state.devices);
+
+    const nothingToRename = state.devices.length + state.groups.length === 0;
+    this.#editButton.hidden = nothingToRename;
+    // Also reaches panels that were only just created.
+    this.#setEditing(this.#editing && !nothingToRename);
+  }
+
+  /** Renaming is a mode, switched on from the header, so names can't be changed by accident. */
+  #setEditing(editing) {
+    this.#editing = editing;
+    this.#editButton.textContent = editing ? 'Done' : 'Rename';
+    this.#editButton.setAttribute('aria-pressed', String(editing));
+    this.#body.classList.toggle('is-editing', editing);
+    for (const card of [...this.#roomPanels.values(), ...this.#zonePanels.values(), this.#otherGrid]) {
+      card.setEditing(editing);
+    }
   }
 
   #renderPanels(container, panels, groups, membersOf) {

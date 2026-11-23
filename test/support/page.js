@@ -214,7 +214,26 @@ export async function mount(state, { refresh = true, ...options } = {}) {
     visible: (node) => Boolean(node) && !node.closest('[hidden]'),
     /** Changes a control the way a person would: sets the value and fires `input`. */
     /** Renames a tile or room the way a person would: tap the name, type, press a key (or leave). */
+    /** Switches rename mode on, as the Rename button in the header does. */
+    startRenaming() {
+      const edit = doc.getElementById('edit-names');
+      if (edit.getAttribute('aria-pressed') !== 'true') edit.click();
+    },
+    /** A finger on a slider: `path` is a list of [x, y] points, on a bar 200px wide starting at x=0. */
+    touch(slider, path, { end = 'pointerup' } = {}) {
+      const wrapper = slider.parentElement;
+      slider.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 30 });
+      const fire = (type, [clientX, clientY]) => {
+        const event = new window.Event(type, { bubbles: true });
+        Object.assign(event, { pointerId: 1, pointerType: 'touch', clientX, clientY });
+        wrapper.dispatchEvent(event);
+      };
+      fire('pointerdown', path[0]);
+      for (const point of path.slice(1)) fire('pointermove', point);
+      fire(end, path.at(-1));
+    },
     rename(node, name, key = 'Enter') {
+      this.startRenaming();
       node.querySelector('.name-button').click();
       const box = node.querySelector('.name-input');
       box.value = name;
@@ -235,7 +254,7 @@ export async function mount(state, { refresh = true, ...options } = {}) {
 /** Shorthand for the controls inside a tile or room panel. */
 export const controls = (node) => ({
   power: node.querySelector(':scope > .tile-head .switch-input, :scope > .room-head .switch-input'),
-  brightness: node.querySelector(':scope > .slider-brightness'),
+  brightness: node.querySelector(':scope > .slider-touch > .slider-brightness'),
   temperature: node.querySelector('.slider-temperature'),
   customColor: node.querySelector('.color-input'),
   presets: [...node.querySelectorAll('.swatch-button')],

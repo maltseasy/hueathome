@@ -8,6 +8,7 @@ export class TileGrid {
   #holdMs;
   #onDeviceChange;
   #onDeviceRename;
+  #editing = false;
 
   /**
    * @param {object} options
@@ -37,6 +38,13 @@ export class TileGrid {
         }),
       update: (tile, device) => tile.update(device),
     });
+    this.setEditing(this.#editing);
+  }
+
+  /** Switches renaming on or off for every tile, including ones added later. */
+  setEditing(editing) {
+    this.#editing = editing;
+    for (const tile of this.tiles) tile.setEditing(editing);
   }
 
   release() {

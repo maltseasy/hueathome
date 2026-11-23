@@ -44,14 +44,19 @@ export class LightTile extends ControlCard {
   constructor(device, { holdMs, onChange, onRename }) {
     super({ capabilities: device.capabilities, holdMs, onChange });
     this.#name = new EditableName({ tag: 'h3', className: 'tile-name', holdMs, onRename });
-    this.element = h('article', { class: 'tile' }, [
-      h('div', { class: 'tile-head' }, [
-        h('span', { class: 'swatch', attrs: { 'aria-hidden': 'true' } }),
-        h('div', { class: 'tile-text' }, [this.#name.element, this.#status]),
-        this.switchElement(),
-      ]),
+    const head = h('div', { class: 'tile-head' }, [
+      h('span', { class: 'swatch', attrs: { 'aria-hidden': 'true' } }),
+      h('div', { class: 'tile-text' }, [this.#name.element, this.#status]),
+      this.switchElement(),
     ]);
-    if (this.inputs.brightness) this.element.append(this.inputs.brightness.element);
+    // The whole top of the tile is a power button: a far bigger target than the switch alone.
+    // (The switch handles its own taps; while renaming, a tap here is meant for the name.)
+    head.addEventListener('click', (event) => {
+      if (this.#name.editable || !this.reachable || event.target.closest('.switch')) return;
+      this.commit({ on: !this.isOn });
+    });
+    this.element = h('article', { class: 'tile' }, [head]);
+    if (this.sliders.brightness) this.element.append(this.sliders.brightness);
     if (this.inputs.kelvin || this.inputs.color) this.#buildMoreControls();
     this.update(device);
   }
@@ -86,6 +91,11 @@ export class LightTile extends ControlCard {
     this.#name.release();
   }
 
+  /** Switches renaming on or off (see EditableName). */
+  setEditing(editing) {
+    this.#name.setEditable(editing);
+  }
+
   setDisabled(disabled) {
     super.setDisabled(disabled);
     if (this.#moreToggle) this.#moreToggle.disabled = disabled;
@@ -107,7 +117,7 @@ export class LightTile extends ControlCard {
 
   #buildMoreControls() {
     const panel = h('div', { class: 'more', id: `more-${nextId++}`, hidden: true });
-    if (this.inputs.kelvin) panel.append(this.inputs.kelvin.element);
+    if (this.sliders.kelvin) panel.append(this.sliders.kelvin);
     if (this.inputs.color) panel.append(this.#buildSwatches());
 
     const label = this.inputs.color ? 'Colour' : 'Temperature';

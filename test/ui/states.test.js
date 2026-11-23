@@ -239,6 +239,7 @@ test('unreachable light: marked, not counted as on, and every control but its na
   assert.equal(controls(tile).status.textContent, 'Unreachable');
   const name = [...tile.querySelectorAll('.name-button, .name-input')];
   assert.ok([...tile.querySelectorAll('input, button')].every((el) => el.disabled || name.includes(el)));
+  p.startRenaming();
   assert.ok(
     name.every((el) => !el.disabled),
     'the name lives on the bridge, so it can still be changed',
@@ -289,15 +290,35 @@ test('every control has a spoken label that names its light or room', async () =
 
 test('names that get cut off are available in full as a tooltip', async () => {
   const p = await mount(home());
-  assert.equal(p.tile('Desk lamp').querySelector('.tile-name button').title, 'Rename Desk lamp');
-  assert.equal(p.room('Bedroom').querySelector('.room-name button').title, 'Rename Bedroom');
+  assert.equal(p.tile('Desk lamp').querySelector('.tile-name').title, 'Desk lamp');
+  assert.equal(p.room('Bedroom').querySelector('.room-name').title, 'Bedroom');
 });
 
-test('every name is a button that says what it does; the rename box stays hidden until used', async () => {
+test('normally names are plain text: they cannot be tapped, and the header offers "Rename"', async () => {
   const p = await mount(home());
+  const edit = p.$('#edit-names');
+  assert.equal(p.visible(edit), true);
+  assert.equal(edit.textContent.trim(), 'Rename');
+  assert.equal(edit.getAttribute('aria-pressed'), 'false');
+  assert.equal(p.doc.body.classList.contains('is-editing'), false);
+  assert.ok(p.$$('.name-button').every((button) => button.disabled));
+});
+
+test('with nothing to rename (unpaired, bridge down) there is no Rename button', async () => {
+  assert.equal((await mount(unpaired())).$('#edit-names').hidden, true);
+  assert.equal((await mount(bridgeDown())).$('#edit-names').hidden, true);
+});
+
+test('rename mode: every name is a button that says what it does; boxes stay hidden until used', async () => {
+  const p = await mount(home());
+  p.startRenaming();
+  assert.equal(p.$('#edit-names').textContent, 'Done');
+  assert.equal(p.$('#edit-names').getAttribute('aria-pressed'), 'true');
+  assert.equal(p.doc.body.classList.contains('is-editing'), true);
   const buttons = p.$$('.name-button');
   assert.equal(buttons.length, 7, 'four lights, two rooms and a zone');
   for (const button of buttons) {
+    assert.equal(button.disabled, false);
     assert.equal(button.getAttribute('aria-label'), `Rename ${button.textContent}`);
     assert.equal(p.visible(button), true);
   }
@@ -307,6 +328,7 @@ test('every name is a button that says what it does; the rename box stays hidden
 test('rename box: holds the current name, limited to 32 characters, and is labelled', async () => {
   const p = await mount(home());
   const tile = p.tile('Desk lamp');
+  p.startRenaming();
   tile.querySelector('.name-button').click();
   const box = tile.querySelector('.name-input');
   assert.equal(p.visible(box), true);
