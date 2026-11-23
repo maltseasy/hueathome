@@ -55,6 +55,9 @@ body {
   font: 16px/1.45 var(--font);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+  /* Stops iOS enlarging text when the phone is turned sideways. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 h1,
@@ -68,6 +71,8 @@ button,
 input {
   font: inherit;
   color: inherit;
+  /* No double-tap zoom on controls, so taps register at once. */
+  touch-action: manipulation;
 }
 
 :focus-visible {
@@ -78,7 +83,8 @@ input {
 .app {
   max-width: 1080px;
   margin: 0 auto;
-  padding: 28px 16px calc(48px + env(safe-area-inset-bottom));
+  padding: calc(28px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    calc(48px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 
 /* ---- Header -------------------------------------------------------------- */
@@ -289,8 +295,10 @@ input {
   cursor: text;
 }
 
-.name-button:hover {
-  background: var(--track);
+@media (hover: hover) {
+  .name-button:hover {
+    background: var(--track);
+  }
 }
 
 .name-input {
@@ -493,9 +501,11 @@ input {
   transition: transform 0.15s;
 }
 
-.swatch-button:hover,
-.swatch-custom:hover {
-  transform: scale(1.1);
+@media (hover: hover) {
+  .swatch-button:hover,
+  .swatch-custom:hover {
+    transform: scale(1.1);
+  }
 }
 
 .swatch-button:disabled {
@@ -640,6 +650,89 @@ input {
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
+}
+
+/* ---- Phones ------------------------------------------------------------------ */
+
+/* Two compact tiles per row, so a room's lights fit on one screen instead of a long scroll. */
+@media (max-width: 520px) {
+  .app {
+    padding-top: calc(20px + env(safe-area-inset-top));
+  }
+
+  .room,
+  .section {
+    margin-top: 24px;
+  }
+
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .zones {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .tile {
+    gap: 12px;
+    padding: 12px;
+  }
+
+  /* Swatch and switch on top, name and status underneath: a name gets the tile's full width. */
+  .tile-head {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    row-gap: 8px;
+  }
+
+  .tile-text {
+    grid-column: 1 / -1;
+    order: 1;
+  }
+
+  .swatch {
+    width: 28px;
+    height: 28px;
+  }
+
+  .tile-name {
+    font-size: 15px;
+  }
+}
+
+/* Fingers need bigger targets than a mouse pointer. */
+@media (pointer: coarse) {
+  :root {
+    --thumb-size: 26px;
+  }
+
+  .slider {
+    height: 34px;
+  }
+
+  .more-toggle {
+    min-height: 36px;
+    font-size: 14px;
+  }
+
+  .swatches {
+    gap: 10px;
+  }
+
+  .swatch-button,
+  .swatch-custom {
+    width: 34px;
+    height: 34px;
+  }
+
+  /* iOS zooms the page when a focused text box has text smaller than 16px. */
+  .name-input {
+    font-size: max(16px, 1em);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

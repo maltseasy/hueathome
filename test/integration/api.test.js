@@ -55,6 +55,18 @@ test('every file the page loads actually exists', async () => {
   for (const url of urls) assert.equal((await app.get(url)).status, 200, url);
 });
 
+test('the page can be added to a phone home screen: manifest and its icons are served', async () => {
+  const manifest = await app.get('/app.webmanifest');
+  assert.equal(manifest.status, 200);
+  assert.match(manifest.headers.get('content-type'), /^application\/manifest\+json/);
+  assert.equal(manifest.body.display, 'standalone');
+  for (const icon of manifest.body.icons) {
+    const res = await fetch(app.base + icon.src);
+    assert.equal(res.status, 200, icon.src);
+    assert.equal(res.headers.get('content-type'), icon.type);
+  }
+});
+
 test('missing files are 404, and nothing outside the public folder is served', async () => {
   for (const url of [
     '/nope.js',
