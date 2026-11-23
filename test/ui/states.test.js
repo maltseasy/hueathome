@@ -210,7 +210,7 @@ test('plain on/off plug: just a switch, status "On"', async () => {
   assert.equal(c.status.textContent, 'On');
   assert.equal(c.brightness, null);
   assert.equal(c.moreToggle, null);
-  assert.equal(tile.querySelectorAll('input').length, 1);
+  assert.equal(tile.querySelectorAll('input:not(.name-input)').length, 1);
 });
 
 test('white light with adjustable temperature: "Temperature" section without colour swatches', async () => {
@@ -231,13 +231,18 @@ test('colour light: "Colour" section has temperature, eight presets and a custom
   assert.ok(c.customColor);
 });
 
-test('unreachable light: marked, not counted as on, and every control is disabled', async () => {
+test('unreachable light: marked, not counted as on, and every control but its name is disabled', async () => {
   const p = await mount(home());
   const tile = p.tile('Hallway');
   assert.ok(tile.classList.contains('is-unreachable'));
   assert.equal(tile.classList.contains('is-on'), false);
   assert.equal(controls(tile).status.textContent, 'Unreachable');
-  assert.ok([...tile.querySelectorAll('input, button')].every((el) => el.disabled));
+  const name = [...tile.querySelectorAll('.name-button, .name-input')];
+  assert.ok([...tile.querySelectorAll('input, button')].every((el) => el.disabled || name.includes(el)));
+  assert.ok(
+    name.every((el) => !el.disabled),
+    'the name lives on the bridge, so it can still be changed',
+  );
 });
 
 test('unreachable light with colour controls: the section toggle and swatches are disabled too', async () => {
@@ -284,8 +289,32 @@ test('every control has a spoken label that names its light or room', async () =
 
 test('names that get cut off are available in full as a tooltip', async () => {
   const p = await mount(home());
-  assert.equal(p.tile('Desk lamp').querySelector('.tile-name').title, 'Desk lamp');
-  assert.equal(p.room('Bedroom').querySelector('.room-name').title, 'Bedroom');
+  assert.equal(p.tile('Desk lamp').querySelector('.tile-name button').title, 'Rename Desk lamp');
+  assert.equal(p.room('Bedroom').querySelector('.room-name button').title, 'Rename Bedroom');
+});
+
+test('every name is a button that says what it does; the rename box stays hidden until used', async () => {
+  const p = await mount(home());
+  const buttons = p.$$('.name-button');
+  assert.equal(buttons.length, 7, 'four lights, two rooms and a zone');
+  for (const button of buttons) {
+    assert.equal(button.getAttribute('aria-label'), `Rename ${button.textContent}`);
+    assert.equal(p.visible(button), true);
+  }
+  for (const box of p.$$('.name-input')) assert.equal(p.visible(box), false);
+});
+
+test('rename box: holds the current name, limited to 32 characters, and is labelled', async () => {
+  const p = await mount(home());
+  const tile = p.tile('Desk lamp');
+  tile.querySelector('.name-button').click();
+  const box = tile.querySelector('.name-input');
+  assert.equal(p.visible(box), true);
+  assert.equal(p.visible(tile.querySelector('.name-button')), false);
+  assert.equal(box.value, 'Desk lamp');
+  assert.equal(box.maxLength, 32);
+  assert.equal(box.getAttribute('aria-label'), 'New name for Desk lamp');
+  assert.equal(p.doc.activeElement, box);
 });
 
 test('names are shown as text, never interpreted as HTML', async () => {

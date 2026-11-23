@@ -1,5 +1,6 @@
 import { ControlCard } from './control-card.js';
 import { h } from './dom.js';
+import { EditableName } from './editable-name.js';
 
 const PRESET_COLORS = [
   ['Red', '#ff5a4d'],
@@ -26,7 +27,7 @@ function kelvinToCss(kelvin) {
 /** One light: name, status, power, brightness, and (if supported) colour and temperature. */
 export class LightTile extends ControlCard {
   #device;
-  #name = h('h3', { class: 'tile-name' });
+  #name;
   #status = h('p', { class: 'tile-status' });
   #moreToggle = null;
   #presetButtons = [];
@@ -38,13 +39,15 @@ export class LightTile extends ControlCard {
    * @param {object} options
    * @param {number} options.holdMs
    * @param {(change: object) => void} options.onChange
+   * @param {(name: string) => void} options.onRename
    */
-  constructor(device, { holdMs, onChange }) {
+  constructor(device, { holdMs, onChange, onRename }) {
     super({ capabilities: device.capabilities, holdMs, onChange });
+    this.#name = new EditableName({ tag: 'h3', className: 'tile-name', holdMs, onRename });
     this.element = h('article', { class: 'tile' }, [
       h('div', { class: 'tile-head' }, [
         h('span', { class: 'swatch', attrs: { 'aria-hidden': 'true' } }),
-        h('div', { class: 'tile-text' }, [this.#name, this.#status]),
+        h('div', { class: 'tile-text' }, [this.#name.element, this.#status]),
         this.switchElement(),
       ]),
     ]);
@@ -64,9 +67,8 @@ export class LightTile extends ControlCard {
 
   update(device) {
     this.#device = device;
-    this.#name.textContent = device.name;
-    this.#name.title = device.name;
-    this.setLabels(device.name);
+    this.#name.update(device.name);
+    this.setLabels(this.#name.value);
     this.syncInputs(device);
     this.setDisabled(!device.reachable);
     if (!this.inputs.color?.held && !this.inputs.kelvin?.held) this.#pendingColor = null;
@@ -77,6 +79,11 @@ export class LightTile extends ControlCard {
     if (change.color) this.#pendingColor = change.color;
     else if (change.kelvin) this.#pendingColor = kelvinToCss(change.kelvin);
     super.applyChange(change);
+  }
+
+  release() {
+    super.release();
+    this.#name.release();
   }
 
   setDisabled(disabled) {

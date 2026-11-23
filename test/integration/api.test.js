@@ -258,6 +258,47 @@ test('invalid changes are rejected before anything reaches the bridge', async ()
   assert.deepEqual(bridge.puts, []);
 });
 
+test('renaming a light and a room saves the name on the bridge and logs it', async (t) => {
+  await pair();
+  t.after(() => {
+    bridge.lights[1].name = 'Desk lamp';
+    bridge.groups[1].name = 'Bedroom';
+  });
+  const light = await app.post('/api/devices/hue/1/name', { name: '  Reading   lamp ' });
+  const room = await app.post('/api/groups/hue/1/name', { name: 'Main bedroom' });
+  assert.deepEqual([light.status, light.body], [200, { ok: true }]);
+  assert.equal(room.status, 200);
+  assert.deepEqual(bridge.puts, [
+    { path: '/lights/1', body: { name: 'Reading lamp' } },
+    { path: '/groups/1', body: { name: 'Main bedroom' } },
+  ]);
+
+  const { body } = await app.get('/api/state');
+  assert.equal(body.devices.find((d) => d.id === '1').name, 'Reading lamp');
+  assert.equal(body.groups[0].name, 'Main bedroom');
+  assert.equal(logged(/INFO {2}\[hub\] Renamed device driver=hue device=1 name="Reading lamp"$/).length, 1);
+  assert.equal(logged(/INFO {2}\[hub\] Renamed group driver=hue group=1 name="Main bedroom"$/).length, 1);
+});
+
+test('invalid names are rejected before anything reaches the bridge', async () => {
+  await pair();
+  for (const body of [{}, { name: '' }, { name: '   ' }, { name: 5 }, { name: 'x'.repeat(33) }, [1]]) {
+    const res = await app.post('/api/devices/hue/1/name', body);
+    assert.equal(res.status, 400, JSON.stringify(body));
+    assert.match(res.body.error, /"name"/);
+  }
+  assert.equal((await app.post('/api/groups/hue/1/name', {})).status, 400);
+  assert.deepEqual(bridge.puts, []);
+});
+
+test('renaming something the bridge does not have is reported with its reason', async () => {
+  await pair();
+  const res = await app.post('/api/devices/hue/999/name', { name: 'Ghost' });
+  assert.equal(res.status, 502);
+  assert.match(res.body.error, /The bridge refused: .*not available/);
+  assert.equal((await app.post('/api/devices/hue/1/nope', { name: 'x' })).status, 404);
+});
+
 test('a command the bridge refuses is reported with its reason', async () => {
   await pair();
   const res = await app.post('/api/devices/hue/999', { on: true });

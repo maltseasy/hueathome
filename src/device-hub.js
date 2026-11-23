@@ -1,5 +1,6 @@
 import { parseChange } from './change.js';
 import { NotFoundError } from './errors.js';
+import { parseName } from './name.js';
 
 const byName = (a, b) => a.name.localeCompare(b.name);
 
@@ -51,6 +52,18 @@ export class DeviceHub {
     const change = parseChange(input);
     await this.#driver(driverId).setGroup(groupId, change);
     this.#log.info('Changed group', { driver: driverId, group: groupId, ...change });
+  }
+
+  async renameDevice(driverId, deviceId, input) {
+    const name = parseName(input);
+    await this.#driver(driverId).renameDevice(deviceId, name);
+    this.#log.info('Renamed device', { driver: driverId, device: deviceId, name });
+  }
+
+  async renameGroup(driverId, groupId, input) {
+    const name = parseName(input);
+    await this.#driver(driverId).renameGroup(groupId, name);
+    this.#log.info('Renamed group', { driver: driverId, group: groupId, name });
   }
 
   async runAction(driverId, actionName, body) {

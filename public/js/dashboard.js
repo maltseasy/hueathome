@@ -86,6 +86,7 @@ export class Dashboard {
     this.#otherGrid = new TileGrid({
       holdMs,
       onDeviceChange: (device, change) => this.#sendDevice(device, change),
+      onDeviceRename: (device, name) => this.#rename('devices', device, name),
     });
     this.#otherSection = h('section', { class: 'section', hidden: true }, [
       this.#otherTitle,
@@ -181,6 +182,8 @@ export class Dashboard {
           onChange: (change) =>
             this.#queue.push({ kind: 'groups', driver: group.driver, id: group.id }, change),
           onDeviceChange: (device, change) => this.#sendDevice(device, change),
+          onRename: (name) => this.#rename('groups', group, name),
+          onDeviceRename: (device, name) => this.#rename('devices', device, name),
         }),
       update: (panel, group) => panel.update(group, membersOf(group)),
     });
@@ -188,6 +191,17 @@ export class Dashboard {
 
   #sendDevice(device, change) {
     this.#queue.push({ kind: 'devices', driver: device.driver, id: device.id }, change);
+  }
+
+  /** Renames are rare one-offs, so they skip the command queue. */
+  async #rename(kind, item, name) {
+    try {
+      if (kind === 'groups') await this.#api.renameGroup(item.driver, item.id, name);
+      else await this.#api.renameDevice(item.driver, item.id, name);
+    } catch (err) {
+      this.#commandFailed(err);
+    }
+    await this.refresh();
   }
 
   /** Show the error, stop pretending the change happened, and re-read the real state. */

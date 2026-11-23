@@ -110,6 +110,13 @@ export class FakeBridge {
     if (method === 'GET' && path === '/groups') return this.#groupsWithState();
     if (method === 'PUT') {
       this.puts.push({ path, body });
+      const named =
+        this.lights[path.match(/^\/lights\/(\w+)$/)?.[1]] ??
+        this.groups[path.match(/^\/groups\/(\w+)$/)?.[1]];
+      if (named) {
+        named.name = body.name;
+        return [{ success: { [`${path}/name`]: body.name } }];
+      }
       const light = this.lights[path.match(/^\/lights\/(\w+)\/state$/)?.[1]];
       const group = this.groups[path.match(/^\/groups\/(\w+)\/action$/)?.[1]];
       if (!light && !group) return error(3, `resource, ${path}, not available`);

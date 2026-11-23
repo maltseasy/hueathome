@@ -259,6 +259,53 @@ input {
   font-size: 13px;
 }
 
+/* ---- Editable name (rooms, zones and tiles) -------------------------------------- */
+
+/* The button truncates instead of the heading, so its hover and focus rings are not clipped. */
+.name {
+  overflow: visible;
+}
+
+.name-button,
+.name-input {
+  display: block;
+  max-width: 100%;
+  /* Negative margin keeps the text aligned with what is around it despite the padding. */
+  margin: -2px -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+}
+
+.name-button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+
+.name-button:hover {
+  background: var(--track);
+}
+
+.name-input {
+  width: calc(100% + 12px);
+  max-width: none;
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--border);
+  /* Tight to the box, so the ring does not cover the status line underneath. */
+  outline-offset: 0;
+}
+
+.room-name .name-input {
+  max-width: 432px;
+}
+
 /* ---- Switch ---------------------------------------------------------------- */
 
 .switch {

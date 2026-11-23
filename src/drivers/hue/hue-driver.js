@@ -126,6 +126,15 @@ export class HueDriver extends Driver {
     await this.#api(`/groups/${encodeURIComponent(id)}/action`, 'PUT', toHueState(change));
   }
 
+  /** Names live on the bridge, so a rename also shows up in the Hue app. */
+  async renameDevice(id, name) {
+    await this.#api(`/lights/${encodeURIComponent(id)}`, 'PUT', { name });
+  }
+
+  async renameGroup(id, name) {
+    await this.#api(`/groups/${encodeURIComponent(id)}`, 'PUT', { name });
+  }
+
   get #pairing() {
     return this.#store.get(STORE_KEY) ?? {};
   }

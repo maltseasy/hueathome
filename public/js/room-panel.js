@@ -1,5 +1,6 @@
 import { ControlCard } from './control-card.js';
 import { h } from './dom.js';
+import { EditableName } from './editable-name.js';
 import { TileGrid } from './tile-grid.js';
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -11,7 +12,7 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
  */
 export class RoomPanel extends ControlCard {
   #group;
-  #name = h('h2', { class: 'room-name' });
+  #name;
   #status = h('p', { class: 'room-status' });
   #grid = null;
 
@@ -22,8 +23,10 @@ export class RoomPanel extends ControlCard {
    * @param {number} options.holdMs
    * @param {(change: object) => void} options.onChange the person changed the whole group
    * @param {(device: object, change: object) => void} options.onDeviceChange the person changed one light
+   * @param {(name: string) => void} options.onRename the person renamed the group
+   * @param {(device: object, name: string) => void} options.onDeviceRename the person renamed one light
    */
-  constructor(group, devices, { holdMs, onChange, onDeviceChange }) {
+  constructor(group, devices, { holdMs, onChange, onDeviceChange, onRename, onDeviceRename }) {
     super({
       capabilities: group.capabilities.filter((capability) => capability === 'brightness'),
       holdMs,
@@ -32,10 +35,11 @@ export class RoomPanel extends ControlCard {
         onChange(change);
       },
     });
+    this.#name = new EditableName({ tag: 'h2', className: 'room-name', holdMs, onRename });
 
     this.element = h('section', { class: 'room' }, [
       h('header', { class: 'room-head' }, [
-        h('div', { class: 'room-text' }, [this.#name, this.#status]),
+        h('div', { class: 'room-text' }, [this.#name.element, this.#status]),
         this.switchElement(),
       ]),
     ]);
@@ -50,6 +54,7 @@ export class RoomPanel extends ControlCard {
           this.inputs.on.force(this.#grid.tiles.some((tile) => tile.isLit));
           this.paint();
         },
+        onDeviceRename,
       });
       this.element.append(this.#grid.element);
     }
@@ -58,9 +63,8 @@ export class RoomPanel extends ControlCard {
 
   update(group, devices) {
     this.#group = group;
-    this.#name.textContent = group.name;
-    this.#name.title = group.name;
-    this.setLabels(group.name);
+    this.#name.update(group.name);
+    this.setLabels(this.#name.value);
     this.syncInputs(group);
     this.#grid?.update(devices);
     this.paint();
@@ -68,6 +72,7 @@ export class RoomPanel extends ControlCard {
 
   release() {
     super.release();
+    this.#name.release();
     this.#grid?.release();
   }
 

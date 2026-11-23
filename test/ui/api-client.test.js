@@ -30,6 +30,8 @@ test('commands are JSON POSTs to the right address, with ids escaped', async () 
   await client.setGroup('hue', '10', { brightness: 5 });
   await client.runAction('hue', 'pair', { ip: '10.0.0.2' });
   await client.runAction('hue', 'unpair');
+  await client.renameDevice('hue', 'a/b', 'Desk lamp');
+  await client.renameGroup('hue', '10', 'Bedroom');
 
   assert.deepEqual(
     requests.map((r) => [r.options.method, r.url, r.options.body]),
@@ -38,6 +40,8 @@ test('commands are JSON POSTs to the right address, with ids escaped', async () 
       ['POST', '/api/groups/hue/10', '{"brightness":5}'],
       ['POST', '/api/drivers/hue/actions/pair', '{"ip":"10.0.0.2"}'],
       ['POST', '/api/drivers/hue/actions/unpair', '{}'],
+      ['POST', '/api/devices/hue/a%2Fb/name', '{"name":"Desk lamp"}'],
+      ['POST', '/api/groups/hue/10/name', '{"name":"Bedroom"}'],
     ],
   );
   assert.equal(requests[0].options.headers['content-type'], 'application/json');

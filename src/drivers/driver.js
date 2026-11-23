@@ -62,6 +62,22 @@ export class Driver {
   }
 
   /**
+   * @param {string} _id
+   * @param {string} _name already validated
+   */
+  async renameDevice(_id, _name) {
+    throw new Error(`${this.constructor.name} must implement renameDevice()`);
+  }
+
+  /**
+   * @param {string} _id
+   * @param {string} _name already validated
+   */
+  async renameGroup(_id, _name) {
+    throw new Error(`${this.constructor.name} must implement renameGroup()`);
+  }
+
+  /**
    * Brand-specific setup operations (pairing and the like), callable from the page by name.
    * @returns {Record<string, (body: object) => Promise<unknown>>}
    */

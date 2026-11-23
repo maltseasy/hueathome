@@ -19,6 +19,18 @@ export class ApiClient {
     return this.#request(`/api/groups/${encodeURIComponent(driver)}/${encodeURIComponent(id)}`, change);
   }
 
+  renameDevice(driver, id, name) {
+    return this.#request(`/api/devices/${encodeURIComponent(driver)}/${encodeURIComponent(id)}/name`, {
+      name,
+    });
+  }
+
+  renameGroup(driver, id, name) {
+    return this.#request(`/api/groups/${encodeURIComponent(driver)}/${encodeURIComponent(id)}/name`, {
+      name,
+    });
+  }
+
   runAction(driver, action, body = {}) {
     return this.#request(
       `/api/drivers/${encodeURIComponent(driver)}/actions/${encodeURIComponent(action)}`,

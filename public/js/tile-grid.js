@@ -7,15 +7,18 @@ export class TileGrid {
   #tiles = new Map();
   #holdMs;
   #onDeviceChange;
+  #onDeviceRename;
 
   /**
    * @param {object} options
    * @param {number} options.holdMs
    * @param {(device: object, change: object) => void} options.onDeviceChange
+   * @param {(device: object, name: string) => void} options.onDeviceRename
    */
-  constructor({ holdMs, onDeviceChange }) {
+  constructor({ holdMs, onDeviceChange, onDeviceRename }) {
     this.#holdMs = holdMs;
     this.#onDeviceChange = onDeviceChange;
+    this.#onDeviceRename = onDeviceRename;
   }
 
   /** @returns {LightTile[]} */
@@ -30,6 +33,7 @@ export class TileGrid {
         new LightTile(device, {
           holdMs: this.#holdMs,
           onChange: (change) => this.#onDeviceChange(device, change),
+          onRename: (name) => this.#onDeviceRename(device, name),
         }),
       update: (tile, device) => tile.update(device),
     });

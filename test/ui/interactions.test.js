@@ -435,6 +435,112 @@ test('a light under "Other lights" can be controlled like any other', async () =
   assert.deepEqual(p.api.commands, [{ kind: 'device', driver: 'hue', id: '4', change: { brightness: 10 } }]);
 });
 
+// ---- renaming ---------------------------------------------------------------------------------
+
+test('renaming a light: tap the name, type, Enter; the new name shows at once and is sent', async () => {
+  const p = await mount(home());
+  const tile = p.tile('Desk lamp');
+  p.rename(tile, 'Reading lamp');
+  assert.equal(tile.querySelector('.tile-name').textContent, 'Reading lamp');
+  assert.equal(p.visible(tile.querySelector('.name-input')), false);
+  assert.equal(p.doc.activeElement, tile.querySelector('.name-button'));
+  await tick();
+  assert.deepEqual(p.api.calls, [{ kind: 'rename-device', driver: 'hue', id: '1', name: 'Reading lamp' }]);
+});
+
+test('leaving the rename box saves too', async () => {
+  const p = await mount(home());
+  p.rename(p.tile('Plug'), 'Fan', 'blur');
+  await tick();
+  assert.deepEqual(p.api.calls, [{ kind: 'rename-device', driver: 'hue', id: '3', name: 'Fan' }]);
+});
+
+test('Escape cancels a rename and sends nothing', async () => {
+  const p = await mount(home());
+  const tile = p.tile('Desk lamp');
+  p.rename(tile, 'Oops', 'Escape');
+  await tick();
+  assert.equal(tile.querySelector('.tile-name').textContent, 'Desk lamp');
+  assert.equal(p.visible(tile.querySelector('.name-input')), false);
+  assert.deepEqual(p.api.calls, []);
+});
+
+test('an empty or unchanged name sends nothing; spaces are tidied', async () => {
+  const p = await mount(home());
+  p.rename(p.tile('Desk lamp'), '   ');
+  p.rename(p.tile('Desk lamp'), ' Desk lamp ');
+  p.rename(p.tile('Plug'), '  Coffee   machine ');
+  await tick();
+  assert.equal(p.tile('Desk lamp').querySelector('.tile-name').textContent, 'Desk lamp');
+  assert.deepEqual(p.api.calls, [{ kind: 'rename-device', driver: 'hue', id: '3', name: 'Coffee machine' }]);
+});
+
+test('renaming a room and a zone sends group renames', async () => {
+  const p = await mount(home());
+  p.rename(p.room('Bedroom'), 'Main bedroom');
+  p.rename(p.room('Upstairs'), 'Top floor');
+  await tick();
+  assert.deepEqual(p.api.calls, [
+    { kind: 'rename-group', driver: 'hue', id: '10', name: 'Main bedroom' },
+    { kind: 'rename-group', driver: 'hue', id: '20', name: 'Top floor' },
+  ]);
+  assert.ok(p.room('Main bedroom'));
+  assert.ok(p.room('Top floor'));
+});
+
+test('renaming an unreachable light works', async () => {
+  const p = await mount(home());
+  p.rename(p.tile('Hallway'), 'Landing');
+  await tick();
+  assert.equal(p.api.calls[0].name, 'Landing');
+});
+
+test('a rename in progress is not undone by an older name from the server', async () => {
+  const p = await mount(home());
+  p.api.commandDelayMs = 30;
+  const tile = p.tile('Desk lamp');
+  p.rename(tile, 'Reading lamp');
+  await p.dashboard.refresh();
+  assert.equal(tile.querySelector('.tile-name').textContent, 'Reading lamp');
+});
+
+test('typing in the rename box is not disturbed by background refreshes', async () => {
+  const p = await mount(home());
+  const tile = p.tile('Desk lamp');
+  tile.querySelector('.name-button').click();
+  const box = tile.querySelector('.name-input');
+  box.value = 'Half typ';
+  await p.dashboard.refresh();
+  await p.dashboard.refresh();
+  assert.equal(tile.querySelector('.name-input'), box, 'must be the same element, not a rebuilt one');
+  assert.equal(box.value, 'Half typ');
+  assert.equal(p.visible(box), true);
+});
+
+test('after a rename the page re-reads the server and follows its name and order', async () => {
+  const p = await mount(home(), { holdMs: 30 });
+  const tile = p.tile('Plug');
+  p.rename(tile, 'Zzz');
+  p.api.state.devices.find((d) => d.id === '3').name = 'Zzz!';
+  await tick(10);
+  assert.equal(tile.querySelector('.tile-name').textContent, 'Zzz');
+  await tick(40);
+  await p.dashboard.refresh();
+  assert.equal(tile.querySelector('.tile-name').textContent, 'Zzz!');
+  assert.equal(controls(tile).power.getAttribute('aria-label'), 'Zzz! power');
+});
+
+test('a failed rename shows the error and puts the old name back', async () => {
+  const p = await mount(home());
+  p.api.renameError = 'The bridge refused: name too long';
+  const tile = p.tile('Desk lamp');
+  p.rename(tile, 'Reading lamp');
+  await tick(10);
+  assert.equal(p.$('#toast').hidden, false);
+  assert.equal(p.$('#toast').textContent, 'The bridge refused: name too long');
+  assert.equal(tile.querySelector('.tile-name').textContent, 'Desk lamp');
+});
+
 // ---- when a command fails --------------------------------------------------------------------
 
 test('command fails: the reason pops up, and the control goes back to the real state', async () => {

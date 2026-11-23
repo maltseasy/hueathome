@@ -103,6 +103,8 @@ export class FakeApi {
   offline = null;
   /** Set to a message to make device and group commands fail. */
   commandError = null;
+  /** Set to a message to make renames fail. */
+  renameError = null;
   /** Called for driver actions; may throw or change `state`. */
   onAction = null;
   /** Artificial delay for commands, to observe overlapping requests. */
@@ -115,7 +117,7 @@ export class FakeApi {
   }
 
   get commands() {
-    return this.calls.filter((call) => call.kind !== 'action');
+    return this.calls.filter((call) => call.kind === 'device' || call.kind === 'group');
   }
 
   async getState() {
@@ -132,10 +134,24 @@ export class FakeApi {
     return this.#command({ kind: 'group', driver, id, change });
   }
 
+  renameDevice(driver, id, name) {
+    return this.#rename({ kind: 'rename-device', driver, id, name });
+  }
+
+  renameGroup(driver, id, name) {
+    return this.#rename({ kind: 'rename-group', driver, id, name });
+  }
+
   async runAction(driver, action, body = {}) {
     this.calls.push({ kind: 'action', driver, action, body });
     await this.onAction?.(action, body);
     return { ok: true };
+  }
+
+  async #rename(call) {
+    this.calls.push(call);
+    await tick(this.commandDelayMs);
+    if (this.renameError) throw new Error(this.renameError);
   }
 
   async #command(call) {
@@ -197,6 +213,14 @@ export async function mount(state, { refresh = true, ...options } = {}) {
     /** True if the element exists and neither it nor an ancestor is hidden. */
     visible: (node) => Boolean(node) && !node.closest('[hidden]'),
     /** Changes a control the way a person would: sets the value and fires `input`. */
+    /** Renames a tile or room the way a person would: tap the name, type, press a key (or leave). */
+    rename(node, name, key = 'Enter') {
+      node.querySelector('.name-button').click();
+      const box = node.querySelector('.name-input');
+      box.value = name;
+      if (key === 'blur') box.dispatchEvent(new window.FocusEvent('blur'));
+      else box.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    },
     input(element, value) {
       if (element.type === 'checkbox') element.checked = value;
       else element.value = String(value);

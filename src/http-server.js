@@ -21,6 +21,8 @@ const CONTENT_TYPES = {
  *   GET  /api/state                                  snapshot of drivers, devices and groups
  *   POST /api/devices/:driver/:id                    change one device
  *   POST /api/groups/:driver/:id                     change a room or zone
+ *   POST /api/devices/:driver/:id/name               rename one device
+ *   POST /api/groups/:driver/:id/name                rename a room or zone
  *   POST /api/drivers/:driver/actions/:action        driver setup, e.g. hue/actions/pair
  *
  * @param {object} deps
@@ -48,6 +50,14 @@ export function createHttpServer({ hub, logger, publicDir }) {
     }
     if (req.method === 'POST' && resource === 'groups' && parts.length === 4) {
       await hub.setGroup(driverId, a, await readJson(req));
+      return json({ ok: true });
+    }
+    if (req.method === 'POST' && resource === 'devices' && b === 'name' && parts.length === 5) {
+      await hub.renameDevice(driverId, a, await readJson(req));
+      return json({ ok: true });
+    }
+    if (req.method === 'POST' && resource === 'groups' && b === 'name' && parts.length === 5) {
+      await hub.renameGroup(driverId, a, await readJson(req));
       return json({ ok: true });
     }
     if (req.method === 'POST' && resource === 'drivers' && a === 'actions' && parts.length === 5) {
