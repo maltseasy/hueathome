@@ -1,0 +1,106 @@
+# hueathome
+
+Self-hosted home lighting control: a Node server on the home Mac talks to devices on the LAN
+(Philips Hue today, other brands later) and serves a web page that any device on the tailnet can open.
+Hobby project: keep it lean. Zero runtime dependencies; dev dependencies are only ESLint, Prettier and jsdom.
+
+## Commands
+
+| Command          | What it does                                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------------------------ |
+| `npm start`      | Run the server (port 8787). Env: `PORT`, `HOST`, `DATA_DIR`, `LOG_LEVEL`.                              |
+| `npm run demo`   | Run against a fake bridge on port 8788, never touching real lights. Modes: `-- unpaired`, `-- broken`. |
+| `npm run check`  | Lint + format check + all tests. **Must pass before every commit.**                                    |
+| `npm test`       | Tests only (`node --test`). One file: `node --test test/ui/states.test.js`.                            |
+| `npm run format` | Apply Prettier.                                                                                        |
+
+## Layout
+
+```
+src/                     server (Node, ES modules)
+  main.js                entry point: wiring only, no logic
+  config.js              every environment variable is read here and nowhere else
+  logger.js              Logger class (levels, scopes)
+  errors.js              AppError and subclasses; each carries its HTTP status
+  change.js              validates untrusted "change" input
+  color.js               colour maths shared by drivers
+  config-store.js        ConfigStore: JSON file with pairing details
+  device-hub.js          DeviceHub: the only thing that knows all drivers
+  http-server.js         routes + static files; talks only to DeviceHub
+  drivers/driver.js      Driver base class and the Device/Group shapes
+  drivers/hue/           HueDriver + Hue <-> neutral state mapping
+public/                  the web page (plain ES modules, no build step)
+  js/dashboard.js        Dashboard: polls and updates the page
+  js/*-card.js, *-tile.js, *-panel.js   one class per visible component
+test/unit                pure logic          test/integration   real server + fake bridge
+test/ui                  the page in jsdom   test/support       fakes and helpers
+scripts/demo.js          demo server
+```
+
+## Architecture rules
+
+- **Dependencies point one way:** `http-server → device-hub → drivers`. Drivers never import from the
+  HTTP layer; the HTTP layer never imports a specific driver. Only `main.js` constructs things.
+- **Constructor injection.** Classes receive their collaborators (`logger`, `store`, `fetch`) as
+  constructor arguments. No module-level state, no singletons, no reading `process.env` outside `config.js`.
+- **Adding a brand** = a new folder in `src/drivers/` with a class extending `Driver`, registered in
+  `main.js`. Drivers return the neutral `Device`/`Group` shapes; brand units never leak past the driver.
+  The page shows controls from `capabilities`, so it should not need changes.
+- **Validate at the edge.** All request input goes through `parseChange` (or equivalent) before a driver
+  sees it. Drivers may assume valid input.
+- **Errors:** throw an `AppError` subclass for anything expected, with a message a person can act on.
+  Anything else is a bug: it becomes a generic 500 and a full error log. Never swallow an error silently.
+- **The page never rebuilds DOM a person may be touching.** Components are created once and updated in
+  place (`reconcile`, `HeldInput`). No `innerHTML`. This rule exists because a periodic re-render once
+  wiped the pairing form mid-use.
+- Private state uses `#private` fields. Public methods and non-obvious constants get a short JSDoc/comment
+  that says _why_, not what.
+
+## Logging
+
+Logging is a feature here: it is how problems on a headless home server get diagnosed.
+
+- Use the injected `Logger` (`logger.child('scope')`). `console.*` is banned by ESLint outside `scripts/`.
+- `info`: things a person did or that changed (paired, light changed, started, bridge recovered).
+  `warn`: something failed but the app carries on (bridge unreachable, failed request).
+  `error`: bugs. `debug`: routine traffic (every poll).
+- Message is a short fixed sentence; variable data goes in fields: `log.info('Changed device', { device, on })`.
+- Never log once per poll for an ongoing condition; log the transition (see `HueDriver.list`).
+- Never log the bridge username/key.
+
+## Testing
+
+- Every behaviour change comes with a test. Bug fixes start with a test that fails without the fix.
+- **Every state the page can show and every interaction has a test** in `test/ui/` (`states.test.js`,
+  `interactions.test.js`). Adding a control or state without one is not done.
+- Server behaviour is tested end to end in `test/integration/` against `FakeBridge`; tests never contact
+  a real bridge or the internet.
+- Test names are plain sentences describing behaviour. Assert on what a person would observe
+  (text, values, requests sent), not on implementation details.
+- For visual changes, also run `npm run demo` and look at the page in Chrome at phone and desktop widths,
+  in light and dark mode, before calling it done. Screenshots are scratch files: never commit them.
+
+## Style
+
+- Prettier and ESLint decide formatting and lint questions; do not argue with them or disable rules inline
+  without a comment explaining why.
+- ES modules, `const` by default, `async`/`await`, early returns. Files are `kebab-case.js`, one class or
+  one topic per file. If a file passes ~250 lines, split it.
+- Name things for what they mean to a person (`reachable`, `kelvin`), units in names or JSDoc.
+  Magic numbers become named constants with the reason.
+- CSS: design tokens (custom properties) at the top of `styles.css`; components use tokens, not raw
+  colours. Must work in light and dark, from 360px wide up, with visible focus states.
+- User-facing text: plain, specific, says what to do next. British spelling in the UI ("colour").
+
+## Repo hygiene and git
+
+- Nothing lands in the repo that is not source, tests, or these docs: no screenshots, logs, scratch
+  scripts, commented-out code, or TODO files. Runtime data lives in `data/` (ignored).
+- Small commits, one purpose each, imperative subject under ~70 chars ("Add Kasa plug driver"),
+  body only when the why is not obvious. Run `npm run check` first. Never commit a failing check.
+- Work on `main` for small changes; use a branch for anything multi-commit or risky.
+
+## Not overkill
+
+No TypeScript build, no framework, no bundler, no database, no Docker, no CI service, no coverage
+thresholds. Add a dependency or a layer only when a concrete problem needs it, and say which problem.
