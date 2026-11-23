@@ -1,0 +1,486 @@
+// Everything a person can do on the page, and what happens when they do.
+
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import { Toast } from '../../public/js/toast.js';
+import { bridgeDown, closePages, controls, home, mount, tick, unpaired } from '../support/page.js';
+
+afterEach(closePages);
+
+const ERROR_LINK_BUTTON = 'Press the round link button on the bridge, then try again within 30 seconds';
+
+// ---- pairing -----------------------------------------------------------------------
+
+test('regression: a bridge IP in the box is not wiped by background refreshes', async () => {
+  const p = await mount(unpaired());
+  const box = p.$('#bridge-ip');
+  box.value = '10.0.0.2';
+  await p.dashboard.refresh();
+  await p.dashboard.refresh();
+  assert.equal(p.$('#bridge-ip'), box, 'must be the same element, not a rebuilt one');
+  assert.equal(box.value, '10.0.0.2');
+});
+
+test('Pair sends the typed address, trimmed', async () => {
+  const p = await mount(unpaired());
+  p.$('#bridge-ip').value = '  10.0.0.2 ';
+  p.submit(p.$('.card-pairing'));
+  await tick();
+  assert.deepEqual(p.api.calls, [
+    { kind: 'action', driver: 'hue', action: 'pair', body: { ip: '10.0.0.2' } },
+  ]);
+});
+
+test('Pair with the box left empty lets the server find the bridge', async () => {
+  const p = await mount(unpaired());
+  p.submit(p.$('.card-pairing'));
+  await tick();
+  assert.deepEqual(p.api.calls[0].body, { ip: '' });
+});
+
+test('pressing Enter in the box pairs without reloading the page', async () => {
+  const p = await mount(unpaired());
+  const event = new p.window.Event('submit', { bubbles: true, cancelable: true });
+  p.$('.card-pairing').dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
+  await tick();
+  assert.equal(p.api.calls.length, 1);
+});
+
+test('while pairing: the button is disabled, says "Pairing…", and extra presses are ignored', async () => {
+  const p = await mount(unpaired());
+  let finish;
+  p.api.onAction = () => new Promise((resolve) => (finish = resolve));
+  const button = p.$('.card-pairing .button');
+
+  p.submit(p.$('.card-pairing'));
+  await tick();
+  assert.equal(button.disabled, true);
+  assert.equal(button.textContent, 'Pairing…');
+  p.submit(p.$('.card-pairing'));
+  await tick();
+  assert.equal(p.api.calls.length, 1);
+
+  finish();
+  await tick(5);
+  assert.equal(button.disabled, false);
+  assert.equal(button.textContent, 'Pair');
+});
+
+test('pairing fails: the reason is shown, stays through refreshes, and you can retry', async () => {
+  const p = await mount(unpaired());
+  p.api.onAction = () => {
+    throw new Error(ERROR_LINK_BUTTON);
+  };
+  p.$('#bridge-ip').value = '10.0.0.2';
+  p.submit(p.$('.card-pairing'));
+  await tick(5);
+
+  const message = p.$('.card-pairing .message');
+  assert.equal(message.textContent, ERROR_LINK_BUTTON);
+  assert.equal(message.getAttribute('role'), 'alert');
+  await p.dashboard.refresh();
+  assert.equal(message.textContent, ERROR_LINK_BUTTON);
+  assert.equal(p.$('#bridge-ip').value, '10.0.0.2');
+  assert.equal(p.$('.card-pairing .button').disabled, false);
+
+  // Second attempt succeeds: the old message is cleared while it runs.
+  p.api.onAction = () => {
+    p.api.state = home();
+  };
+  p.submit(p.$('.card-pairing'));
+  assert.equal(message.textContent, '');
+  await tick(5);
+  assert.equal(p.visible(p.$('.card-pairing')), false);
+  assert.equal(p.$$('.tile').length, 4);
+});
+
+test('pairing succeeds: the card is replaced by the lights straight away', async () => {
+  const p = await mount(unpaired());
+  p.api.onAction = () => {
+    p.api.state = home();
+  };
+  p.submit(p.$('.card-pairing'));
+  await tick(5);
+  assert.equal(p.visible(p.$('.card-pairing')), false);
+  assert.deepEqual(p.texts('.rooms .room-name'), ['Bedroom', 'Office']);
+});
+
+// ---- bridge problem ---------------------------------------------------------------------
+
+test('"Pair again" forgets the bridge and returns to a clean pairing card', async () => {
+  const p = await mount(bridgeDown());
+  p.api.onAction = () => {
+    p.api.state = unpaired();
+  };
+  p.$('.card-problem .button').click();
+  await tick(5);
+  assert.deepEqual(p.api.calls, [{ kind: 'action', driver: 'hue', action: 'unpair', body: {} }]);
+  assert.equal(p.visible(p.$('.card-problem')), false);
+  assert.ok(p.visible(p.$('.card-pairing')));
+  assert.equal(p.$('.card-pairing .message').textContent, '');
+});
+
+test('"Pair again" fails: says why and can be pressed again', async () => {
+  const p = await mount(bridgeDown());
+  p.api.onAction = () => {
+    throw new Error("Can't reach the server");
+  };
+  const button = p.$('.card-problem .button');
+  button.click();
+  await tick(5);
+  assert.equal(p.$('.card-problem .message').textContent, "Can't reach the server");
+  assert.equal(button.disabled, false);
+  assert.ok(p.visible(p.$('.card-problem')));
+});
+
+// ---- one light --------------------------------------------------------------------------
+
+test('switching a light off: looks off at once and sends the command', async () => {
+  const p = await mount(home());
+  const tile = p.tile('Desk lamp');
+  p.input(controls(tile).power, false);
+  assert.equal(tile.classList.contains('is-on'), false);
+  assert.equal(controls(tile).status.textContent, 'Off');
+  await tick();
+  assert.deepEqual(p.api.commands, [{ kind: 'device', driver: 'hue', id: '1', change: { on: false } }]);
+});
+
+test('switching a light on: looks on at once and sends the command', async () => {
+  const p = await mount(home());
+  const tile = p.tile('Ceiling');
+  p.input(controls(tile).power, true);
+  assert.ok(tile.classList.contains('is-on'));
+  assert.equal(controls(tile).status.textContent, '80%');
+  await tick();
+  assert.deepEqual(p.api.commands, [{ kind: 'device', driver: 'hue', id: '2', change: { on: true } }]);
+});
+
+test('switching a plain plug', async () => {
+  const p = await mount(home());
+  p.input(controls(p.tile('Plug')).power, false);
+  assert.equal(controls(p.tile('Plug')).status.textContent, 'Off');
+  await tick();
+  assert.deepEqual(p.api.commands[0], { kind: 'device', driver: 'hue', id: '3', change: { on: false } });
+});
+
+test('moving brightness: status and fill follow, and the value is sent as a number', async () => {
+  const p = await mount(home());
+  const c = controls(p.tile('Desk lamp'));
+  p.input(c.brightness, 90);
+  assert.equal(c.status.textContent, '90%');
+  assert.ok(Math.abs(Number(c.brightness.style.getPropertyValue('--ratio')) - 89 / 99) < 1e-9);
+  await tick();
+  assert.deepEqual(p.api.commands, [{ kind: 'device', driver: 'hue', id: '1', change: { brightness: 90 } }]);
+});
+
+test('moving brightness on a light that is off shows it as on', async () => {
+  const p = await mount(home());
+  const tile = p.tile('Ceiling');
+  p.input(controls(tile).brightness, 35);
+  assert.equal(controls(tile).power.checked, true);
+  assert.ok(tile.classList.contains('is-on'));
+  assert.equal(controls(tile).status.textContent, '35%');
+});
+
+test('a control you just changed is not snapped back by a stale server value', async () => {
+  const p = await mount(home());
+  const c = controls(p.tile('Desk lamp'));
+  p.input(c.brightness, 90);
+  p.input(c.power, false);
+  await p.dashboard.refresh(); // the server still reports brightness 40, on
+  assert.equal(c.brightness.value, '90');
+  assert.equal(c.power.checked, false);
+  assert.equal(p.tile('Desk lamp').classList.contains('is-on'), false);
+});
+
+test('controls you did not touch keep following the server while another is held', async () => {
+  const p = await mount(home());
+  const c = controls(p.tile('Desk lamp'));
+  p.input(c.brightness, 90);
+  p.api.state.devices[1].kelvin = 5000;
+  p.api.state.devices[0].on = true;
+  await p.dashboard.refresh();
+  assert.equal(c.temperature.value, '5000');
+  assert.equal(controls(p.tile('Ceiling')).power.checked, true);
+});
+
+test('once the hold runs out, the server value wins again', async () => {
+  const p = await mount(home(), { holdMs: 30 });
+  const c = controls(p.tile('Desk lamp'));
+  p.input(c.brightness, 90);
+  await tick(50);
+  await p.dashboard.refresh();
+  assert.equal(c.brightness.value, '40');
+});
+
+test('dragging a slider: requests never overlap and the last value always arrives', async () => {
+  const p = await mount(home());
+  p.api.commandDelayMs = 10;
+  const slider = controls(p.tile('Desk lamp')).brightness;
+  for (const value of [50, 55, 60, 65, 70, 75]) p.input(slider, value);
+  await tick(80);
+  const sent = p.api.commands.map((call) => call.change.brightness);
+  assert.equal(sent[0], 50);
+  assert.equal(sent.at(-1), 75);
+  assert.ok(sent.length <= 3, `expected in-between values to be skipped, got ${sent}`);
+  assert.equal(p.api.maxInFlight, 1);
+});
+
+test('changes to different lights are sent independently', async () => {
+  const p = await mount(home());
+  p.api.commandDelayMs = 10;
+  p.input(controls(p.tile('Desk lamp')).power, false);
+  p.input(controls(p.tile('Plug')).power, false);
+  await tick();
+  assert.equal(p.api.inFlight, 2);
+});
+
+test('after commands finish, the page re-reads the real state by itself', async () => {
+  const p = await mount(home());
+  const before = p.api.stateRequests;
+  p.input(controls(p.tile('Desk lamp')).power, false);
+  await tick(40);
+  assert.ok(p.api.stateRequests > before);
+});
+
+// ---- colour and temperature ---------------------------------------------------------------
+
+test('the colour section opens and closes, and says so to screen readers', async () => {
+  const p = await mount(home());
+  const c = controls(p.tile('Desk lamp'));
+  assert.equal(c.more.hidden, true);
+  assert.equal(c.moreToggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(c.moreToggle.getAttribute('aria-controls'), c.more.id);
+
+  c.moreToggle.click();
+  assert.equal(c.more.hidden, false);
+  assert.equal(c.moreToggle.getAttribute('aria-expanded'), 'true');
+
+  c.moreToggle.click();
+  assert.equal(c.more.hidden, true);
+  assert.equal(c.moreToggle.getAttribute('aria-expanded'), 'false');
+});
+
+test('an open colour section stays open through refreshes; each tile has its own', async () => {
+  const p = await mount(home());
+  const desk = controls(p.tile('Desk lamp'));
+  desk.moreToggle.click();
+  await p.dashboard.refresh();
+  assert.equal(desk.more.hidden, false);
+  assert.equal(controls(p.tile('Ceiling')).more.hidden, true);
+  assert.notEqual(desk.more.id, controls(p.tile('Ceiling')).more.id);
+});
+
+test('tapping a preset colour: the tile takes that colour at once and it is sent', async () => {
+  const p = await mount(home());
+  const tile = p.tile('Desk lamp');
+  const blue = controls(tile).presets.find((b) => b.getAttribute('aria-label') === 'Blue');
+  blue.click();
+  assert.equal(tile.style.getPropertyValue('--light'), '#4d7cff');
+  assert.equal(controls(tile).customColor.value, '#4d7cff');
+  await tick();
+  assert.deepEqual(p.api.commands, [
+    { kind: 'device', driver: 'hue', id: '1', change: { color: '#4d7cff' } },
+  ]);
+});
+
+test('every preset sends its own colour', async () => {
+  const p = await mount(home());
+  const presets = controls(p.tile('Desk lamp')).presets;
+  for (const button of presets) {
+    button.click();
+    await tick(20);
+  }
+  assert.deepEqual(
+    p.api.commands.map((call) => call.change.color),
+    presets.map((button) => button.dataset.color),
+  );
+  assert.equal(new Set(p.api.commands.map((call) => call.change.color)).size, 8);
+});
+
+test('picking a custom colour sends it', async () => {
+  const p = await mount(home());
+  const tile = p.tile('Desk lamp');
+  p.input(controls(tile).customColor, '#123456');
+  assert.equal(tile.style.getPropertyValue('--light'), '#123456');
+  await tick();
+  assert.deepEqual(p.api.commands[0].change, { color: '#123456' });
+});
+
+test('moving temperature: sent in kelvin and the tile previews the white', async () => {
+  const p = await mount(home());
+  const tile = p.tile('Desk lamp');
+  p.input(controls(tile).temperature, 6500);
+  assert.equal(tile.style.getPropertyValue('--light'), 'rgb(223 234 255)');
+  await tick();
+  assert.deepEqual(p.api.commands[0].change, { kelvin: 6500 });
+});
+
+test('choosing a colour on a light that is off turns it on', async () => {
+  const state = home();
+  state.devices[1].on = false;
+  const p = await mount(state);
+  const tile = p.tile('Desk lamp');
+  controls(tile).presets[0].click();
+  assert.equal(controls(tile).power.checked, true);
+  assert.ok(tile.classList.contains('is-on'));
+});
+
+test('a previewed colour is kept through stale refreshes, then gives way to the server', async () => {
+  const p = await mount(home(), { holdMs: 30 });
+  const tile = p.tile('Desk lamp');
+  controls(tile).presets[3].click();
+  await p.dashboard.refresh();
+  assert.equal(tile.style.getPropertyValue('--light'), '#5bd66b');
+  await tick(50);
+  p.api.state.devices[1].color = '#5ad56a'; // what the bulb actually settled on
+  await p.dashboard.refresh();
+  assert.equal(tile.style.getPropertyValue('--light'), '#5ad56a');
+});
+
+// ---- rooms and zones ------------------------------------------------------------------------
+
+test('switching a room off: one group command, and all its lights look off at once', async () => {
+  const p = await mount(home());
+  const room = p.room('Bedroom');
+  p.input(controls(room).power, false);
+  assert.equal(room.classList.contains('is-on'), false);
+  assert.equal(controls(room).status.textContent, 'All off');
+  assert.equal(controls(p.tile('Desk lamp')).power.checked, false);
+  assert.equal(p.tile('Desk lamp').classList.contains('is-on'), false);
+  await tick();
+  assert.deepEqual(p.api.commands, [{ kind: 'group', driver: 'hue', id: '10', change: { on: false } }]);
+});
+
+test('switching a room on: all its lights look on at once', async () => {
+  const state = home();
+  state.devices[1].on = false;
+  state.groups[0].on = false;
+  const p = await mount(state);
+  const room = p.room('Bedroom');
+  p.input(controls(room).power, true);
+  assert.equal(controls(room).status.textContent, 'All 2 on');
+  assert.ok(p.tile('Ceiling').classList.contains('is-on'));
+  assert.ok(p.tile('Desk lamp').classList.contains('is-on'));
+  await tick();
+  assert.deepEqual(p.api.commands[0].change, { on: true });
+});
+
+test('room brightness: one group command; every light in it shows the new level and turns on', async () => {
+  const p = await mount(home());
+  const room = p.room('Bedroom');
+  p.input(controls(room).brightness, 25);
+  assert.equal(controls(p.tile('Desk lamp')).brightness.value, '25');
+  assert.equal(controls(p.tile('Ceiling')).brightness.value, '25');
+  assert.equal(controls(p.tile('Ceiling')).power.checked, true);
+  assert.equal(controls(room).status.textContent, 'All 2 on');
+  await tick();
+  assert.deepEqual(p.api.commands, [{ kind: 'group', driver: 'hue', id: '10', change: { brightness: 25 } }]);
+});
+
+test('a room command does not touch lights in other rooms or unreachable lights', async () => {
+  const state = home();
+  state.groups[0].deviceIds.push('4'); // Hallway (unreachable) joins the Bedroom
+  const p = await mount(state);
+  p.input(controls(p.room('Bedroom')).power, false);
+  assert.equal(controls(p.tile('Plug')).power.checked, true);
+  assert.equal(controls(p.tile('Hallway')).power.checked, true);
+  assert.equal(controls(p.tile('Hallway')).status.textContent, 'Unreachable');
+});
+
+test('switching off the last lit light in a room switches the room off; switching one on brings it back', async () => {
+  const p = await mount(home());
+  const room = p.room('Bedroom');
+  p.input(controls(p.tile('Desk lamp')).power, false);
+  assert.equal(controls(room).power.checked, false);
+  assert.equal(controls(room).status.textContent, 'All off');
+  assert.equal(room.classList.contains('is-on'), false);
+
+  p.input(controls(p.tile('Ceiling')).power, true);
+  assert.equal(controls(room).power.checked, true);
+  assert.equal(controls(room).status.textContent, '1 of 2 on');
+  await tick(30);
+  assert.deepEqual(
+    p.api.commands.map((call) => [call.kind, call.id]),
+    [
+      ['device', '1'],
+      ['device', '2'],
+    ],
+    'changing single lights must not send room commands',
+  );
+});
+
+test('zone switch and slider send group commands for the zone', async () => {
+  const p = await mount(home());
+  const zone = p.$('.zones .room');
+  p.input(controls(zone).power, false);
+  assert.equal(controls(zone).status.textContent, 'Off · 2 lights');
+  await tick(20);
+  p.input(controls(zone).brightness, 70);
+  assert.equal(controls(zone).status.textContent, 'On · 2 lights');
+  await tick(20);
+  assert.deepEqual(p.api.commands, [
+    { kind: 'group', driver: 'hue', id: '20', change: { on: false } },
+    { kind: 'group', driver: 'hue', id: '20', change: { brightness: 70 } },
+  ]);
+});
+
+test('a light under "Other lights" can be controlled like any other', async () => {
+  const state = home();
+  state.devices[2].reachable = true;
+  const p = await mount(state);
+  p.input(controls(p.tile('Hallway')).brightness, 10);
+  await tick();
+  assert.deepEqual(p.api.commands, [{ kind: 'device', driver: 'hue', id: '4', change: { brightness: 10 } }]);
+});
+
+// ---- when a command fails --------------------------------------------------------------------
+
+test('command fails: the reason pops up, and the control goes back to the real state', async () => {
+  const p = await mount(home());
+  p.api.commandError = 'The bridge refused: device is unreachable';
+  const tile = p.tile('Desk lamp');
+  p.input(controls(tile).power, false);
+  await tick(40); // command fails, then the page re-reads the state
+
+  const toast = p.$('#toast');
+  assert.equal(toast.hidden, false);
+  assert.equal(toast.textContent, 'The bridge refused: device is unreachable');
+  assert.equal(toast.getAttribute('role'), 'alert');
+  assert.equal(controls(tile).power.checked, true, 'the switch must not keep claiming the light is off');
+  assert.ok(tile.classList.contains('is-on'));
+});
+
+test('room command fails: the room and its lights go back to the real state', async () => {
+  const p = await mount(home());
+  p.api.commandError = 'nope';
+  p.input(controls(p.room('Bedroom')).power, false);
+  await tick(40);
+  assert.equal(controls(p.room('Bedroom')).power.checked, true);
+  assert.equal(controls(p.tile('Desk lamp')).power.checked, true);
+  assert.equal(controls(p.room('Bedroom')).status.textContent, '1 of 2 on');
+});
+
+test('tapping the error message dismisses it', async () => {
+  const p = await mount(home());
+  p.api.commandError = 'nope';
+  p.input(controls(p.tile('Plug')).power, false);
+  await tick(10);
+  p.$('#toast').click();
+  assert.equal(p.$('#toast').hidden, true);
+});
+
+test('the error message goes away by itself, and a new error restarts the clock', async () => {
+  const p = await mount(home());
+  const element = p.$('#toast');
+  const toast = new Toast(element, { durationMs: 30 });
+  toast.show('first');
+  await tick(20);
+  toast.show('second');
+  await tick(20);
+  assert.equal(element.hidden, false);
+  assert.equal(element.textContent, 'second');
+  await tick(25);
+  assert.equal(element.hidden, true);
+});

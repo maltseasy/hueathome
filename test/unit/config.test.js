@@ -12,6 +12,7 @@ test('loadConfig: sensible defaults', () => {
   assert.equal(config.host, '0.0.0.0');
   assert.equal(config.logLevel, 'info');
   assert.equal(path.basename(config.dataDir), 'data');
+  assert.ok(fs.existsSync(path.join(config.publicDir, 'index.html')));
 });
 
 test('loadConfig: reads overrides from the environment', () => {

@@ -36,6 +36,25 @@ const logged = (pattern) => app.logs.filter((line) => pattern.test(line));
 
 // ---- the web page ------------------------------------------------------------
 
+test('serves the page and its assets with the right content types', async () => {
+  const page = await app.get('/');
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('content-type'), /^text\/html/);
+  assert.match(page.body, /<title>Home<\/title>/);
+
+  assert.match((await app.get('/styles.css')).headers.get('content-type'), /^text\/css/);
+  const script = await app.get('/js/main.js');
+  assert.equal(script.status, 200);
+  assert.match(script.headers.get('content-type'), /^text\/javascript/);
+});
+
+test('every file the page loads actually exists', async () => {
+  const page = (await app.get('/')).body;
+  const urls = [...page.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1]);
+  assert.ok(urls.length >= 2);
+  for (const url of urls) assert.equal((await app.get(url)).status, 200, url);
+});
+
 test('missing files are 404, and nothing outside the public folder is served', async () => {
   for (const url of [
     '/nope.js',
@@ -49,6 +68,13 @@ test('missing files are 404, and nothing outside the public folder is served', a
     assert.equal(res.status, 404, url);
     assert.equal(JSON.stringify(res.body).includes('hueathome'), false, url);
   }
+});
+
+test('HEAD works for the page; other methods on files are refused', async () => {
+  const head = await fetch(`${app.base}/`, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+  assert.equal((await app.post('/')).status, 404);
 });
 
 // ---- before pairing ------------------------------------------------------------
