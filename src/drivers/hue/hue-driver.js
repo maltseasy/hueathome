@@ -1,0 +1,177 @@
+import { DeviceError, ValidationError } from '../../errors.js';
+import { Driver } from '../driver.js';
+import { fromHueState, toHueState } from './hue-state.js';
+
+const REQUEST_TIMEOUT_MS = 5000;
+const DISCOVERY_URL = 'https://discovery.meethue.com';
+const ERROR_LINK_BUTTON_NOT_PRESSED = 101;
+const STORE_KEY = 'hue';
+/** Host or IP with an optional port. Keeps the server from being pointed at arbitrary URLs. */
+const BRIDGE_ADDRESS = /^[a-z0-9.-]+(:\d{1,5})?$/i;
+
+/** Philips Hue, through the bridge's local HTTP API (v1) on the home network. */
+export class HueDriver extends Driver {
+  #store;
+  #log;
+  #fetch;
+  #discoveryUrl;
+  /** Last known reachability, so a dead bridge is logged once instead of on every poll. */
+  #reachable = true;
+
+  /**
+   * @param {object} deps
+   * @param {import('../../config-store.js').ConfigStore} deps.store
+   * @param {import('../../logger.js').Logger} deps.logger
+   * @param {typeof fetch} [deps.fetch]
+   * @param {string} [deps.discoveryUrl]
+   */
+  constructor({ store, logger, fetch = globalThis.fetch, discoveryUrl = DISCOVERY_URL }) {
+    super({ id: 'hue', name: 'Philips Hue' });
+    this.#store = store;
+    this.#log = logger;
+    this.#fetch = fetch;
+    this.#discoveryUrl = discoveryUrl;
+  }
+
+  get actions() {
+    return {
+      pair: (body) => this.pair(body.ip),
+      unpair: () => this.unpair(),
+    };
+  }
+
+  status() {
+    const { ip, username } = this.#pairing;
+    return { configured: Boolean(ip && username), ip: ip ?? null };
+  }
+
+  /**
+   * Registers this app with the bridge. The bridge only agrees for 30 seconds
+   * after its link button is pressed.
+   * @param {string} [ip] bridge address; found automatically when blank
+   */
+  async pair(ip) {
+    const address = typeof ip === 'string' && ip.trim() ? ip.trim() : await this.#discover();
+    if (!BRIDGE_ADDRESS.test(address)) {
+      throw new ValidationError(`"${address}" is not a valid address. Use something like 192.168.1.20`);
+    }
+
+    const [result] = await this.#requestJson(`http://${address}/api`, {
+      method: 'POST',
+      body: JSON.stringify({ devicetype: 'hueathome#server' }),
+      unreachable: `Couldn't reach a Hue bridge at ${address}`,
+    });
+    if (result?.error?.type === ERROR_LINK_BUTTON_NOT_PRESSED) {
+      throw new DeviceError('Press the round link button on the bridge, then try again within 30 seconds');
+    }
+    if (!result?.success?.username) {
+      throw new DeviceError(
+        result?.error?.description ?? `The device at ${address} did not respond like a Hue bridge`,
+      );
+    }
+
+    this.#store.set(STORE_KEY, { ip: address, username: result.success.username });
+    this.#reachable = true;
+    this.#log.info('Paired with bridge', { ip: address });
+    return { ok: true };
+  }
+
+  async unpair() {
+    this.#store.delete(STORE_KEY);
+    this.#log.info('Forgot bridge pairing');
+    return { ok: true };
+  }
+
+  async list() {
+    let lights, groups;
+    try {
+      [lights, groups] = await Promise.all([this.#api('/lights'), this.#api('/groups')]);
+    } catch (err) {
+      if (this.#reachable) this.#log.warn('Bridge stopped responding', { error: err.message });
+      this.#reachable = false;
+      throw err;
+    }
+    if (!this.#reachable) this.#log.info('Bridge is responding again');
+    this.#reachable = true;
+
+    const devices = Object.entries(lights).map(([id, light]) => ({
+      driver: this.id,
+      id,
+      name: light.name,
+      reachable: light.state.reachable !== false,
+      ...fromHueState(light.state),
+    }));
+
+    const rooms = Object.entries(groups)
+      .filter(([, group]) => group.type === 'Room' || group.type === 'Zone')
+      .map(([id, group]) => ({
+        driver: this.id,
+        id,
+        name: group.name,
+        type: group.type.toLowerCase(),
+        deviceIds: group.lights,
+        ...fromHueState(group.action),
+        // "action" only remembers the last command sent to the group; "state" reflects the actual lights.
+        on: Boolean(group.state?.any_on),
+      }));
+
+    return { devices, groups: rooms };
+  }
+
+  async setDevice(id, change) {
+    await this.#api(`/lights/${encodeURIComponent(id)}/state`, 'PUT', toHueState(change));
+  }
+
+  async setGroup(id, change) {
+    await this.#api(`/groups/${encodeURIComponent(id)}/action`, 'PUT', toHueState(change));
+  }
+
+  get #pairing() {
+    return this.#store.get(STORE_KEY) ?? {};
+  }
+
+  async #discover() {
+    let bridges = [];
+    try {
+      bridges = await this.#requestJson(this.#discoveryUrl, {});
+    } catch (err) {
+      this.#log.warn('Bridge discovery failed', { error: err.message });
+    }
+    const ip = Array.isArray(bridges) ? bridges[0]?.internalipaddress : undefined;
+    if (!ip) {
+      throw new DeviceError("Couldn't find a bridge automatically. Enter its IP address and try again");
+    }
+    this.#log.info('Discovered bridge', { ip });
+    return ip;
+  }
+
+  /** Calls the paired bridge's API and turns bridge-reported errors into exceptions. */
+  async #api(path, method = 'GET', body) {
+    const { ip, username } = this.#pairing;
+    if (!ip || !username) throw new DeviceError('The Hue bridge is not paired yet');
+
+    const data = await this.#requestJson(`http://${ip}/api/${username}${path}`, {
+      method,
+      body: body && JSON.stringify(body),
+      unreachable: `Couldn't reach the Hue bridge at ${ip}`,
+    });
+    // The bridge answers 200 with a list of per-field results; all failing means the command failed.
+    if (Array.isArray(data) && data.length > 0 && data.every((item) => item.error)) {
+      throw new DeviceError(`The bridge refused: ${data[0].error.description}`);
+    }
+    return data;
+  }
+
+  async #requestJson(url, { unreachable = 'Request failed', ...options }) {
+    try {
+      const response = await this.#fetch(url, {
+        ...options,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      return await response.json();
+    } catch (err) {
+      const reason = err.name === 'TimeoutError' ? 'no response in time' : 'connection failed';
+      throw new DeviceError(`${unreachable} (${reason})`, { cause: err });
+    }
+  }
+}

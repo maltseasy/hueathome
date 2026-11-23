@@ -1,0 +1,124 @@
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { AppError, NotFoundError, ValidationError } from './errors.js';
+
+const MAX_BODY_BYTES = 100_000;
+const CONTENT_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+};
+
+/**
+ * Builds the HTTP server (not yet listening): a JSON API under /api and the static web page.
+ *
+ *   GET  /api/state                                  snapshot of drivers, devices and groups
+ *   POST /api/devices/:driver/:id                    change one device
+ *   POST /api/groups/:driver/:id                     change a room or zone
+ *   POST /api/drivers/:driver/actions/:action        driver setup, e.g. hue/actions/pair
+ *
+ * @param {object} deps
+ * @param {import('./device-hub.js').DeviceHub} deps.hub
+ * @param {import('./logger.js').Logger} deps.logger
+ * @param {string} deps.publicDir
+ */
+export function createHttpServer({ hub, logger, publicDir }) {
+  async function route(req) {
+    const { pathname } = new URL(req.url, 'http://localhost');
+    const parts = splitPath(pathname);
+
+    if (parts[0] !== 'api') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw new NotFoundError('Not found');
+      return serveStatic(publicDir, pathname);
+    }
+
+    const [, resource, driverId, a, b] = parts;
+    if (req.method === 'GET' && resource === 'state' && parts.length === 2) {
+      return json(await hub.state());
+    }
+    if (req.method === 'POST' && resource === 'devices' && parts.length === 4) {
+      await hub.setDevice(driverId, a, await readJson(req));
+      return json({ ok: true });
+    }
+    if (req.method === 'POST' && resource === 'groups' && parts.length === 4) {
+      await hub.setGroup(driverId, a, await readJson(req));
+      return json({ ok: true });
+    }
+    if (req.method === 'POST' && resource === 'drivers' && a === 'actions' && parts.length === 5) {
+      return json((await hub.runAction(driverId, b, await readJson(req))) ?? { ok: true });
+    }
+    throw new NotFoundError('Not found');
+  }
+
+  return http.createServer(async (req, res) => {
+    const startedAt = Date.now();
+    let response;
+    try {
+      response = await route(req);
+    } catch (err) {
+      if (err instanceof AppError) {
+        response = json({ error: err.message }, err.status);
+      } else {
+        logger.error('Unexpected error', {
+          method: req.method,
+          url: req.url,
+          error: err.stack ?? String(err),
+        });
+        response = json({ error: 'Something went wrong on the server' }, 500);
+      }
+    }
+
+    res.writeHead(response.status, { 'content-type': response.type, 'cache-control': 'no-store' });
+    res.end(req.method === 'HEAD' ? undefined : response.body);
+
+    const fields = { method: req.method, url: req.url, status: response.status, ms: Date.now() - startedAt };
+    if (response.status >= 400) logger.warn('Request failed', { ...fields, error: response.error });
+    else logger.debug('Request', fields);
+  });
+}
+
+function json(data, status = 200) {
+  return { status, type: CONTENT_TYPES['.json'], body: JSON.stringify(data), error: data?.error };
+}
+
+function splitPath(pathname) {
+  try {
+    return pathname.split('/').filter(Boolean).map(decodeURIComponent);
+  } catch {
+    throw new ValidationError('Malformed URL');
+  }
+}
+
+async function readJson(req) {
+  let raw = '';
+  for await (const chunk of req) {
+    raw += chunk;
+    if (raw.length > MAX_BODY_BYTES) throw new ValidationError('Request body is too large');
+  }
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new ValidationError('Request body is not valid JSON');
+  }
+}
+
+async function serveStatic(publicDir, pathname) {
+  const relative = pathname === '/' ? 'index.html' : splitPath(pathname).join(path.sep);
+  const file = path.resolve(publicDir, relative);
+  // Never serve anything outside the public folder, whatever the URL says.
+  if (!file.startsWith(publicDir + path.sep)) throw new NotFoundError('Not found');
+  try {
+    const body = await fs.readFile(file);
+    return { status: 200, type: CONTENT_TYPES[path.extname(file)] ?? 'application/octet-stream', body };
+  } catch (err) {
+    if (err.code === 'ENOENT' || err.code === 'EISDIR') throw new NotFoundError('Not found');
+    throw err;
+  }
+}
