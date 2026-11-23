@@ -10,6 +10,9 @@
   "scripts": {
     "start": "node src/main.js",
     "demo": "node scripts/demo.js",
+    "service:install": "node scripts/service.js install",
+    "service:uninstall": "node scripts/service.js uninstall",
+    "service:status": "node scripts/service.js status",
     "test": "node --test",
     "lint": "eslint .",
     "format": "prettier --write .",

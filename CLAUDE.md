@@ -6,13 +6,14 @@ Hobby project: keep it lean. Zero runtime dependencies; dev dependencies are onl
 
 ## Commands
 
-| Command          | What it does                                                                                           |
-| ---------------- | ------------------------------------------------------------------------------------------------------ |
-| `npm start`      | Run the server (port 8787). Env: `PORT`, `HOST`, `DATA_DIR`, `LOG_LEVEL`.                              |
-| `npm run demo`   | Run against a fake bridge on port 8788, never touching real lights. Modes: `-- unpaired`, `-- broken`. |
-| `npm run check`  | Lint + format check + all tests. **Must pass before every commit.**                                    |
-| `npm test`       | Tests only (`node --test`). One file: `node --test test/ui/states.test.js`.                            |
-| `npm run format` | Apply Prettier.                                                                                        |
+| Command                   | What it does                                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `npm start`               | Run the server (port 8787). Env: `PORT`, `HOST`, `DATA_DIR`, `LOG_LEVEL`.                                                 |
+| `npm run demo`            | Run against a fake bridge on port 8788, never touching real lights. Modes: `-- unpaired`, `-- broken`.                    |
+| `npm run check`           | Lint + format check + all tests. **Must pass before every commit.**                                                       |
+| `npm test`                | Tests only (`node --test`). One file: `node --test test/ui/states.test.js`.                                               |
+| `npm run format`          | Apply Prettier.                                                                                                           |
+| `npm run service:install` | Run as a macOS login service (launchd); also `service:status`, `service:uninstall`. Logs: `~/Library/Logs/hueathome.log`. |
 
 ## Layout
 
@@ -23,6 +24,7 @@ src/                     server (Node, ES modules)
   logger.js              Logger class (levels, scopes)
   errors.js              AppError and subclasses; each carries its HTTP status
   change.js              validates untrusted "change" input
+  name.js                validates untrusted names (renaming)
   color.js               colour maths shared by drivers
   config-store.js        ConfigStore: JSON file with pairing details
   device-hub.js          DeviceHub: the only thing that knows all drivers
@@ -35,6 +37,7 @@ public/                  the web page (plain ES modules, no build step)
 test/unit                pure logic          test/integration   real server + fake bridge
 test/ui                  the page in jsdom   test/support       fakes and helpers
 scripts/demo.js          demo server
+scripts/service.js       install/remove the macOS login service
 ```
 
 ## Architecture rules
@@ -51,7 +54,7 @@ scripts/demo.js          demo server
 - **Errors:** throw an `AppError` subclass for anything expected, with a message a person can act on.
   Anything else is a bug: it becomes a generic 500 and a full error log. Never swallow an error silently.
 - **The page never rebuilds DOM a person may be touching.** Components are created once and updated in
-  place (`reconcile`, `HeldInput`). No `innerHTML`. This rule exists because a periodic re-render once
+  place (`reconcile`, `HeldInput`, `EditableName`). No `innerHTML`. This rule exists because a periodic re-render once
   wiped the pairing form mid-use.
 - Private state uses `#private` fields. Public methods and non-obvious constants get a short JSDoc/comment
   that says _why_, not what.

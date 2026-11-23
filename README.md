@@ -2,7 +2,8 @@
 
 Control your home's lights from any device on your tailnet. A small server runs on a computer at
 home, talks to your Philips Hue Bridge over the local network, and serves a web page with your rooms
-and lights: power, brightness, colour and colour temperature.
+and lights: power, brightness, colour and colour temperature. Tap a name to rename a light or room;
+names are saved on the bridge, so the Hue app shows them too.
 
 Built to grow beyond Hue: each brand is a self-contained driver.
 
@@ -31,6 +32,20 @@ tailnet can control the lights. Set `HOST` to this computer's Tailscale IP to li
 | `HOST`      | `0.0.0.0` | Address to listen on                         |
 | `DATA_DIR`  | `./data`  | Where the bridge pairing is saved            |
 | `LOG_LEVEL` | `info`    | `debug`, `info`, `warn`, `error` or `silent` |
+
+## Keep it running
+
+On a Mac, install it as a background service that starts at login and restarts if it stops:
+
+```sh
+npm run service:install      # also run this again after moving the folder or changing PORT/HOST
+npm run service:status
+npm run service:uninstall
+```
+
+Logs go to `~/Library/Logs/hueathome.log`. The service runs while you are logged in, so on a
+headless Mac turn on automatic login. `PORT`, `HOST` and `LOG_LEVEL` set when installing are kept,
+e.g. `HOST=100.x.y.z npm run service:install`.
 
 ## Develop
 
