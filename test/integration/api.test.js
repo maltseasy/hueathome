@@ -755,6 +755,30 @@ test('when the bridge comes back, state recovers and that is logged', async () =
   assert.equal(logged(/INFO {2}\[hue\] Bridge is responding again/).length, 1);
 });
 
+test('a driver bug is kept off the page and logged once with its stack, not on every poll', async (t) => {
+  // A light with no "state" is something the Hue driver does not expect from a bridge.
+  const odd = new FakeBridge({ lights: { 1: { name: 'No state' } }, groups: {} });
+  await odd.start();
+  t.after(() => odd.stop());
+  odd.linkButtonPressed = true;
+  await app.post(PAIR, { ip: odd.address });
+  const bugsLogged = () => logged(/ERROR \[hub\] Driver failed unexpectedly/);
+
+  for (let i = 0; i < 3; i++) {
+    const { status, body } = await app.get('/api/state');
+    assert.equal(status, 200);
+    assert.equal(body.drivers[0].error, 'Something went wrong on the server. Its log has the details');
+  }
+  assert.equal(bugsLogged().length, 1, 'one error, not one per poll');
+  assert.match(bugsLogged()[0], /driver=hue error=.*TypeError.*hue-driver\.js/);
+
+  odd.lights[1].state = { on: true, reachable: true };
+  assert.equal((await app.get('/api/state')).body.drivers[0].error, null);
+  delete odd.lights[1].state;
+  await app.get('/api/state');
+  assert.equal(bugsLogged().length, 2, 'logged again when it comes back after working');
+});
+
 test('routine polling is logged at debug level only', async () => {
   await app.get('/api/state');
   const lines = logged(/\/api\/state/);

@@ -1,5 +1,5 @@
 import { parseChange } from './change.js';
-import { NotFoundError, ValidationError } from './errors.js';
+import { AppError, NotFoundError, ValidationError } from './errors.js';
 import { parseName } from './name.js';
 
 const byName = (a, b) => a.name.localeCompare(b.name);
@@ -8,6 +8,8 @@ const byName = (a, b) => a.name.localeCompare(b.name);
 export class DeviceHub {
   #drivers;
   #log;
+  /** Ids of drivers whose last listing hit a bug, so it is logged once instead of on every poll. */
+  #buggy = new Set();
 
   /**
    * @param {object} deps
@@ -33,8 +35,9 @@ export class DeviceHub {
         const { devices, groups } = await driver.list();
         snapshot.devices.push(...devices);
         snapshot.groups.push(...groups);
+        this.#buggy.delete(driver.id);
       } catch (err) {
-        entry.error = err.message;
+        entry.error = this.#explain(driver.id, err);
       }
     }
     snapshot.devices.sort(byName);
@@ -76,6 +79,22 @@ export class DeviceHub {
       throw new ValidationError('Expected a JSON object');
     }
     return actions[actionName](body);
+  }
+
+  /**
+   * What the page is told when a driver could not list its devices. An expected failure carries
+   * a message meant for a person. Anything else is a bug: logged in full and kept off the page.
+   */
+  #explain(driverId, err) {
+    if (err instanceof AppError) {
+      this.#buggy.delete(driverId);
+      return err.message;
+    }
+    if (!this.#buggy.has(driverId)) {
+      this.#log.error('Driver failed unexpectedly', { driver: driverId, error: err?.stack ?? String(err) });
+      this.#buggy.add(driverId);
+    }
+    return 'Something went wrong on the server. Its log has the details';
   }
 
   #driver(id) {
