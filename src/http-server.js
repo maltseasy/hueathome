@@ -1,7 +1,13 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { AppError, NotFoundError, ValidationError } from './errors.js';
+import {
+  AppError,
+  ForbiddenError,
+  NotFoundError,
+  UnsupportedMediaTypeError,
+  ValidationError,
+} from './errors.js';
 
 const MAX_BODY_BYTES = 100_000;
 const CONTENT_TYPES = {
@@ -16,6 +22,13 @@ const CONTENT_TYPES = {
 };
 /** readFile failures that only mean "this URL does not name a file here". */
 const NO_SUCH_FILE_CODES = new Set(['ENOENT', 'EISDIR', 'ENOTDIR', 'ENAMETOOLONG']);
+/**
+ * Addresses this server answers to: a name without a dot (localhost, or this computer's short
+ * name), a Bonjour (.local) or Tailscale (.ts.net) name, or an IP address, each with an optional
+ * port. An outsider cannot point any of these somewhere else. Any other name could be a website's
+ * own, aimed at this server so that the site's page counts as this one (DNS rebinding).
+ */
+const OWN_HOST = /^([\w-]+|[\w.-]+\.(local|ts\.net)|\d+(\.\d+){3}|\[[0-9a-f:.]+\])(:\d+)?$/i;
 
 /**
  * Builds the HTTP server (not yet listening): a JSON API under /api and the static web page.
@@ -27,6 +40,8 @@ const NO_SUCH_FILE_CODES = new Set(['ENOENT', 'EISDIR', 'ENOTDIR', 'ENAMETOOLONG
  *   POST /api/groups/:driver/:id/name                rename a room or zone
  *   POST /api/drivers/:driver/actions/:action        driver setup, e.g. hue/actions/pair
  *
+ * POST bodies are JSON and must say so (Content-Type: application/json); see refuseOtherWebsites.
+ *
  * @param {object} deps
  * @param {import('./device-hub.js').DeviceHub} deps.hub
  * @param {import('./logger.js').Logger} deps.logger
@@ -34,6 +49,7 @@ const NO_SUCH_FILE_CODES = new Set(['ENOENT', 'EISDIR', 'ENOTDIR', 'ENAMETOOLONG
  */
 export function createHttpServer({ hub, logger, publicDir }) {
   async function route(req) {
+    refuseOtherWebsites(req);
     const pathname = parsePathname(req.url);
     const parts = splitPath(pathname);
 
@@ -97,6 +113,38 @@ export function createHttpServer({ hub, logger, publicDir }) {
 
 function json(data, status = 200) {
   return { status, type: CONTENT_TYPES['.json'], body: JSON.stringify(data), error: data?.error };
+}
+
+/**
+ * There is no login, so the browser's same-origin rule is all that keeps a website someone has
+ * open from driving the lights through their browser. These checks close the ways around it.
+ * Requests with no Origin (curl, scripts) pass: they are not a browser acting for another site.
+ */
+function refuseOtherWebsites(req) {
+  const host = (req.headers.host ?? '').toLowerCase();
+  if (!OWN_HOST.test(host)) {
+    throw new ForbiddenError(
+      `"${host}" is not an address this server answers to. Open the page by this computer's ` +
+        'short name (no dots), its .local or .ts.net name, or its IP address',
+    );
+  }
+  if (req.method !== 'POST') return;
+
+  // A browser says which page a command comes from: it has to be the one served here.
+  const { origin } = req.headers;
+  if (origin !== undefined && !(URL.canParse(origin) && new URL(origin).host === host)) {
+    throw new ForbiddenError(
+      `This request came from another site (${origin}). ` +
+        'Commands are only accepted from the page this server serves',
+    );
+  }
+  // A browser posts forms and plain text for any site, but JSON only if the server says it may,
+  // and this one never does.
+  if (!/^application\/json/i.test(req.headers['content-type'] ?? '')) {
+    throw new UnsupportedMediaTypeError(
+      'Send the body as JSON, with the header Content-Type: application/json',
+    );
+  }
 }
 
 function parsePathname(url) {

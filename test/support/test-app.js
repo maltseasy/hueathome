@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -43,19 +44,21 @@ export async function startTestApp({ discoveryUrl, dataDir } = {}) {
     logs,
     get: (pathname) => request(pathname),
     post: (pathname, body = {}) =>
-      request(pathname, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }),
+      request(pathname, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      }),
     /**
      * Sends a request exactly as given, which fetch cannot do: any Host or Origin header, and a
      * body handed over piece by piece (pass an iterable of pieces).
      */
-    send: (method, pathname, { headers = {}, body = [] } = {}) =>
-      new Promise((resolve, reject) => {
-        const req = http.request(base + pathname, { method, headers }, (res) => {
-          text(res).then((raw) => resolve({ status: res.statusCode, body: parse(raw) }), reject);
-        });
-        req.on('error', reject);
-        Readable.from(body).pipe(req);
-      }),
+    async send(method, pathname, { headers = {}, body = [] } = {}) {
+      const req = http.request(base + pathname, { method, headers });
+      Readable.from(body).pipe(req);
+      const [res] = await once(req, 'response');
+      return { status: res.statusCode, headers: res.headers, body: parse(await text(res)) };
+    },
     async stop() {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));

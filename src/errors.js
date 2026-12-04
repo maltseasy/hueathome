@@ -14,9 +14,19 @@ export class ValidationError extends AppError {
   status = 400;
 }
 
+/** The request reached the server in a way it does not serve (wrong address, another website). */
+export class ForbiddenError extends AppError {
+  status = 403;
+}
+
 /** The thing being addressed does not exist. */
 export class NotFoundError extends AppError {
   status = 404;
+}
+
+/** The request body is not in the format the API takes. */
+export class UnsupportedMediaTypeError extends AppError {
+  status = 415;
 }
 
 /** A device or bridge refused the command or could not be reached. */

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { text } from 'node:stream/consumers';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { createHttpServer } from '../../src/http-server.js';
@@ -446,6 +447,164 @@ test('after a request that was too large, the next one on the same connection is
   assert.match(tooLarge.body.error, /too large/);
   // Node keeps the connection open and reuses it here, as a browser would.
   assert.equal((await app.send('GET', '/api/state')).status, 200);
+});
+
+// ---- other websites -------------------------------------------------------------------
+// There is no login. What stops a website that is open in someone's browser from driving the
+// lights is that the server answers only to its own addresses, takes commands only from its
+// own page, and takes them only as JSON, which a browser will not send for another site.
+
+const LIGHT = '/api/devices/hue/1';
+const UNPAIR = '/api/drivers/hue/actions/unpair';
+const TURN_ON = JSON.stringify({ on: true });
+const stillPaired = async () => (await app.get('/api/state')).body.drivers[0].configured;
+
+test('the page and curl can use the API by short name, IP address or localhost', async () => {
+  await pair();
+  const hosts = [
+    'localhost:8787',
+    'some-mac:8787',
+    'some-mac',
+    'Some-Mac:8787',
+    '10.0.0.2:8787',
+    '100.64.0.2:8787',
+    '[::1]:8787',
+    '[fd00::2]:8787',
+    'some-mac.local:8787',
+    'some-mac.example-tailnet.ts.net:8787',
+  ];
+  for (const host of hosts) {
+    const page = await app.send('GET', '/', { headers: { host } });
+    const state = await app.send('GET', '/api/state', { headers: { host } });
+    // curl sends no Origin; the page's browser sends the address the page was opened at.
+    const curl = { host, ...JSON_BODY };
+    const browser = { ...curl, origin: `http://${host.toLowerCase()}` };
+    const fromCurl = await app.send('POST', LIGHT, { headers: curl, body: TURN_ON });
+    const fromPage = await app.send('POST', LIGHT, { headers: browser, body: TURN_ON });
+    assert.deepEqual(
+      [page.status, state.status, fromCurl.status, fromPage.status],
+      [200, 200, 200, 200],
+      host,
+    );
+  }
+  assert.equal(bridge.puts.length, hosts.length * 2);
+});
+
+test('the page still works behind an HTTPS proxy, and JSON may say its character set', async () => {
+  await pair();
+  const host = 'some-mac.example-tailnet.ts.net';
+  for (const type of ['application/json; charset=utf-8', 'Application/JSON']) {
+    const headers = { host, origin: `https://${host}`, 'content-type': type };
+    assert.equal((await app.send('POST', LIGHT, { headers, body: TURN_ON })).status, 200, type);
+  }
+});
+
+test('an address that could belong to another website is refused, even for reading', async () => {
+  await pair();
+  for (const host of [
+    'evil.example',
+    'evil.example:8787',
+    'localhost.evil.example:8787',
+    'some-mac.local.evil.example',
+    '10.0.0.2.evil.example:8787',
+    'evil-ts.net',
+    'ts.net.evil.example',
+  ]) {
+    // The other site's page would be "the page" here: same address in Host and Origin.
+    const browser = { host, origin: `http://${host}`, ...JSON_BODY };
+    const replies = [
+      await app.send('GET', '/', { headers: { host } }),
+      await app.send('GET', '/api/state', { headers: { host } }),
+      await app.send('POST', LIGHT, { headers: browser, body: TURN_ON }),
+      await app.send('POST', UNPAIR, { headers: browser, body: '{}' }),
+    ];
+    for (const { status, body } of replies) {
+      assert.equal(status, 403, host);
+      assert.match(body.error, /short name .* or its IP address$/, 'says how to open the page instead');
+      assert.equal('drivers' in body, false, 'no state is given away');
+    }
+  }
+  assert.deepEqual(bridge.puts, []);
+  assert.equal(await stillPaired(), true);
+});
+
+test('a request that does not say which address it is for is refused', async () => {
+  const { hostname, port } = new URL(app.base);
+  const socket = net.connect(port, hostname);
+  socket.end('GET /api/state HTTP/1.0\r\n\r\n');
+  assert.match(await text(socket), /^HTTP\/1\.1 403 /);
+});
+
+test('a command sent by another website is refused and never reaches the bridge', async () => {
+  await pair();
+  const host = 'some-mac:8787';
+  for (const origin of [
+    'https://evil.example',
+    'http://evil.example:8787',
+    'http://localhost:8787',
+    'http://some-mac:9999',
+    'http://some-mac',
+    'null',
+  ]) {
+    const headers = { host, origin, ...JSON_BODY };
+    for (const [url, body] of [
+      [LIGHT, TURN_ON],
+      [UNPAIR, '{}'],
+    ]) {
+      const res = await app.send('POST', url, { headers, body });
+      assert.equal(res.status, 403, origin);
+      assert.match(res.body.error, /another site .* only accepted from the page this server serves$/);
+    }
+  }
+  assert.deepEqual(bridge.puts, []);
+  assert.equal(await stillPaired(), true);
+});
+
+test('a command that is not sent as JSON, as a web form would send it, is refused', async () => {
+  await pair();
+  for (const type of [
+    'text/plain',
+    'text/plain;charset=UTF-8',
+    'application/x-www-form-urlencoded',
+    'multipart/form-data; boundary=x',
+    undefined,
+  ]) {
+    const res = await app.send('POST', LIGHT, {
+      headers: type ? { 'content-type': type } : {},
+      body: TURN_ON,
+    });
+    assert.equal(res.status, 415, type);
+    assert.match(res.body.error, /Content-Type: application\/json/);
+  }
+  // A form with no fields, or a script that posts nothing: no body and no content type at all.
+  assert.equal((await app.send('POST', UNPAIR)).status, 415);
+  assert.equal((await app.send('POST', SEARCH)).status, 415);
+  assert.deepEqual(bridge.puts, []);
+  assert.equal(bridge.searches, 0);
+  assert.equal(await stillPaired(), true);
+});
+
+test('a browser asking permission to send JSON for another website is given none', async () => {
+  const headers = { origin: 'https://evil.example', 'access-control-request-method': 'POST' };
+  const res = await app.send('OPTIONS', LIGHT, { headers });
+  assert.equal(res.status, 404);
+  assert.deepEqual(
+    Object.keys(res.headers).filter((name) => name.startsWith('access-control-')),
+    [],
+  );
+});
+
+test('a refused request is logged as a warning with its reason, not as a server error', async () => {
+  await app.send('GET', '/api/state', { headers: { host: 'evil.example' } });
+  await app.send('POST', LIGHT, { headers: { origin: 'https://evil.example', ...JSON_BODY }, body: TURN_ON });
+  await app.send('POST', LIGHT, { headers: { 'content-type': 'text/plain' }, body: TURN_ON });
+
+  const warnings = logged(/WARN {2}\[http\] Request failed /);
+  assert.equal(warnings.length, 3);
+  assert.match(warnings[0], /status=403 .*error=.*evil\.example.* is not an address this server answers to/);
+  assert.match(warnings[1], /status=403 .*error=.*another site \(https:\/\/evil\.example\)/);
+  assert.match(warnings[2], /status=415 .*error=.*Content-Type: application\/json/);
+  assert.equal(logged(/ERROR/).length, 0);
 });
 
 // ---- when things break ----------------------------------------------------------------
