@@ -30,15 +30,26 @@ If you leave the "Bridge IP address" box blank when pairing, the server finds th
 Philips' discovery service (`discovery.meethue.com`). That is the only request it ever sends to the
 internet; type the bridge's IP address instead to keep everything on your network.
 
-The server listens on every network interface and has no login, so anyone on your home network or
-tailnet can control the lights. Set `HOST` to this computer's Tailscale IP to limit it to the tailnet.
-
 | Variable    | Default   | Meaning                                      |
 | ----------- | --------- | -------------------------------------------- |
 | `PORT`      | `8787`    | Port to listen on                            |
 | `HOST`      | `0.0.0.0` | Address to listen on                         |
 | `DATA_DIR`  | `./data`  | Where the bridge pairing is saved            |
 | `LOG_LEVEL` | `info`    | `debug`, `info`, `warn`, `error` or `silent` |
+
+## Security
+
+There is no login. By default the server listens on every network interface, so anyone on your home
+network or tailnet can open the page and do everything it offers: control, rename and add lights, forget
+the bridge pairing and pair again. Set `HOST` to this computer's Tailscale IP to limit it to the tailnet.
+Traffic is plain HTTP: do not forward the port to the internet.
+
+Requests that another website makes through a browser on your network are refused. The server answers
+only when addressed by this computer's short name, a `.local` or `.ts.net` name, or an IP address (any
+other name gets a 403), and it takes commands only as JSON and, from a browser, only from its own page.
+
+That check is only about browsers. A person or program on your network can still send commands directly,
+for example `curl` with the header `Content-Type: application/json`.
 
 ## Keep it running
 
