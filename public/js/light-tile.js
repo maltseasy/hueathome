@@ -1,4 +1,4 @@
-import { ControlCard } from './control-card.js';
+import { ControlCard, MAX_KELVIN, MIN_KELVIN } from './control-card.js';
 import { h } from './dom.js';
 import { EditableName } from './editable-name.js';
 
@@ -13,13 +13,15 @@ const PRESET_COLORS = [
   ['Pink', '#ff5cb8'],
 ];
 
+// The same two whites the server uses (see kelvinToHex in src/color.js). Keep them in step, or a
+// tile changes colour when the server's value replaces the preview.
 const WARM_WHITE = [255, 171, 94]; // ~2000K
 const COOL_WHITE = [223, 234, 255]; // ~6500K
 let nextId = 0;
 
 /** Approximate on-screen colour for a white temperature, for instant feedback while dragging. */
 function kelvinToCss(kelvin) {
-  const t = Math.min(1, Math.max(0, (kelvin - 2000) / 4500));
+  const t = Math.min(1, Math.max(0, (kelvin - MIN_KELVIN) / (MAX_KELVIN - MIN_KELVIN)));
   const [r, g, b] = WARM_WHITE.map((warm, i) => Math.round(warm + (COOL_WHITE[i] - warm) * t));
   return `rgb(${r} ${g} ${b})`;
 }

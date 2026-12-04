@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { Toast } from '../../public/js/toast.js';
+import { kelvinToHex } from '../../src/color.js';
 import { bridgeDown, closePages, controls, home, mount, tick, unpaired } from '../support/page.js';
 
 afterEach(closePages);
@@ -315,6 +316,17 @@ test('moving temperature: sent in kelvin and the tile previews the white', async
   assert.equal(tile.style.getPropertyValue('--light'), 'rgb(223 234 255)');
   await tick();
   assert.deepEqual(p.api.commands[0].change, { kelvin: 6500 });
+});
+
+test('the white previewed for a temperature is the white the server reports for it', async () => {
+  const p = await mount(home());
+  const tile = p.tile('Desk lamp');
+  const slider = controls(tile).temperature;
+  const asCss = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(' ')})`;
+  for (let kelvin = Number(slider.min); kelvin <= Number(slider.max); kelvin += Number(slider.step)) {
+    p.input(slider, kelvin);
+    assert.equal(tile.style.getPropertyValue('--light'), asCss(kelvinToHex(kelvin)), `at ${kelvin} K`);
+  }
 });
 
 test('choosing a colour on a light that is off turns it on', async () => {

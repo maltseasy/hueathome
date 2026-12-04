@@ -64,11 +64,13 @@ export function xyToHex(x, y) {
   return rgbToHex(...linear.map(gamma));
 }
 
-const COOL_WHITE = [0.93, 0.96, 1.0]; // ~6500K
-const WARM_WHITE = [1.0, 0.69, 0.39]; // ~2000K
+// The same two whites the page previews with (see kelvinToCss in public/js/light-tile.js), in its
+// 0-255 channels. Keep them in step, or a tile changes colour when this value replaces the preview.
+const COOL_WHITE = [223, 234, 255]; // ~6500K
+const WARM_WHITE = [255, 171, 94]; // ~2000K
 
 /** Approximate on-screen colour of white light at a given temperature. */
 export function kelvinToHex(kelvin) {
   const t = clamp((kelvin - 2000) / (6500 - 2000), 0, 1);
-  return rgbToHex(...WARM_WHITE.map((warm, i) => warm + (COOL_WHITE[i] - warm) * t));
+  return rgbToHex(...WARM_WHITE.map((warm, i) => (warm + (COOL_WHITE[i] - warm) * t) / 255));
 }

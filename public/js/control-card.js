@@ -2,8 +2,8 @@ import { h } from './dom.js';
 import { HeldInput } from './held-input.js';
 import { touchSlider } from './touch-slider.js';
 
-const MIN_KELVIN = 2000;
-const MAX_KELVIN = 6500;
+export const MIN_KELVIN = 2000;
+export const MAX_KELVIN = 6500;
 
 function rangeInput(className, min, max, step) {
   return h('input', { type: 'range', class: `slider ${className}`, min, max, step });
