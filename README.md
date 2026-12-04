@@ -56,6 +56,9 @@ npm run demo     # the page against a fake bridge, on http://localhost:8788
 npm run check    # lint, format check and tests
 ```
 
+The dev tools need a newer Node.js than the server does: 22.22.2 or later in the 22 line, 24.15 or
+later in the 24 line, or 26 and up (the range jsdom supports).
+
 `npm run demo -- unpaired` shows the first-run pairing screen and `npm run demo -- broken` shows an
 unreachable bridge.
 
