@@ -66,13 +66,13 @@ if (process.platform !== 'darwin') {
   console.error('The service scripts only support macOS.');
   process.exit(1);
 }
-const command = commands[process.argv[2]];
-if (!command) {
+const commandName = process.argv[2];
+if (!Object.hasOwn(commands, commandName)) {
   console.error(`Usage: node scripts/service.js <${Object.keys(commands).join('|')}>`);
   process.exit(1);
 }
 try {
-  await command();
+  await commands[commandName]();
 } catch (err) {
   console.error(err.message);
   process.exit(1);
