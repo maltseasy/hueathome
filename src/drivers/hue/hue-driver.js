@@ -144,7 +144,7 @@ export class HueDriver extends Driver {
         id,
         name: String(group.name ?? id),
         type: group.type.toLowerCase(),
-        deviceIds: group.lights,
+        deviceIds: Array.isArray(group.lights) ? group.lights.map(String) : [],
         ...fromHueState(group.action),
         // "action" only remembers the last command sent to the group; "state" reflects the actual lights.
         on: Boolean(group.state?.any_on),

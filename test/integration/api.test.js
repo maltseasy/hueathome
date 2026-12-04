@@ -879,6 +879,33 @@ test('lights and rooms a bridge lists without a name are shown under their id, a
   assert.equal(logged(/ERROR/).length, 0);
 });
 
+test('a room a device lists without its lights is sent to the page with an empty list of lights', async (t) => {
+  const light = { name: 'Lamp', state: { on: true, bri: 100, reachable: true } };
+  const room = { name: 'Den', type: 'Room', action: { on: true } };
+  const listings = {
+    '/api/some-key/lights': { 1: light },
+    '/api/some-key/groups': {
+      1: room,
+      2: { ...room, lights: null },
+      3: { ...room, lights: 5 },
+      4: { ...room, lights: {} },
+      5: { ...room, lights: [1] },
+    },
+  };
+  const device = await startOtherDevice(t, (method, url) =>
+    method === 'POST' ? { json: [{ success: { username: 'some-key' } }] } : { json: listings[url] },
+  );
+  assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
+
+  const { status, body } = await app.get('/api/state');
+  assert.equal(status, 200);
+  assert.equal(body.drivers[0].error, null);
+  assert.deepEqual(
+    body.groups.map((group) => group.deviceIds),
+    [[], [], [], [], ['1']],
+  );
+});
+
 test('routine polling is logged at debug level only', async () => {
   await app.get('/api/state');
   const lines = logged(/\/api\/state/);
