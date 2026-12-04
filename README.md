@@ -26,6 +26,10 @@ Then open `http://<this-computer's-tailscale-name>:8787` from any device on your
 prints the exact addresses when it starts). The first time, press the link button on the bridge and tap
 **Pair**.
 
+If you leave the "Bridge IP address" box blank when pairing, the server finds the bridge by asking
+Philips' discovery service (`discovery.meethue.com`). That is the only request it ever sends to the
+internet; type the bridge's IP address instead to keep everything on your network.
+
 The server listens on every network interface and has no login, so anyone on your home network or
 tailnet can control the lights. Set `HOST` to this computer's Tailscale IP to limit it to the tailnet.
 
