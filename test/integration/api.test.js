@@ -250,6 +250,28 @@ test('whatever key a device hands out at pairing, later requests stay under /api
   ]);
 });
 
+test('whatever id a request names, the command stays on one light or room of the bridge', async (t) => {
+  const device = await startOtherDevice(t, (method, url) =>
+    method === 'POST' && url === '/api'
+      ? { json: [{ success: { username: 'some-key' } }] }
+      : { json: [{ success: {} }] },
+  );
+  assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
+
+  await app.post('/api/devices/hue/..%2F..%2Fconfig', { on: true });
+  await app.post('/api/groups/hue/1%3Fx%3D%23', { on: true });
+  await app.post('/api/devices/hue/..%2F..%2Fconfig/name', { name: 'Desk' });
+  await app.post('/api/groups/hue/1%2Faction/name', { name: 'Desk' });
+
+  assert.deepEqual(device.requests, [
+    'POST /api',
+    'PUT /api/some-key/lights/..%2F..%2Fconfig/state',
+    'PUT /api/some-key/groups/1%3Fx%3D%23/action',
+    'PUT /api/some-key/lights/..%2F..%2Fconfig',
+    'PUT /api/some-key/groups/1%2Faction',
+  ]);
+});
+
 test('a key as long as a real bridge gives, and one at the length limit, are accepted and saved whole', async (t) => {
   let key;
   const device = await startOtherDevice(t, () => ({ json: [{ success: { username: key } }] }));
