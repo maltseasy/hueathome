@@ -45,6 +45,17 @@ test('ConfigStore: values survive a reload and the file is private', (t) => {
   assert.equal(fs.statSync(path.join(dir, 'config.json')).mode & 0o777, 0o600);
 });
 
+test('ConfigStore: a file that was readable by others becomes private when it is saved', (t) => {
+  const dir = tempDir(t);
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, '{}\n');
+  fs.chmodSync(file, 0o644);
+
+  new ConfigStore(dir).set('hue', { ip: '10.0.0.2', username: 'abc' });
+
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+});
+
 test('ConfigStore: delete removes a key for good', (t) => {
   const dir = tempDir(t);
   const store = new ConfigStore(dir);

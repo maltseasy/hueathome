@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** Only its owner may read or write the file: it contains the key that controls the lights. */
+const OWNER_ONLY = 0o600;
+
 /** Small key-value store saved as JSON on disk. Holds pairing details per driver. */
 export class ConfigStore {
   #file;
@@ -32,7 +35,8 @@ export class ConfigStore {
 
   #save() {
     fs.mkdirSync(path.dirname(this.#file), { recursive: true });
-    // Owner-only: the file contains the key that controls the lights.
-    fs.writeFileSync(this.#file, `${JSON.stringify(this.#data, null, 2)}\n`, { mode: 0o600 });
+    fs.writeFileSync(this.#file, `${JSON.stringify(this.#data, null, 2)}\n`, { mode: OWNER_ONLY });
+    // That mode only applies to a file the line above creates; one already there keeps its own.
+    fs.chmodSync(this.#file, OWNER_ONLY);
   }
 }
