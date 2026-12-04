@@ -12,10 +12,12 @@ const STORE_KEY = 'hue';
  */
 const BRIDGE_ADDRESS = /^[a-z0-9.-]+(:\d{1,5})?$/i;
 /**
- * A bridge explains an error in one short sentence. Whatever answers at an address could send
- * megabytes instead, and the text goes to the page and into the log.
+ * As much of a text from outside as is shown and logged: its first 200 characters. A bridge
+ * explains an error in one short sentence, but whatever answers at an address could send megabytes.
+ * The "u" flag counts an emoji as one character, so the cut never leaves half of one; "s" lets a
+ * line break be one of the characters.
  */
-const MAX_ERROR_TEXT_CHARS = 200;
+const START_OF_TEXT = /^.{0,200}/su;
 /** A bridge's key is about 40 characters. The limit stops another device having any amount of text saved. */
 const MAX_KEY_CHARS = 128;
 /** As a key these would be read as "this folder" and "the one above", moving requests out of /api/<key>. */
@@ -233,5 +235,5 @@ function isUsableKey(key) {
 /** The explanation a device gave for an error, cut to a length fit to show and to log, if it gave one. */
 function errorText(error) {
   const text = error?.description;
-  return typeof text === 'string' && text ? text.slice(0, MAX_ERROR_TEXT_CHARS) : undefined;
+  return typeof text === 'string' && text ? text.match(START_OF_TEXT)[0] : undefined;
 }

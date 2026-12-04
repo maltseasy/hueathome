@@ -201,6 +201,21 @@ test('an error text a device sends is cut short before it is shown or logged', a
   assert.ok(longest < 500, `longest log line is ${longest} characters`);
 });
 
+test('an error text is cut between characters: never inside an emoji, and not at a line break', async (t) => {
+  let description;
+  const device = await startOtherDevice(t, () => ({ json: [{ error: { type: 7, description } }] }));
+  const shown = async () => (await app.post(PAIR, { ip: device.address })).body.error;
+  // An emoji is stored as two units, so a cut by length can leave half of one: a broken character.
+  const bulb = '\u{1F4A1}';
+
+  description = `${'x'.repeat(199)}${bulb} and more`;
+  assert.equal(await shown(), `${'x'.repeat(199)}${bulb}`);
+  description = bulb.repeat(300);
+  assert.equal(await shown(), bulb.repeat(200));
+  description = 'Two lines\nare kept as they are';
+  assert.equal(await shown(), description);
+});
+
 test('a command refused without a reason says that none was given', async (t) => {
   let refusal;
   const device = await startOtherDevice(t, (method, url) =>
