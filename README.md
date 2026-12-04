@@ -6,7 +6,9 @@ and lights: power, brightness, colour and colour temperature. Tap Rename, then a
 names are saved on the bridge, so the Hue app shows them too.
 New bulbs are paired from the page as well: "Add a light" at the bottom starts a search on the bridge.
 
-Built to grow beyond Hue: each brand is a self-contained driver.
+Built to grow beyond Hue: on the server each brand is a self-contained driver, and the page builds a
+light's controls from what its driver reports. The page's setup screens (pairing, adding a light) are
+still written for Hue.
 
 ## Requirements
 
