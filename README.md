@@ -64,8 +64,11 @@ npm run service:uninstall
 ```
 
 Logs go to `~/Library/Logs/hueathome.log`. The service runs while you are logged in, so on a
-headless Mac turn on automatic login. `PORT`, `HOST`, `DATA_DIR` and `LOG_LEVEL` set when installing are
-kept, e.g. `HOST=100.x.y.z npm run service:install`.
+headless Mac turn on automatic login.
+
+The service runs with the `PORT`, `HOST`, `DATA_DIR` and `LOG_LEVEL` given to the install command, e.g.
+`HOST=100.x.y.z npm run service:install`. Every install starts afresh, so give them again each time you
+run it: a setting you leave out goes back to its default.
 
 ## Develop
 

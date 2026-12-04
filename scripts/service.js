@@ -5,7 +5,8 @@
 //   npm run service:uninstall   stop and remove
 //   npm run service:status      is it running, and where are the logs
 //
-// PORT, HOST, DATA_DIR and LOG_LEVEL set when installing are remembered by the service.
+// The service runs with the PORT, HOST, DATA_DIR and LOG_LEVEL given to that install. Every install
+// starts afresh: give them again each time, or the ones left out go back to their defaults.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
