@@ -29,6 +29,11 @@ const NO_SUCH_FILE_CODES = new Set(['ENOENT', 'EISDIR', 'ENOTDIR', 'ENAMETOOLONG
  * own, aimed at this server so that the site's page counts as this one (DNS rebinding).
  */
 const OWN_HOST = /^([\w-]+|[\w.-]+\.(local|ts\.net)|\d+(\.\d+){3}|\[[0-9a-f:.]+\])(:\d+)?$/i;
+/**
+ * Sent with every answer: no page may show this one inside a frame. A site could otherwise hide
+ * the page in a frame and trick a tap onto a switch, and that tap is the page's own request.
+ */
+const NEVER_IN_A_FRAME = "frame-ancestors 'none'";
 
 /**
  * Builds the HTTP server (not yet listening): a JSON API under /api and the static web page.
@@ -102,7 +107,11 @@ export function createHttpServer({ hub, logger, publicDir }) {
       }
     }
 
-    res.writeHead(response.status, { 'content-type': response.type, 'cache-control': 'no-store' });
+    res.writeHead(response.status, {
+      'content-type': response.type,
+      'cache-control': 'no-store',
+      'content-security-policy': NEVER_IN_A_FRAME,
+    });
     res.end(req.method === 'HEAD' ? undefined : response.body);
 
     const fields = { method: req.method, url: req.url, status: response.status, ms: Date.now() - startedAt };
@@ -117,7 +126,8 @@ function json(data, status = 200) {
 
 /**
  * There is no login, so the browser's same-origin rule is all that keeps a website someone has
- * open from driving the lights through their browser. These checks close the ways around it.
+ * open from driving the lights through their browser. These checks close the ways around it for
+ * requests; NEVER_IN_A_FRAME covers a tap tricked onto a hidden copy of the page.
  * Requests with no Origin (curl, scripts) pass: they are not a browser acting for another site.
  */
 function refuseOtherWebsites(req) {

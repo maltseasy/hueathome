@@ -711,6 +711,26 @@ test('a browser asking permission to send JSON for another website is given none
   );
 });
 
+test('every answer tells the browser never to show this page inside another site', async () => {
+  // A site could otherwise put the page in a hidden frame and trick a tap onto a switch: that
+  // tap comes from the server's own page, so none of the request checks would refuse it.
+  await pair();
+  const answers = [
+    await app.send('GET', '/'),
+    await app.send('GET', '/api/state'),
+    await app.send('POST', LIGHT, { headers: JSON_BODY, body: TURN_ON }),
+    await app.send('GET', '/', { headers: { host: 'evil.example' } }),
+    await app.send('GET', '/no-such-file'),
+  ];
+  assert.deepEqual(
+    answers.map((res) => res.status),
+    [200, 200, 200, 403, 404],
+  );
+  for (const res of answers) {
+    assert.equal(res.headers['content-security-policy'], "frame-ancestors 'none'");
+  }
+});
+
 test('a refused request is logged as a warning with its reason, not as a server error', async () => {
   await app.send('GET', '/api/state', { headers: { host: 'evil.example' } });
   await app.send('POST', LIGHT, { headers: { origin: 'https://evil.example', ...JSON_BODY }, body: TURN_ON });

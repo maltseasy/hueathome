@@ -47,6 +47,7 @@ Traffic is plain HTTP: do not forward the port to the internet.
 Requests that another website makes through a browser on your network are refused. The server answers
 only when addressed by this computer's short name, a `.local` or `.ts.net` name, or an IP address (any
 other name gets a 403), and it takes commands only as JSON and, from a browser, only from its own page.
+It also tells browsers never to show the page inside another site's page, where a tap could be tricked.
 
 That check is only about browsers. A person or program on your network can still send commands directly,
 for example `curl` with the header `Content-Type: application/json`.
