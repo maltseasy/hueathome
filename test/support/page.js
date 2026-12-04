@@ -212,8 +212,6 @@ export async function mount(state, { refresh = true, ...options } = {}) {
     texts: (selector) => [...doc.querySelectorAll(selector)].map((node) => node.textContent),
     /** True if the element exists and neither it nor an ancestor is hidden. */
     visible: (node) => Boolean(node) && !node.closest('[hidden]'),
-    /** Changes a control the way a person would: sets the value and fires `input`. */
-    /** Renames a tile or room the way a person would: tap the name, type, press a key (or leave). */
     /** Switches rename mode on, as the Rename button in the header does. */
     startRenaming() {
       const edit = doc.getElementById('edit-names');
@@ -232,6 +230,7 @@ export async function mount(state, { refresh = true, ...options } = {}) {
       for (const point of path.slice(1)) fire('pointermove', point);
       fire(end, path.at(-1));
     },
+    /** Renames a tile or room the way a person would: tap the name, type, press a key (or leave). */
     rename(node, name, key = 'Enter') {
       this.startRenaming();
       node.querySelector('.name-button').click();
@@ -240,6 +239,7 @@ export async function mount(state, { refresh = true, ...options } = {}) {
       if (key === 'blur') box.dispatchEvent(new window.FocusEvent('blur'));
       else box.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     },
+    /** Changes a control the way a person would: sets the value and fires `input`. */
     input(element, value) {
       if (element.type === 'checkbox') element.checked = value;
       else element.value = String(value);
