@@ -258,6 +258,35 @@ test('pairing rejects things that are not an address, without contacting anythin
   }
 });
 
+test('pairing rejects an address longer than any host name, and repeats back only its start', async () => {
+  bridge.linkButtonPressed = true;
+  // Each of these is still the fake bridge's own address: a number that starts with a zero is read
+  // as octal, and 177 in octal is 127. So one that is accepted contacts nothing but the fake bridge.
+  const port = bridge.address.split(':')[1];
+  const withHostOf = (chars) => `${'177.0.0.1'.padStart(chars, '0')}:${port}`;
+
+  const res = await app.post(PAIR, { ip: withHostOf(50_000) });
+  assert.equal(res.status, 400);
+  assert.match(res.body.error, /^"0{200}" is not a valid address/);
+  const longest = Math.max(...app.logs.map((line) => line.length));
+  assert.ok(longest < 500, `longest log line is ${longest} characters`);
+
+  // No host name is longer than 253 characters.
+  assert.equal((await app.post(PAIR, { ip: withHostOf(254) })).status, 400);
+  assert.equal((await app.get('/api/state')).body.drivers[0].configured, false, 'nothing was saved');
+  assert.equal((await app.post(PAIR, { ip: withHostOf(253) })).status, 200);
+});
+
+test('what discovery found is refused like any other bad address when it is not text', async (t) => {
+  const discovery = await startOtherDevice(t, () => ({ json: [{ internalipaddress: { odd: true } }] }));
+  const misled = await startTestApp({ discoveryUrl: `http://${discovery.address}/discovery` });
+  t.after(() => misled.stop());
+
+  const res = await misled.post(PAIR, {});
+  assert.equal(res.status, 400);
+  assert.match(res.body.error, /not a valid address/);
+});
+
 test('pairing does not follow a redirect, and keeps the pairing it had', async (t) => {
   await pair();
   const elsewhere = await startOtherDevice(t, () => ({ json: [{ success: { username: 'someone-else' } }] }));

@@ -8,9 +8,10 @@ const ERROR_LINK_BUTTON_NOT_PRESSED = 101;
 const STORE_KEY = 'hue';
 /**
  * Host or IP with an optional port. No scheme, path or credentials fit, so the only URL pairing
- * can ask for is http://<address>/api.
+ * can ask for is http://<address>/api. No host name is longer than 253 characters, and the address
+ * is saved, sent with every poll and written to the log.
  */
-const BRIDGE_ADDRESS = /^[a-z0-9.-]+(:\d{1,5})?$/i;
+const BRIDGE_ADDRESS = /^[a-z0-9.-]{1,253}(:\d{1,5})?$/i;
 /**
  * As much of a text from outside as is shown and logged: its first 200 characters. A bridge
  * explains an error in one short sentence, but whatever answers at an address could send megabytes.
@@ -68,7 +69,9 @@ export class HueDriver extends Driver {
   async pair(ip) {
     const address = typeof ip === 'string' && ip.trim() ? ip.trim() : await this.#discover();
     if (!BRIDGE_ADDRESS.test(address)) {
-      throw new ValidationError(`"${address}" is not a valid address. Use something like 192.168.1.20`);
+      // What discovery found need not be text, and only the start of a long address is repeated back.
+      const shown = String(address).match(START_OF_TEXT)[0];
+      throw new ValidationError(`"${shown}" is not a valid address. Use something like 192.168.1.20`);
     }
 
     const reply = await this.#requestJson(`http://${address}/api`, {
