@@ -497,6 +497,23 @@ test('unknown drivers, actions and addresses are 404', async () => {
   assert.equal((await app.get('/api/devices/hue/1')).status, 404);
 });
 
+test('a driver action sent anything but a JSON object is rejected and does nothing', async () => {
+  bridge.linkButtonPressed = true;
+  for (const body of ['null', '[]', '[{"ip":"10.0.0.2"}]', '5', '"text"', 'true']) {
+    const res = await app.post(PAIR, body);
+    assert.equal(res.status, 400, body);
+    assert.equal(res.body.error, 'Expected a JSON object');
+  }
+  assert.equal((await app.get('/api/state')).body.drivers[0].configured, false, 'nothing was paired');
+
+  await pair();
+  assert.equal((await app.post('/api/drivers/hue/actions/unpair', 'null')).status, 400);
+  assert.equal((await app.post(SEARCH, '[]')).status, 400);
+  assert.equal((await app.get('/api/state')).body.drivers[0].configured, true, 'still paired');
+  assert.equal(bridge.searches, 0);
+  assert.equal(logged(/ERROR/).length, 0, 'bad input is not a server bug');
+});
+
 test('malformed requests get a 400, not a hang or a crash', async () => {
   assert.equal((await app.post('/api/devices/hue/1', '{not json')).status, 400);
   assert.equal((await app.post('/api/devices/hue/%E0%A4%A', { on: true })).status, 400);

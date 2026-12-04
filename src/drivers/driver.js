@@ -79,6 +79,8 @@ export class Driver {
 
   /**
    * Brand-specific setup operations (pairing and the like), callable from the page by name.
+   * An action is always handed a JSON object, but its fields are unchecked: each action
+   * validates the ones it reads.
    * @returns {Record<string, (body: object) => Promise<unknown>>}
    */
   get actions() {

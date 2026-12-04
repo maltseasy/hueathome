@@ -1,5 +1,5 @@
 import { parseChange } from './change.js';
-import { NotFoundError } from './errors.js';
+import { NotFoundError, ValidationError } from './errors.js';
 import { parseName } from './name.js';
 
 const byName = (a, b) => a.name.localeCompare(b.name);
@@ -70,6 +70,10 @@ export class DeviceHub {
     const { actions } = this.#driver(driverId);
     if (!Object.hasOwn(actions, actionName)) {
       throw new NotFoundError(`Driver "${driverId}" has no action "${actionName}"`);
+    }
+    // Each action checks its own fields; here it is only made sure there is an object to read them from.
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+      throw new ValidationError('Expected a JSON object');
     }
     return actions[actionName](body);
   }
