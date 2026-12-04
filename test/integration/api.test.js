@@ -415,7 +415,16 @@ test('a name with an accent survives arriving in two pieces', async (t) => {
 
 test('invalid names are rejected before anything reaches the bridge', async () => {
   await pair();
-  for (const body of [{}, { name: '' }, { name: '   ' }, { name: 5 }, { name: 'x'.repeat(33) }, [1]]) {
+  const clearsTheScreen = '\u001b[2J';
+  for (const body of [
+    {},
+    { name: '' },
+    { name: '   ' },
+    { name: 5 },
+    { name: 'x'.repeat(33) },
+    { name: `${clearsTheScreen}Lamp` },
+    [1],
+  ]) {
     const res = await app.post('/api/devices/hue/1/name', body);
     assert.equal(res.status, 400, JSON.stringify(body));
     assert.match(res.body.error, /"name"/);
