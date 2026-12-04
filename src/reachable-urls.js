@@ -15,7 +15,9 @@ export function reachableUrls({ host, port, hostname, interfaces }) {
   // Listening on one address, the names and addresses guessed below would not answer.
   if (!EVERY_INTERFACE.has(host)) return [`http://${host.includes(':') ? `[${host}]` : host}:${port}`];
 
-  const name = hostname.replace(/\.local$/, '').toLowerCase();
+  // The short name only: with a network's own domain on it (name.lan), the server would refuse
+  // the address as one that could belong to a website (see OWN_HOST in http-server.js).
+  const name = hostname.split('.')[0].toLowerCase();
   const urls = [`http://localhost:${port}`, `http://${name}:${port}`];
   for (const addresses of Object.values(interfaces)) {
     for (const { family, address } of addresses ?? []) {

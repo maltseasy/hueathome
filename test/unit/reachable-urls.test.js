@@ -55,3 +55,10 @@ test('only addresses in the range Tailscale uses are listed, not every address s
     'http://100.127.255.254:8787',
   ]);
 });
+
+test('the computer name is given without its network domain, the form the server answers to', () => {
+  for (const hostname of ['home-mac', 'Home-Mac.local', 'Home-Mac.lan', 'home-mac.home.example']) {
+    const [, byName] = reachableUrls({ ...HERE, host: '0.0.0.0', hostname });
+    assert.equal(byName, 'http://home-mac:8787', hostname);
+  }
+});
