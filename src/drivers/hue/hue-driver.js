@@ -70,13 +70,15 @@ export class HueDriver extends Driver {
     if (result?.error?.type === ERROR_LINK_BUTTON_NOT_PRESSED) {
       throw new DeviceError('Press the round link button on the bridge, then try again within 30 seconds');
     }
-    if (!result?.success?.username) {
+    const username = result?.success?.username;
+    // The key becomes part of the URL of every later request, so it must be text a URL can carry.
+    if (typeof username !== 'string' || !username || !username.isWellFormed()) {
       throw new DeviceError(
         result?.error?.description ?? `The device at ${address} did not respond like a Hue bridge`,
       );
     }
 
-    this.#store.set(STORE_KEY, { ip: address, username: result.success.username });
+    this.#store.set(STORE_KEY, { ip: address, username });
     this.#reachable = true;
     this.#log.info('Paired with bridge', { ip: address });
     return { ok: true };
@@ -183,7 +185,7 @@ export class HueDriver extends Driver {
     const { ip, username } = this.#pairing;
     if (!ip || !username) throw new DeviceError('The Hue bridge is not paired yet');
 
-    const data = await this.#requestJson(`http://${ip}/api/${username}${path}`, {
+    const data = await this.#requestJson(`http://${ip}/api/${encodeURIComponent(username)}${path}`, {
       method,
       body: body && JSON.stringify(body),
       unreachable: `Couldn't reach the Hue bridge at ${ip}`,

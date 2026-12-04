@@ -160,13 +160,32 @@ test('pairing with an address where nothing answers gives a clear error', async 
 test('pairing with a device that answers but is not a Hue bridge says so', async (t) => {
   let reply;
   const device = await startOtherDevice(t, () => ({ json: reply }));
-  for (reply of [{ error: 'not found' }, {}, null, 42, 'hello', [], [null]]) {
+  const withKey = (username) => [{ success: { username } }];
+  const replies = [{ error: 'not found' }, {}, null, 42, 'hello', [], [null]];
+  // A bridge's key is text that can go in a URL; these are not.
+  replies.push(withKey(5), withKey(['a']), withKey(''), withKey('\ud800'));
+  for (reply of replies) {
     const res = await app.post(PAIR, { ip: device.address });
     assert.equal(res.status, 502, JSON.stringify(reply));
     assert.equal(res.body.error, `The device at ${device.address} did not respond like a Hue bridge`);
   }
   assert.equal((await app.get('/api/state')).body.drivers[0].configured, false);
   assert.equal(logged(/ERROR/).length, 0, 'a wrong address is not a server bug');
+});
+
+test('whatever key a device hands out at pairing, later requests stay under /api/<key>', async (t) => {
+  const device = await startOtherDevice(t, (method, url) =>
+    method === 'POST' && url === '/api'
+      ? { json: [{ success: { username: '../elsewhere/x?y=' } }] }
+      : { json: {} },
+  );
+  assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
+  assert.equal((await app.get('/api/state')).body.drivers[0].error, null);
+  assert.deepEqual(device.requests.sort(), [
+    'GET /api/..%2Felsewhere%2Fx%3Fy%3D/groups',
+    'GET /api/..%2Felsewhere%2Fx%3Fy%3D/lights',
+    'POST /api',
+  ]);
 });
 
 test('pairing rejects things that are not an address, without contacting anything', async () => {
