@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { LoginService } from '../../scripts/login-service.js';
+import { LoginService, rememberedEnv } from '../../scripts/login-service.js';
 
 /** Stands in for launchctl, including the way real launchd finishes unloading in the background. */
 class FakeLaunchd {
@@ -121,4 +121,15 @@ test('paths and values with XML special characters are escaped in the definition
   await service.install({ ...JOB, workingDirectory: '/Users/me/R&D <lab>', env: { HOST: 'a&b' } });
   assert.match(definition(), /<string>\/Users\/me\/R&amp;D &lt;lab&gt;<\/string>/);
   assert.match(definition(), /<key>HOST<\/key><string>a&amp;b<\/string>/);
+});
+
+test('every setting given when installing is kept for the service, and nothing else from the environment', () => {
+  const settings = {
+    PORT: '9000',
+    HOST: '100.101.102.103',
+    DATA_DIR: '/Users/me/lights',
+    LOG_LEVEL: 'debug',
+  };
+  assert.deepEqual(rememberedEnv({ ...settings, HOME: '/Users/me', SHELL: '/bin/zsh' }), settings);
+  assert.deepEqual(rememberedEnv({ HOME: '/Users/me', PORT: '' }), {});
 });

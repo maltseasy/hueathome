@@ -5,16 +5,15 @@
 //   npm run service:uninstall   stop and remove
 //   npm run service:status      is it running, and where are the logs
 //
-// PORT, HOST and LOG_LEVEL set when installing are remembered by the service.
+// PORT, HOST, DATA_DIR and LOG_LEVEL set when installing are remembered by the service.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { LoginService } from './login-service.js';
+import { LoginService, rememberedEnv } from './login-service.js';
 
 const LABEL = 'com.hueathome.server';
-const REMEMBERED_ENV = ['PORT', 'HOST', 'LOG_LEVEL'];
 const projectDir = path.resolve(import.meta.dirname, '..');
 const logFile = path.join(os.homedir(), 'Library', 'Logs', 'hueathome.log');
 
@@ -41,9 +40,7 @@ const commands = {
     await service.install({
       program: [nodePath(), path.join(projectDir, 'src', 'main.js')],
       workingDirectory: projectDir,
-      env: Object.fromEntries(
-        REMEMBERED_ENV.filter((name) => process.env[name]).map((name) => [name, process.env[name]]),
-      ),
+      env: rememberedEnv(process.env),
     });
     console.log(`Installed and started. It will start again at every login.\nLogs: ${logFile}`);
   },

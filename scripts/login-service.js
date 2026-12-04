@@ -6,6 +6,19 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const UNLOAD_TIMEOUT_MS = 15_000;
 const UNLOAD_POLL_MS = 200;
 
+/** The server's settings (see src/config.js). */
+const REMEMBERED_ENV = ['PORT', 'HOST', 'DATA_DIR', 'LOG_LEVEL'];
+
+/**
+ * The settings in an environment that the service must be given again every time it starts,
+ * so it keeps running the way it was installed.
+ * @param {Record<string, string|undefined>} env
+ * @returns {Record<string, string>}
+ */
+export function rememberedEnv(env) {
+  return Object.fromEntries(REMEMBERED_ENV.filter((name) => env[name]).map((name) => [name, env[name]]));
+}
+
 const xml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** A macOS LaunchAgent for one program: it starts at login and is restarted if it ever stops. */

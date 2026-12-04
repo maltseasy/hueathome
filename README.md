@@ -39,14 +39,14 @@ tailnet can control the lights. Set `HOST` to this computer's Tailscale IP to li
 On a Mac, install it as a background service that starts at login and restarts if it stops:
 
 ```sh
-npm run service:install      # also run this again after moving the folder or changing PORT/HOST
+npm run service:install      # also run this again after updating, moving the folder or changing a setting
 npm run service:status
 npm run service:uninstall
 ```
 
 Logs go to `~/Library/Logs/hueathome.log`. The service runs while you are logged in, so on a
-headless Mac turn on automatic login. `PORT`, `HOST` and `LOG_LEVEL` set when installing are kept,
-e.g. `HOST=100.x.y.z npm run service:install`.
+headless Mac turn on automatic login. `PORT`, `HOST`, `DATA_DIR` and `LOG_LEVEL` set when installing are
+kept, e.g. `HOST=100.x.y.z npm run service:install`.
 
 ## Develop
 
