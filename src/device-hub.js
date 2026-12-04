@@ -2,7 +2,8 @@ import { parseChange } from './change.js';
 import { AppError, NotFoundError, ValidationError } from './errors.js';
 import { parseName } from './name.js';
 
-const byName = (a, b) => a.name.localeCompare(b.name);
+/** Compares as text whatever a driver hands over, so one odd name cannot fail the whole snapshot. */
+const byName = (a, b) => String(a.name).localeCompare(String(b.name));
 
 /** The one place that knows about every driver. The HTTP layer talks only to this. */
 export class DeviceHub {

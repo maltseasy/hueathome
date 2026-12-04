@@ -122,7 +122,8 @@ export class HueDriver extends Driver {
     const devices = Object.entries(lights).map(([id, light]) => ({
       driver: this.id,
       id,
-      name: light.name,
+      // A bridge always names its lights and rooms; another device at the address may not.
+      name: String(light.name ?? id),
       reachable: light.state.reachable !== false,
       ...fromHueState(light.state),
     }));
@@ -132,7 +133,7 @@ export class HueDriver extends Driver {
       .map(([id, group]) => ({
         driver: this.id,
         id,
-        name: group.name,
+        name: String(group.name ?? id),
         type: group.type.toLowerCase(),
         deviceIds: group.lights,
         ...fromHueState(group.action),

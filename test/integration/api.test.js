@@ -808,6 +808,36 @@ test('a driver bug is kept off the page and logged once with its stack, not on e
   assert.equal(bugsLogged().length, 2, 'logged again when it comes back after working');
 });
 
+test('lights and rooms a bridge lists without a name are shown under their id, and state still loads', async (t) => {
+  const state = { on: true, bri: 100, reachable: true };
+  const odd = new FakeBridge({
+    lights: { 1: { state }, 2: { state }, 3: { name: 7, state } },
+    groups: {
+      1: { type: 'Room', lights: ['1'], action: { on: true } },
+      2: { type: 'Zone', lights: ['2'], action: { on: true } },
+    },
+  });
+  await odd.start();
+  t.after(() => odd.stop());
+  odd.linkButtonPressed = true;
+  await app.post(PAIR, { ip: odd.address });
+
+  for (let i = 0; i < 3; i++) {
+    const { status, body } = await app.get('/api/state');
+    assert.equal(status, 200);
+    assert.equal(body.drivers[0].error, null);
+    assert.deepEqual(
+      body.devices.map((device) => device.name),
+      ['1', '2', '7'],
+    );
+    assert.deepEqual(
+      body.groups.map((group) => group.name),
+      ['1', '2'],
+    );
+  }
+  assert.equal(logged(/ERROR/).length, 0);
+});
+
 test('routine polling is logged at debug level only', async () => {
   await app.get('/api/state');
   const lines = logged(/\/api\/state/);
