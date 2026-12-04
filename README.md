@@ -60,3 +60,7 @@ npm run check    # lint, format check and tests
 unreachable bridge.
 
 How the code is organised, and the rules it follows, are in [CLAUDE.md](CLAUDE.md).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
