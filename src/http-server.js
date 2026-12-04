@@ -14,6 +14,8 @@ const CONTENT_TYPES = {
   '.json': 'application/json',
   '.webmanifest': 'application/manifest+json',
 };
+/** readFile failures that only mean "this URL does not name a file here". */
+const NO_SUCH_FILE_CODES = new Set(['ENOENT', 'EISDIR', 'ENOTDIR', 'ENAMETOOLONG']);
 
 /**
  * Builds the HTTP server (not yet listening): a JSON API under /api and the static web page.
@@ -32,7 +34,7 @@ const CONTENT_TYPES = {
  */
 export function createHttpServer({ hub, logger, publicDir }) {
   async function route(req) {
-    const { pathname } = new URL(req.url, 'http://localhost');
+    const pathname = parsePathname(req.url);
     const parts = splitPath(pathname);
 
     if (parts[0] !== 'api') {
@@ -97,6 +99,14 @@ function json(data, status = 200) {
   return { status, type: CONTENT_TYPES['.json'], body: JSON.stringify(data), error: data?.error };
 }
 
+function parsePathname(url) {
+  try {
+    return new URL(url, 'http://localhost').pathname;
+  } catch {
+    throw new ValidationError('Malformed URL');
+  }
+}
+
 function splitPath(pathname) {
   try {
     return pathname.split('/').filter(Boolean).map(decodeURIComponent);
@@ -109,11 +119,17 @@ async function readJson(req) {
   // Decoded once, at the end: a character split across two chunks would otherwise be garbled.
   const chunks = [];
   let bytes = 0;
-  for await (const chunk of req) {
-    bytes += chunk.length;
-    // Past the limit the rest is still received, just not kept: stopping part-way leaves the
-    // connection stuck on the unread remainder, and the next request on it is never answered.
-    if (bytes <= MAX_BODY_BYTES) chunks.push(chunk);
+  try {
+    for await (const chunk of req) {
+      bytes += chunk.length;
+      // Past the limit the rest is still received, just not kept: stopping part-way leaves the
+      // connection stuck on the unread remainder, and the next request on it is never answered.
+      if (bytes <= MAX_BODY_BYTES) chunks.push(chunk);
+    }
+  } catch (err) {
+    // The client hung up part-way through sending: a failed request, not a server bug.
+    if (err.code === 'ECONNRESET') throw new ValidationError('Request was cut off before it was complete');
+    throw err;
   }
   if (bytes > MAX_BODY_BYTES) throw new ValidationError('Request body is too large');
   const raw = Buffer.concat(chunks).toString('utf8');
@@ -129,12 +145,13 @@ async function serveStatic(publicDir, pathname) {
   const relative = pathname === '/' ? 'index.html' : splitPath(pathname).join(path.sep);
   const file = path.resolve(publicDir, relative);
   // Never serve anything outside the public folder, whatever the URL says.
-  if (!file.startsWith(publicDir + path.sep)) throw new NotFoundError('Not found');
+  // A NUL byte can never be part of a file name; fs would throw a TypeError for it.
+  if (!file.startsWith(publicDir + path.sep) || file.includes('\0')) throw new NotFoundError('Not found');
   try {
     const body = await fs.readFile(file);
     return { status: 200, type: CONTENT_TYPES[path.extname(file)] ?? 'application/octet-stream', body };
   } catch (err) {
-    if (err.code === 'ENOENT' || err.code === 'EISDIR') throw new NotFoundError('Not found');
+    if (NO_SUCH_FILE_CODES.has(err.code)) throw new NotFoundError('Not found');
     throw err;
   }
 }

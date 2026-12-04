@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -81,6 +82,10 @@ test('missing files are 404, and nothing outside the public folder is served', a
     '/..%2Fpackage.json',
     '/%2e%2e/package.json',
     '/js/..%2F..%2Fpackage.json',
+    '/index.html/x',
+    '/%00',
+    '/index.html%00',
+    `/${'a'.repeat(300)}`,
   ]) {
     const res = await app.get(url);
     assert.equal(res.status, 404, url);
@@ -403,12 +408,32 @@ test('unknown drivers, actions and addresses are 404', async () => {
 test('malformed requests get a 400, not a hang or a crash', async () => {
   assert.equal((await app.post('/api/devices/hue/1', '{not json')).status, 400);
   assert.equal((await app.post('/api/devices/hue/%E0%A4%A', { on: true })).status, 400);
+  assert.equal((await app.get('//')).status, 400);
   const wide = await app.post('/api/devices/hue/1/name', { name: 'ü'.repeat(60_000) });
   assert.match(wide.body.error, /too large/, 'the size limit counts bytes, not characters');
   assert.equal(
     (await app.post('/api/devices/hue/1', JSON.stringify({ on: true, pad: 'x'.repeat(200_000) }))).status,
     400,
   );
+  assert.equal((await app.get('/api/state')).status, 200, 'server still healthy afterwards');
+  assert.equal(logged(/ERROR/).length, 0, 'none of these is a server bug');
+});
+
+test('an upload cut off part-way is a failed request, not a server error', { timeout: 5000 }, async () => {
+  const { hostname, port, host } = new URL(app.base);
+  const head = [
+    'POST /api/devices/hue/1 HTTP/1.1',
+    `Host: ${host}`,
+    'Content-Type: application/json',
+    'Content-Length: 1000',
+  ];
+  // 1000 bytes are promised, but the client goes away after the first six.
+  const socket = net.connect(port, hostname);
+  socket.write(`${head.join('\r\n')}\r\n\r\n{"on":`, () => socket.destroy());
+
+  while (logged(/\[http\] Request failed/).length === 0) await pause(5);
+  assert.equal(logged(/ERROR/).length, 0);
+  assert.equal(logged(/WARN {2}\[http\] Request failed .*status=400 .*cut off/).length, 1);
   assert.equal((await app.get('/api/state')).status, 200, 'server still healthy afterwards');
 });
 
