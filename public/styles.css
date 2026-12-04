@@ -477,7 +477,7 @@ input {
 }
 
 .tile:not(.is-on) .slider-brightness,
-.room:not(.is-on) > .slider-brightness {
+.room:not(.is-on) > .slider-touch > .slider-brightness {
   --fill: var(--muted);
   opacity: 0.6;
 }

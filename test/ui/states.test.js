@@ -1,8 +1,11 @@
 // What the page shows in every state it can be in.
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { afterEach, test } from 'node:test';
 import { FakeApi, bridgeDown, closePages, controls, home, mount, tick, unpaired } from '../support/page.js';
+
+const stylesheet = fs.readFileSync(new URL('../../public/styles.css', import.meta.url), 'utf8');
 
 afterEach(closePages);
 
@@ -410,6 +413,32 @@ test('room shows its switch and brightness from the server', async () => {
   assert.equal(c.power.checked, true);
   assert.equal(c.brightness.value, '60');
   assert.ok(p.room('Bedroom').classList.contains('is-on'));
+});
+
+test('a room or zone that is off has its brightness bar dimmed, like a light that is off', async () => {
+  const state = home();
+  state.devices[1].on = false; // the other Bedroom light is off already
+  state.groups[0].on = false;
+  state.groups[2].on = false;
+  const p = await mount(state);
+  // The dimming is done by the stylesheet alone, which the test page does not load by itself.
+  p.doc.head.append(Object.assign(p.doc.createElement('style'), { textContent: stylesheet }));
+  const bar = (node) => {
+    const style = p.window.getComputedStyle(controls(node).brightness);
+    return { opacity: style.opacity, fill: style.getPropertyValue('--fill') };
+  };
+
+  const dimmed = bar(p.tile('Desk lamp'));
+  assert.ok(Number(dimmed.opacity) < 1);
+  assert.deepEqual(bar(p.room('Bedroom')), dimmed);
+  assert.deepEqual(bar(p.room('Upstairs')), dimmed);
+
+  state.devices[1].on = true;
+  state.groups[0].on = true;
+  state.groups[2].on = true;
+  await p.dashboard.refresh();
+  assert.equal(bar(p.room('Bedroom')).opacity, '1');
+  assert.equal(bar(p.room('Upstairs')).opacity, '1');
 });
 
 test('room of plain plugs has a switch but no brightness slider', async () => {
