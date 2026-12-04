@@ -16,6 +16,10 @@ const BRIDGE_ADDRESS = /^[a-z0-9.-]+(:\d{1,5})?$/i;
  * megabytes instead, and the text goes to the page and into the log.
  */
 const MAX_ERROR_TEXT_CHARS = 200;
+/** A bridge's key is about 40 characters. The limit stops another device having any amount of text saved. */
+const MAX_KEY_CHARS = 128;
+/** As a key these would be read as "this folder" and "the one above", moving requests out of /api/<key>. */
+const DOT_SEGMENTS = ['.', '..'];
 
 /** Philips Hue, through the bridge's local HTTP API (v1) on the home network. */
 export class HueDriver extends Driver {
@@ -76,8 +80,8 @@ export class HueDriver extends Driver {
       throw new DeviceError('Press the round link button on the bridge, then try again within 30 seconds');
     }
     const username = result?.success?.username;
-    // The key becomes part of the URL of every later request, so it must be text a URL can carry.
-    if (typeof username !== 'string' || !username || !username.isWellFormed()) {
+    // The key is saved and becomes one part of the URL of every later request.
+    if (!isUsableKey(username)) {
       throw new DeviceError(
         errorText(result?.error) ?? `The device at ${address} did not respond like a Hue bridge`,
       );
@@ -218,6 +222,12 @@ export class HueDriver extends Driver {
       throw new DeviceError(`${unreachable} (${reason})`, { cause: err });
     }
   }
+}
+
+/** Whether the key in a pairing reply is text that can be saved and can name one folder in a URL. */
+function isUsableKey(key) {
+  if (typeof key !== 'string' || !key.isWellFormed()) return false;
+  return key.length > 0 && key.length <= MAX_KEY_CHARS && !DOT_SEGMENTS.includes(key);
 }
 
 /** The explanation a device gave for an error, cut to a length fit to show and to log, if it gave one. */

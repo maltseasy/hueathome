@@ -164,6 +164,8 @@ test('pairing with a device that answers but is not a Hue bridge says so', async
   const replies = [{ error: 'not found' }, {}, null, 42, 'hello', [], [null]];
   // A bridge's key is text that can go in a URL; these are not.
   replies.push(withKey(5), withKey(['a']), withKey(''), withKey('\ud800'));
+  // Nor are a key a URL reads as "here" or "one level up", and one far longer than any bridge's.
+  replies.push(withKey('.'), withKey('..'), withKey('k'.repeat(129)));
   // A bridge explains an error in words; these explain nothing a person could read.
   replies.push([{ error: { description: 5 } }], [{ error: { description: '' } }]);
   for (reply of replies) {
