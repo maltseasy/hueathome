@@ -29,6 +29,19 @@ test('multi-line values stay on one line', () => {
   assert.equal(lines[0].includes('\n'), false);
 });
 
+test('control characters in a value are written escaped, never raw', () => {
+  const { lines, logger } = capture();
+  const clearScreenAndTurnRed = '\u001b[2J\u001b[31m';
+  logger.info('Renamed device', {
+    name: `${clearScreenAndTurnRed}X`,
+    detail: 'nul \u0000, delete \u007f, one-character escape \u009b',
+    change: { name: 'bell\u0007\u009b' },
+  });
+  assert.doesNotMatch(lines[0], /\p{Cc}/u);
+  assert.ok(lines[0].includes(String.raw` name="\u001b[2J\u001b[31mX" `), lines[0]);
+  assert.ok(lines[0].includes(String.raw`nul \u0000, delete \u007f, one-character escape \u009b`), lines[0]);
+});
+
 test('drops messages below the configured level', () => {
   const { lines, logger } = capture({ level: 'warn' });
   logger.debug('a');

@@ -1,4 +1,8 @@
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40, silent: Infinity };
+/** What would break the one-line key=value format, or act on a terminal that shows the log. */
+const NEEDS_QUOTING = /[\s"=\p{Cc}]/u;
+/** JSON.stringify escapes control characters, except DEL and the ones after it (U+0080 to U+009F). */
+const LEFT_RAW_BY_JSON = /[\u007f-\u009f]/g;
 
 /**
  * Leveled, scoped logger that writes one line per event:
@@ -57,5 +61,6 @@ export class Logger {
 
 function formatValue(value) {
   const text = typeof value === 'string' ? value : JSON.stringify(value);
-  return /[\s"=]/.test(text) ? JSON.stringify(text) : text;
+  if (!NEEDS_QUOTING.test(text)) return text;
+  return JSON.stringify(text).replace(LEFT_RAW_BY_JSON, (char) => `\\u00${char.charCodeAt(0).toString(16)}`);
 }
