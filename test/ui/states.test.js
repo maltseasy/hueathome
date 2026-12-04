@@ -106,6 +106,40 @@ test('paired but the bridge has no lights: says so', async () => {
   assert.equal(p.visible(p.$('.card-pairing')), false);
 });
 
+// ---- adding lights ------------------------------------------------------------------
+
+test('a paired home offers "Add a light" below the lights, idle until asked', async () => {
+  const p = await mount(home());
+  const card = p.$('.card-add');
+  assert.ok(p.visible(card));
+  assert.equal(card.querySelector('h2').textContent, 'Add a light');
+  assert.equal(card.querySelectorAll('.steps li').length, 3);
+  const button = card.querySelector('.button');
+  assert.equal(button.textContent, 'Search for new lights');
+  assert.equal(button.disabled, false);
+  assert.equal(card.querySelector('.progress').textContent, '');
+  assert.equal(card.querySelector('.message').textContent, '');
+  assert.equal(p.$('#content').lastElementChild, card);
+});
+
+test('a bridge with no lights yet still offers "Add a light"', async () => {
+  const state = home();
+  state.devices = [];
+  state.groups = [];
+  const p = await mount(state);
+  assert.ok(p.visible(p.$('.card-add')));
+});
+
+test('"Add a light" is not offered before connecting, when unpaired, or with the bridge down', async () => {
+  for (const p of [
+    await mount(home(), { refresh: false }),
+    await mount(unpaired()),
+    await mount(bridgeDown()),
+  ]) {
+    assert.equal(p.visible(p.$('.card-add')), false);
+  }
+});
+
 // ---- paired home --------------------------------------------------------------------
 
 test('home: rooms in name order, each with its lights in name order', async () => {

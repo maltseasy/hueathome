@@ -435,6 +435,122 @@ test('a light under "Other lights" can be controlled like any other', async () =
   assert.deepEqual(p.api.commands, [{ kind: 'device', driver: 'hue', id: '4', change: { brightness: 10 } }]);
 });
 
+// ---- adding lights ------------------------------------------------------------------------------
+
+const SEARCHING = 'Searching for about a minute. New lights appear as they are found.';
+const newBulb = (p, id = '9', name = 'New bulb') =>
+  p.api.state.devices.push({ ...p.api.state.devices[0], id, name });
+const addCard = (p) => ({
+  button: p.$('.card-add .button'),
+  progress: p.$('.card-add .progress'),
+  message: p.$('.card-add .message'),
+});
+
+test('Search asks the bridge once; meanwhile the button says "Searching…" and ignores presses', async () => {
+  const p = await mount(home());
+  const { button, progress } = addCard(p);
+  button.click();
+  assert.equal(button.disabled, true);
+  assert.equal(button.textContent, 'Searching…');
+  button.click();
+  await tick();
+  button.click();
+  assert.deepEqual(p.api.calls, [{ kind: 'action', driver: 'hue', action: 'search', body: {} }]);
+  assert.equal(progress.textContent, SEARCHING);
+  assert.equal(button.disabled, true);
+});
+
+test('a light found during the search gets a tile and is named, while the search carries on', async () => {
+  const p = await mount(home());
+  const { button, progress } = addCard(p);
+  button.click();
+  await tick();
+  await p.dashboard.refresh();
+  assert.equal(progress.textContent, SEARCHING, 'lights that were already there are not news');
+
+  newBulb(p);
+  await p.dashboard.refresh();
+  assert.ok(p.tile('New bulb'));
+  assert.equal(progress.textContent, 'Found New bulb. Still searching…');
+  assert.equal(button.disabled, true);
+
+  newBulb(p, '12', 'Second bulb');
+  await p.dashboard.refresh();
+  assert.equal(progress.textContent, 'Found New bulb, Second bulb. Still searching…');
+});
+
+test('when the search ends, it says what was found and can be run again', async () => {
+  const p = await mount(home(), { searchMs: 30 });
+  const { button, progress } = addCard(p);
+  button.click();
+  await tick();
+  newBulb(p);
+  await p.dashboard.refresh();
+  await tick(40);
+  assert.equal(progress.textContent, 'Found New bulb.');
+  assert.equal(button.disabled, false);
+  assert.equal(button.textContent, 'Search for new lights');
+
+  button.click();
+  await tick();
+  assert.equal(progress.textContent, SEARCHING, 'a new search starts from a clean slate');
+  assert.equal(p.api.calls.length, 2);
+});
+
+test('a search that finds nothing says what to check', async () => {
+  const p = await mount(home(), { searchMs: 20 });
+  const { button, progress } = addCard(p);
+  button.click();
+  await tick(40);
+  assert.equal(
+    progress.textContent,
+    'No new lights found. Check the bulb is on, in pairing mode and next to the bridge, then search again.',
+  );
+  assert.equal(button.disabled, false);
+  await p.dashboard.refresh();
+  assert.match(progress.textContent, /^No new lights found/, 'the result stays through refreshes');
+});
+
+test('a light renamed during a search is not mistaken for a new one', async () => {
+  const p = await mount(home());
+  addCard(p).button.click();
+  await tick();
+  p.api.state.devices[0].name = 'Renamed';
+  await p.dashboard.refresh();
+  assert.equal(addCard(p).progress.textContent, SEARCHING);
+});
+
+test('a search that cannot start shows the reason and can be retried', async () => {
+  const p = await mount(home());
+  const { button, progress, message } = addCard(p);
+  p.api.onAction = () => {
+    throw new Error("Couldn't reach the Hue bridge at 10.0.0.2 (connection failed)");
+  };
+  button.click();
+  await tick();
+  assert.equal(message.textContent, "Couldn't reach the Hue bridge at 10.0.0.2 (connection failed)");
+  assert.equal(progress.textContent, '');
+  assert.equal(button.disabled, false);
+  assert.equal(button.textContent, 'Search for new lights');
+
+  p.api.onAction = null;
+  button.click();
+  await tick();
+  assert.equal(message.textContent, '');
+  assert.equal(progress.textContent, SEARCHING);
+});
+
+test('the "Add a light" card is never rebuilt by refreshes', async () => {
+  const p = await mount(home());
+  const { button } = addCard(p);
+  button.click();
+  await tick();
+  await p.dashboard.refresh();
+  await p.dashboard.refresh();
+  assert.equal(addCard(p).button, button);
+  assert.equal(button.textContent, 'Searching…');
+});
+
 // ---- tapping a tile ---------------------------------------------------------------------------
 
 test('tapping the top of a tile (not just the small switch) turns the light off and on', async () => {

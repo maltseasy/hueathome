@@ -1,3 +1,4 @@
+import { AddLightCard } from './add-light-card.js';
 import { CommandQueue } from './command-queue.js';
 import { h, keyOf, reconcile } from './dom.js';
 import { PairingCard } from './pairing-card.js';
@@ -42,6 +43,7 @@ export class Dashboard {
   #zones = h('div', { class: 'zones' });
   #zonePanels = new Map();
   #empty = h('p', { class: 'notice', textContent: 'No lights found on the bridge yet.', hidden: true });
+  #addLight;
 
   /**
    * @param {object} options
@@ -51,8 +53,9 @@ export class Dashboard {
    * @param {number} [options.holdMs] how long a control ignores server values after being touched
    * @param {number} [options.settleMs] wait after the last command before re-reading the state
    * @param {{devices: number, groups: number}} [options.queueGapMs] see CommandQueue
+   * @param {number} [options.searchMs] see AddLightCard
    */
-  constructor({ root, api, pollMs = 3000, holdMs = 3000, settleMs = 600, queueGapMs }) {
+  constructor({ root, api, pollMs = 3000, holdMs = 3000, settleMs = 600, queueGapMs, searchMs }) {
     this.#api = api;
     this.#pollMs = pollMs;
     this.#holdMs = holdMs;
@@ -89,6 +92,8 @@ export class Dashboard {
       },
     });
 
+    this.#addLight = new AddLightCard({ searchMs, onSearch: () => api.runAction(HUE, 'search') });
+
     this.#otherGrid = new TileGrid({
       holdMs,
       onDeviceChange: (device, change) => this.#sendDevice(device, change),
@@ -112,6 +117,7 @@ export class Dashboard {
         this.#otherSection,
         this.#zoneSection,
         this.#empty,
+        this.#addLight.element,
       );
   }
 
@@ -127,6 +133,7 @@ export class Dashboard {
   stop() {
     clearInterval(this.#pollTimer);
     clearTimeout(this.#settleTimer);
+    this.#addLight.stop();
     this.#toast.hide();
     document.removeEventListener('visibilitychange', this.#onVisibilityChange);
   }
@@ -177,6 +184,8 @@ export class Dashboard {
     const configured = state.drivers.some((driver) => driver.configured);
     this.#empty.hidden = !configured || Boolean(failing) || state.devices.length > 0;
     this.#summary.textContent = summarize(state.devices);
+    this.#addLight.visible = Boolean(hue?.configured) && !failing;
+    this.#addLight.update(state.devices);
 
     const nothingToRename = state.devices.length + state.groups.length === 0;
     this.#editButton.hidden = nothingToRename;

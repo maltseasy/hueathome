@@ -58,6 +58,8 @@ const bridge = new FakeBridge({
     5: { name: 'Evening lights', type: 'Zone', lights: ['1', '2', '4', '5'], action: { on: true, bri: 120 } },
   },
 });
+// Something for "Add a light" to find.
+bridge.unpairedLights = { 11: white('New bulb', true, 254, 366) };
 await bridge.start();
 
 const config = loadConfig({ ...process.env, PORT: process.env.PORT || '8788' });

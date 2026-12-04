@@ -679,6 +679,19 @@ input {
   color: var(--danger);
 }
 
+/* Sits below the lights as a quiet extra, unlike the cards that stand alone on the page. */
+.card-add {
+  margin: 56px 0 0;
+}
+
+.card-add h2 {
+  font-size: 18px;
+}
+
+.card .progress:empty {
+  display: none;
+}
+
 /* ---- Toast ------------------------------------------------------------------ */
 
 .toast {

@@ -22,6 +22,8 @@ after(() => bridge.stop());
 beforeEach(async () => {
   bridge.linkButtonPressed = false;
   bridge.puts.length = 0;
+  bridge.searches = 0;
+  bridge.refuseTouchlink = false;
   app = await startTestApp({ discoveryUrl: bridge.discoveryUrl });
 });
 afterEach(() => app.stop());
@@ -309,6 +311,51 @@ test('renaming something the bridge does not have is reported with its reason', 
   assert.equal(res.status, 502);
   assert.match(res.body.error, /The bridge refused: .*not available/);
   assert.equal((await app.post('/api/devices/hue/1/nope', { name: 'x' })).status, 404);
+});
+
+// ---- adding lights --------------------------------------------------------------------
+
+const SEARCH = '/api/drivers/hue/actions/search';
+const newBulb = () => ({ name: 'New bulb', state: { on: true, bri: 254, reachable: true } });
+
+test('searching for new lights starts a bridge search, and what it finds shows up in state', async (t) => {
+  await pair();
+  bridge.unpairedLights = { 7: newBulb() };
+  t.after(() => delete bridge.lights[7]);
+
+  const res = await app.post(SEARCH);
+  assert.equal(res.status, 200);
+  assert.equal(bridge.searches, 1);
+  assert.deepEqual(bridge.puts, [{ path: '/config', body: { touchlink: true } }]);
+  assert.equal(logged(/INFO {2}\[hue\] Started search for new lights/).length, 1);
+
+  const { devices } = (await app.get('/api/state')).body;
+  assert.ok(devices.some((device) => device.id === '7' && device.name === 'New bulb'));
+});
+
+test('a bridge that refuses touchlink still searches, and the refusal is logged', async () => {
+  await pair();
+  bridge.refuseTouchlink = true;
+  assert.equal((await app.post(SEARCH)).status, 200);
+  assert.equal(bridge.searches, 1);
+  assert.equal(logged(/WARN {2}\[hue\] Touchlink failed/).length, 1);
+});
+
+test('searching before pairing, or with the bridge away, is reported and searches nothing', async () => {
+  const unpaired = await app.post(SEARCH);
+  assert.equal(unpaired.status, 502);
+  assert.match(unpaired.body.error, /not paired yet/);
+
+  await pair();
+  bridge.offline = true;
+  try {
+    const res = await app.post(SEARCH);
+    assert.equal(res.status, 502);
+    assert.match(res.body.error, /Couldn't reach the Hue bridge/);
+  } finally {
+    bridge.offline = false;
+  }
+  assert.equal(bridge.searches, 0);
 });
 
 test('a command the bridge refuses is reported with its reason', async () => {

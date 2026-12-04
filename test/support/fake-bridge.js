@@ -40,6 +40,12 @@ export class FakeBridge {
   linkButtonPressed = false;
   /** While true, connections are dropped without an answer, like a bridge that lost power. */
   offline = false;
+  /** How many searches for new lights have been started. */
+  searches = 0;
+  /** Lights a search will find, in GET /lights form keyed by id. They join when a search starts. */
+  unpairedLights = {};
+  /** While true, the bridge refuses to touchlink, as some firmware does. */
+  refuseTouchlink = false;
   #server;
   #pairAttempts = 0;
   #autoPressAfter;
@@ -108,6 +114,17 @@ export class FakeBridge {
 
     if (method === 'GET' && path === '/lights') return this.lights;
     if (method === 'GET' && path === '/groups') return this.#groupsWithState();
+    if (method === 'POST' && path === '/lights') {
+      this.searches++;
+      Object.assign(this.lights, this.unpairedLights);
+      this.unpairedLights = {};
+      return [{ success: { '/lights': 'Searching for new devices' } }];
+    }
+    if (method === 'PUT' && path === '/config') {
+      this.puts.push({ path, body });
+      if (this.refuseTouchlink) return error(6, 'parameter, touchlink, not available');
+      return Object.keys(body).map((key) => ({ success: { [`/config/${key}`]: body[key] } }));
+    }
     if (method === 'PUT') {
       this.puts.push({ path, body });
       const named =

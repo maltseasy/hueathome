@@ -4,6 +4,7 @@ Control your home's lights from any device on your tailnet. A small server runs 
 home, talks to your Philips Hue Bridge over the local network, and serves a web page with your rooms
 and lights: power, brightness, colour and colour temperature. Tap Rename, then a name, to rename a light or room;
 names are saved on the bridge, so the Hue app shows them too.
+New bulbs are paired from the page as well: "Add a light" at the bottom starts a search on the bridge.
 
 Built to grow beyond Hue: each brand is a self-contained driver.
 

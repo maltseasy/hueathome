@@ -37,6 +37,7 @@ export class HueDriver extends Driver {
     return {
       pair: (body) => this.pair(body.ip),
       unpair: () => this.unpair(),
+      search: () => this.search(),
     };
   }
 
@@ -79,6 +80,23 @@ export class HueDriver extends Driver {
   async unpair() {
     this.#store.delete(STORE_KEY);
     this.#log.info('Forgot bridge pairing');
+    return { ok: true };
+  }
+
+  /**
+   * Asks the bridge to look for bulbs that are not paired yet. It keeps looking for
+   * about 40 seconds; whatever it finds simply appears in list().
+   */
+  async search() {
+    try {
+      // Touchlink pulls in the bulb closest to the bridge. Bulbs from other makers often
+      // join no other way; Hue's own bulbs are found by the plain search that follows.
+      await this.#api('/config', 'PUT', { touchlink: true });
+    } catch (err) {
+      this.#log.warn('Touchlink failed', { error: err.message });
+    }
+    await this.#api('/lights', 'POST');
+    this.#log.info('Started search for new lights');
     return { ok: true };
   }
 
