@@ -7,6 +7,7 @@ import { DeviceHub } from './device-hub.js';
 import { HueDriver } from './drivers/hue/hue-driver.js';
 import { createHttpServer } from './http-server.js';
 import { Logger } from './logger.js';
+import { reachableUrls } from './reachable-urls.js';
 
 const config = loadConfig();
 const logger = new Logger({ level: config.logLevel });
@@ -26,7 +27,8 @@ server.on('error', (err) => {
 
 server.listen(config.port, config.host, () => {
   logger.info('Listening', { host: config.host, port: config.port, dataDir: config.dataDir });
-  for (const url of reachableUrls(config.port)) logger.info(`Open ${url}`);
+  const urls = reachableUrls({ ...config, hostname: os.hostname(), interfaces: os.networkInterfaces() });
+  for (const url of urls) logger.info(`Open ${url}`);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
@@ -40,22 +42,3 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 process.on('unhandledRejection', (err) => {
   logger.error('Unhandled rejection', { error: err?.stack ?? String(err) });
 });
-
-function reachableUrls(port) {
-  const hostname = os
-    .hostname()
-    .replace(/\.local$/, '')
-    .toLowerCase();
-  const urls = [`http://localhost:${port}`, `http://${hostname}:${port}`];
-  // Tailscale hands out addresses in 100.64.0.0/10.
-  const isTailscale = (address) => {
-    const [first, second] = address.split('.').map(Number);
-    return first === 100 && second >= 64 && second <= 127;
-  };
-  for (const addresses of Object.values(os.networkInterfaces())) {
-    for (const { family, address } of addresses ?? []) {
-      if (family === 'IPv4' && isTailscale(address)) urls.push(`http://${address}:${port}`);
-    }
-  }
-  return urls;
-}
