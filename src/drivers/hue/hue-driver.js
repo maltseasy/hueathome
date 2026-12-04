@@ -11,6 +11,11 @@ const STORE_KEY = 'hue';
  * can ask for is http://<address>/api.
  */
 const BRIDGE_ADDRESS = /^[a-z0-9.-]+(:\d{1,5})?$/i;
+/**
+ * A bridge explains an error in one short sentence. Whatever answers at an address could send
+ * megabytes instead, and the text goes to the page and into the log.
+ */
+const MAX_ERROR_TEXT_CHARS = 200;
 
 /** Philips Hue, through the bridge's local HTTP API (v1) on the home network. */
 export class HueDriver extends Driver {
@@ -74,7 +79,7 @@ export class HueDriver extends Driver {
     // The key becomes part of the URL of every later request, so it must be text a URL can carry.
     if (typeof username !== 'string' || !username || !username.isWellFormed()) {
       throw new DeviceError(
-        result?.error?.description ?? `The device at ${address} did not respond like a Hue bridge`,
+        errorText(result?.error) ?? `The device at ${address} did not respond like a Hue bridge`,
       );
     }
 
@@ -193,7 +198,7 @@ export class HueDriver extends Driver {
     });
     // The bridge answers 200 with a list of per-field results; all failing means the command failed.
     if (Array.isArray(data) && data.length > 0 && data.every((item) => item.error)) {
-      throw new DeviceError(`The bridge refused: ${data[0].error.description}`);
+      throw new DeviceError(`The bridge refused: ${errorText(data[0].error) ?? 'no reason given'}`);
     }
     return data;
   }
@@ -213,4 +218,10 @@ export class HueDriver extends Driver {
       throw new DeviceError(`${unreachable} (${reason})`, { cause: err });
     }
   }
+}
+
+/** The explanation a device gave for an error, cut to a length fit to show and to log, if it gave one. */
+function errorText(error) {
+  const text = error?.description;
+  return typeof text === 'string' && text ? text.slice(0, MAX_ERROR_TEXT_CHARS) : undefined;
 }

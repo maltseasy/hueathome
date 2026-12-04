@@ -164,6 +164,8 @@ test('pairing with a device that answers but is not a Hue bridge says so', async
   const replies = [{ error: 'not found' }, {}, null, 42, 'hello', [], [null]];
   // A bridge's key is text that can go in a URL; these are not.
   replies.push(withKey(5), withKey(['a']), withKey(''), withKey('\ud800'));
+  // A bridge explains an error in words; these explain nothing a person could read.
+  replies.push([{ error: { description: 5 } }], [{ error: { description: '' } }]);
   for (reply of replies) {
     const res = await app.post(PAIR, { ip: device.address });
     assert.equal(res.status, 502, JSON.stringify(reply));
@@ -171,6 +173,43 @@ test('pairing with a device that answers but is not a Hue bridge says so', async
   }
   assert.equal((await app.get('/api/state')).body.drivers[0].configured, false);
   assert.equal(logged(/ERROR/).length, 0, 'a wrong address is not a server bug');
+});
+
+test('an error text a device sends is cut short before it is shown or logged', async (t) => {
+  const refusal = { json: [{ error: { type: 7, description: 'x'.repeat(50_000) } }] };
+  let acceptsPairing = false;
+  const device = await startOtherDevice(t, (method, url) =>
+    acceptsPairing && method === 'POST' && url === '/api'
+      ? { json: [{ success: { username: 'some-key' } }] }
+      : refusal,
+  );
+
+  const atPairing = await app.post(PAIR, { ip: device.address });
+  assert.equal(atPairing.status, 502);
+  assert.equal(atPairing.body.error, 'x'.repeat(200));
+
+  acceptsPairing = true;
+  assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
+  const afterwards = await app.post('/api/devices/hue/1', { on: true });
+  assert.equal(afterwards.status, 502);
+  assert.equal(afterwards.body.error, `The bridge refused: ${'x'.repeat(200)}`);
+  assert.equal((await app.get('/api/state')).body.drivers[0].error, `The bridge refused: ${'x'.repeat(200)}`);
+
+  const longest = Math.max(...app.logs.map((line) => line.length));
+  assert.ok(longest < 500, `longest log line is ${longest} characters`);
+});
+
+test('a command refused without a reason says that none was given', async (t) => {
+  const device = await startOtherDevice(t, (method, url) =>
+    method === 'POST' && url === '/api'
+      ? { json: [{ success: { username: 'some-key' } }] }
+      : { json: [{ error: { type: 7 } }] },
+  );
+  assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
+
+  const res = await app.post('/api/devices/hue/1', { on: true });
+  assert.equal(res.status, 502);
+  assert.equal(res.body.error, 'The bridge refused: no reason given');
 });
 
 test('whatever key a device hands out at pairing, later requests stay under /api/<key>', async (t) => {
