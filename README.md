@@ -27,8 +27,8 @@ prints the exact addresses when it starts). The first time, press the link butto
 **Pair**.
 
 If you leave the "Bridge IP address" box blank when pairing, the server finds the bridge by asking
-Philips' discovery service (`discovery.meethue.com`). That is the only request it ever sends to the
-internet; type the bridge's IP address instead to keep everything on your network.
+Philips' discovery service (`discovery.meethue.com`). That is the only request it sends to the internet
+on its own; type the bridge's IP address instead to keep everything on your network.
 
 | Variable    | Default   | Meaning                                      |
 | ----------- | --------- | -------------------------------------------- |
@@ -41,8 +41,9 @@ internet; type the bridge's IP address instead to keep everything on your networ
 
 There is no login. By default the server listens on every network interface, so anyone on your home
 network or tailnet can open the page and do everything it offers: control, rename and add lights, forget
-the bridge pairing and pair again. Set `HOST` to this computer's Tailscale IP to limit it to the tailnet.
-Traffic is plain HTTP: do not forward the port to the internet.
+the bridge pairing and pair again. Pairing sends one request to whatever address is given, so they can
+also make this computer contact any address it can reach. Set `HOST` to this computer's Tailscale IP to
+limit it to the tailnet. Traffic is plain HTTP: do not forward the port to the internet.
 
 Requests that another website makes through a browser on your network are refused. The server answers
 only when addressed by this computer's short name, a `.local` or `.ts.net` name, or an IP address (any
