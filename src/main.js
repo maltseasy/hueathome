@@ -21,14 +21,14 @@ const server = createHttpServer({ hub, logger: logger.child('http'), publicDir: 
 
 server.on('error', (err) => {
   const reason = err.code === 'EADDRINUSE' ? `port ${config.port} is already in use` : err.message;
-  logger.error(`Could not start: ${reason}`);
+  logger.error('Could not start', { reason });
   process.exit(1);
 });
 
 server.listen(config.port, config.host, () => {
   logger.info('Listening', { host: config.host, port: config.port, dataDir: config.dataDir });
   const urls = reachableUrls({ ...config, hostname: os.hostname(), interfaces: os.networkInterfaces() });
-  for (const url of urls) logger.info(`Open ${url}`);
+  for (const url of urls) logger.info('Open in a browser', { url });
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

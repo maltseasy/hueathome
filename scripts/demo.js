@@ -75,7 +75,7 @@ const hub = new DeviceHub({ drivers: [driver], logger: logger.child('hub') });
 const server = createHttpServer({ hub, logger: logger.child('http'), publicDir: config.publicDir });
 
 server.listen(config.port, '127.0.0.1', () => {
-  logger.info(`Demo (${mode}) with a fake bridge: open http://localhost:${config.port}`);
+  logger.info('Demo is running against a fake bridge', { mode, url: `http://localhost:${config.port}` });
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
