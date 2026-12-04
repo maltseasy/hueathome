@@ -1,6 +1,9 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import { text } from 'node:stream/consumers';
 import { loadConfig } from '../../src/config.js';
 import { ConfigStore } from '../../src/config-store.js';
 import { DeviceHub } from '../../src/device-hub.js';
@@ -31,14 +34,7 @@ export async function startTestApp({ discoveryUrl, dataDir } = {}) {
 
   const request = async (pathname, options) => {
     const response = await fetch(base + pathname, options);
-    const text = await response.text();
-    let body = text;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      // Not JSON (a static file): keep the text.
-    }
-    return { status: response.status, headers: response.headers, body };
+    return { status: response.status, headers: response.headers, body: parse(await response.text()) };
   };
 
   return {
@@ -48,10 +44,31 @@ export async function startTestApp({ discoveryUrl, dataDir } = {}) {
     get: (pathname) => request(pathname),
     post: (pathname, body = {}) =>
       request(pathname, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }),
+    /**
+     * Sends a request exactly as given, which fetch cannot do: any Host or Origin header, and a
+     * body handed over piece by piece (pass an iterable of pieces).
+     */
+    send: (method, pathname, { headers = {}, body = [] } = {}) =>
+      new Promise((resolve, reject) => {
+        const req = http.request(base + pathname, { method, headers }, (res) => {
+          text(res).then((raw) => resolve({ status: res.statusCode, body: parse(raw) }), reject);
+        });
+        req.on('error', reject);
+        Readable.from(body).pipe(req);
+      }),
     async stop() {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
       if (ownsDataDir) fs.rmSync(dataDir, { recursive: true, force: true });
     },
   };
+}
+
+function parse(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    // Not JSON (a static file): keep the text.
+    return raw;
+  }
 }

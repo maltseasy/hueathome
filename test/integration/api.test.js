@@ -4,12 +4,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
+import { setTimeout as pause } from 'node:timers/promises';
 import { createHttpServer } from '../../src/http-server.js';
 import { Logger } from '../../src/logger.js';
 import { FakeBridge } from '../support/fake-bridge.js';
 import { startTestApp } from '../support/test-app.js';
 
 const PAIR = '/api/drivers/hue/actions/pair';
+const JSON_BODY = { 'content-type': 'application/json' };
+/** Long enough for the server to have read one piece of a request before the next one arrives. */
+const PIECE_GAP_MS = 50;
 let bridge;
 let app;
 
@@ -294,6 +298,24 @@ test('renaming a light and a room saves the name on the bridge and logs it', asy
   assert.equal(logged(/INFO {2}\[hub\] Renamed group driver=hue group=1 name="Main bedroom"$/).length, 1);
 });
 
+test('a name with an accent survives arriving in two pieces', async (t) => {
+  await pair();
+  t.after(() => {
+    bridge.lights[1].name = 'Desk lamp';
+  });
+  const body = Buffer.from(JSON.stringify({ name: 'Küche' }));
+  const insideTheUmlaut = body.indexOf('ü') + 1;
+  async function* inTwoPieces() {
+    yield body.subarray(0, insideTheUmlaut);
+    await pause(PIECE_GAP_MS);
+    yield body.subarray(insideTheUmlaut);
+  }
+
+  const res = await app.send('POST', '/api/devices/hue/1/name', { headers: JSON_BODY, body: inTwoPieces() });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(bridge.puts, [{ path: '/lights/1', body: { name: 'Küche' } }]);
+});
+
 test('invalid names are rejected before anything reaches the bridge', async () => {
   await pair();
   for (const body of [{}, { name: '' }, { name: '   ' }, { name: 5 }, { name: 'x'.repeat(33) }, [1]]) {
@@ -381,6 +403,8 @@ test('unknown drivers, actions and addresses are 404', async () => {
 test('malformed requests get a 400, not a hang or a crash', async () => {
   assert.equal((await app.post('/api/devices/hue/1', '{not json')).status, 400);
   assert.equal((await app.post('/api/devices/hue/%E0%A4%A', { on: true })).status, 400);
+  const wide = await app.post('/api/devices/hue/1/name', { name: 'ü'.repeat(60_000) });
+  assert.match(wide.body.error, /too large/, 'the size limit counts bytes, not characters');
   assert.equal(
     (await app.post('/api/devices/hue/1', JSON.stringify({ on: true, pad: 'x'.repeat(200_000) }))).status,
     400,

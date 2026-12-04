@@ -89,6 +89,7 @@ export class FakeBridge {
       req.socket.destroy();
       return;
     }
+    req.setEncoding('utf8');
     let raw = '';
     for await (const chunk of req) raw += chunk;
     const body = raw ? JSON.parse(raw) : undefined;

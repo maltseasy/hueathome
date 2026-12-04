@@ -106,11 +106,15 @@ function splitPath(pathname) {
 }
 
 async function readJson(req) {
-  let raw = '';
+  // Decoded once, at the end: a character split across two chunks would otherwise be garbled.
+  const chunks = [];
+  let bytes = 0;
   for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > MAX_BODY_BYTES) throw new ValidationError('Request body is too large');
+    bytes += chunk.length;
+    if (bytes > MAX_BODY_BYTES) throw new ValidationError('Request body is too large');
+    chunks.push(chunk);
   }
+  const raw = Buffer.concat(chunks).toString('utf8');
   if (!raw) return {};
   try {
     return JSON.parse(raw);
