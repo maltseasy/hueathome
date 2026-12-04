@@ -250,6 +250,18 @@ test('whatever key a device hands out at pairing, later requests stay under /api
   ]);
 });
 
+test('a key as long as a real bridge gives, and one at the length limit, are accepted and saved whole', async (t) => {
+  let key;
+  const device = await startOtherDevice(t, () => ({ json: [{ success: { username: key } }] }));
+  // A bridge's key is 40 characters; 128 is the longest one that is kept.
+  for (key of ['k'.repeat(40), 'k'.repeat(128)]) {
+    const res = await app.post(PAIR, { ip: device.address });
+    assert.equal(res.status, 200, `${key.length} characters: ${JSON.stringify(res.body)}`);
+    const saved = JSON.parse(fs.readFileSync(path.join(app.dataDir, 'config.json'), 'utf8'));
+    assert.equal(saved.hue.username, key);
+  }
+});
+
 test('pairing rejects things that are not an address, without contacting anything', async () => {
   for (const ip of ['http://evil.example/x', '10.0.0.2/api/../x', 'a b', '10.0.0.2:port']) {
     const res = await app.post(PAIR, { ip });
