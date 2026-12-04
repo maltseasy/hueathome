@@ -37,7 +37,7 @@ public/                  the web page (plain ES modules, no build step)
 test/unit                pure logic          test/integration   real server + fake bridge
 test/ui                  the page in jsdom   test/support       fakes and helpers
 scripts/demo.js          demo server
-scripts/service.js       install/remove the macOS login service
+scripts/service.js       install/remove the macOS login service (the launchd logic is login-service.js)
 ```
 
 ## Architecture rules

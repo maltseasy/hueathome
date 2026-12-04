@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, test } from 'node:test';
+import { LoginService } from '../../scripts/login-service.js';
+
+/** Stands in for launchctl, including the way real launchd finishes unloading in the background. */
+class FakeLaunchd {
+  loaded = false;
+  /** After a bootout, how many more checks still find the old service. */
+  lingerChecks = 0;
+  calls = [];
+  #unloading = false;
+
+  run = (command, ...args) => {
+    this.calls.push([command, ...args]);
+    if (command === 'print') {
+      if (this.#unloading && this.lingerChecks-- <= 0) {
+        this.loaded = false;
+        this.#unloading = false;
+      }
+      if (!this.loaded) throw new Error('Could not find service');
+      return 'com.example.app = {\n\tstate = running\n\tpid = 4242\n}\n';
+    }
+    if (command === 'bootout') {
+      this.#unloading = true;
+      return '';
+    }
+    if (command === 'bootstrap') {
+      if (this.loaded) throw new Error('Bootstrap failed: 5: Input/output error');
+      this.loaded = true;
+      return '';
+    }
+    throw new Error(`Unexpected launchctl ${command}`);
+  };
+
+  get commands() {
+    return this.calls.map(([command]) => command);
+  }
+}
+
+const JOB = {
+  program: ['/usr/local/bin/node', '/Users/me/app/src/main.js'],
+  workingDirectory: '/Users/me/app',
+  env: { PORT: '9000' },
+};
+
+let dir;
+let launchd;
+let service;
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hueathome-service-'));
+  launchd = new FakeLaunchd();
+  service = new LoginService({
+    label: 'com.example.app',
+    domain: 'gui/501',
+    plistFile: path.join(dir, 'agents', 'com.example.app.plist'),
+    logFile: '/Users/me/Library/Logs/app.log',
+    launchctl: launchd.run,
+    wait: async () => {},
+    unloadTimeoutMs: 1000,
+  });
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+const definition = () => fs.readFileSync(path.join(dir, 'agents', 'com.example.app.plist'), 'utf8');
+
+test('installing writes the service definition and starts it', async () => {
+  await service.install(JOB);
+  assert.equal(launchd.loaded, true);
+  assert.deepEqual(launchd.calls.at(-1), [
+    'bootstrap',
+    'gui/501',
+    path.join(dir, 'agents', 'com.example.app.plist'),
+  ]);
+  const plist = definition();
+  assert.match(plist, /<key>Label<\/key><string>com\.example\.app<\/string>/);
+  assert.match(
+    plist,
+    /<string>\/usr\/local\/bin\/node<\/string>\s*<string>\/Users\/me\/app\/src\/main\.js<\/string>/,
+  );
+  assert.match(plist, /<key>WorkingDirectory<\/key><string>\/Users\/me\/app<\/string>/);
+  assert.match(plist, /<key>PORT<\/key><string>9000<\/string>/);
+  assert.match(plist, /<key>RunAtLoad<\/key><true\/>/);
+  assert.match(plist, /<key>KeepAlive<\/key><true\/>/);
+  assert.match(plist, /<key>StandardOutPath<\/key><string>\/Users\/me\/Library\/Logs\/app\.log<\/string>/);
+});
+
+test('regression: reinstalling over a running service waits for the old one to unload first', async () => {
+  launchd.loaded = true;
+  launchd.lingerChecks = 3;
+  await service.install(JOB);
+  assert.equal(launchd.loaded, true);
+  assert.deepEqual(launchd.commands, ['print', 'bootout', 'print', 'print', 'print', 'print', 'bootstrap']);
+});
+
+test('if the old service never unloads, installing fails saying what to do, and starts nothing', async () => {
+  launchd.loaded = true;
+  launchd.lingerChecks = Infinity;
+  await assert.rejects(service.install(JOB), /did not stop within 1 second.*Run the command again/);
+  assert.equal(launchd.commands.includes('bootstrap'), false);
+});
+
+test('uninstalling stops the service and removes its definition; doing it twice is fine', async () => {
+  await service.install(JOB);
+  await service.uninstall();
+  assert.equal(launchd.loaded, false);
+  assert.equal(fs.existsSync(path.join(dir, 'agents', 'com.example.app.plist')), false);
+  await service.uninstall();
+});
+
+test('status reports whether the service is installed, and its pid when running', async () => {
+  assert.deepEqual(service.status(), { installed: false, pid: null });
+  await service.install(JOB);
+  assert.deepEqual(service.status(), { installed: true, pid: '4242' });
+});
+
+test('paths and values with XML special characters are escaped in the definition', async () => {
+  await service.install({ ...JOB, workingDirectory: '/Users/me/R&D <lab>', env: { HOST: 'a&b' } });
+  assert.match(definition(), /<string>\/Users\/me\/R&amp;D &lt;lab&gt;<\/string>/);
+  assert.match(definition(), /<key>HOST<\/key><string>a&amp;b<\/string>/);
+});
