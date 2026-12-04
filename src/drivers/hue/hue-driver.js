@@ -60,11 +60,13 @@ export class HueDriver extends Driver {
       throw new ValidationError(`"${address}" is not a valid address. Use something like 192.168.1.20`);
     }
 
-    const [result] = await this.#requestJson(`http://${address}/api`, {
+    const reply = await this.#requestJson(`http://${address}/api`, {
       method: 'POST',
       body: JSON.stringify({ devicetype: 'hueathome#server' }),
       unreachable: `Couldn't reach a Hue bridge at ${address}`,
     });
+    // A bridge answers with a one-item list; anything else is some other device.
+    const result = Array.isArray(reply) ? reply[0] : undefined;
     if (result?.error?.type === ERROR_LINK_BUTTON_NOT_PRESSED) {
       throw new DeviceError('Press the round link button on the bridge, then try again within 30 seconds');
     }

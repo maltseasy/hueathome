@@ -157,6 +157,18 @@ test('pairing with an address where nothing answers gives a clear error', async 
   assert.match(res.body.error, /Couldn't reach a Hue bridge at 127\.0\.0\.1:1/);
 });
 
+test('pairing with a device that answers but is not a Hue bridge says so', async (t) => {
+  let reply;
+  const device = await startOtherDevice(t, () => ({ json: reply }));
+  for (reply of [{ error: 'not found' }, {}, null, 42, 'hello', [], [null]]) {
+    const res = await app.post(PAIR, { ip: device.address });
+    assert.equal(res.status, 502, JSON.stringify(reply));
+    assert.equal(res.body.error, `The device at ${device.address} did not respond like a Hue bridge`);
+  }
+  assert.equal((await app.get('/api/state')).body.drivers[0].configured, false);
+  assert.equal(logged(/ERROR/).length, 0, 'a wrong address is not a server bug');
+});
+
 test('pairing rejects things that are not an address, without contacting anything', async () => {
   for (const ip of ['http://evil.example/x', '10.0.0.2/api/../x', 'a b', '10.0.0.2:port']) {
     const res = await app.post(PAIR, { ip });
