@@ -200,9 +200,9 @@ export class HueDriver extends Driver {
       body: body && JSON.stringify(body),
       unreachable: `Couldn't reach the Hue bridge at ${ip}`,
     });
-    // The bridge answers 200 with a list of per-field results; all failing means the command failed.
-    if (Array.isArray(data) && data.length > 0 && data.every((item) => item.error)) {
-      throw new DeviceError(`The bridge refused: ${errorText(data[0].error) ?? 'no reason given'}`);
+    // The bridge answers 200 with a list of per-field results; none succeeding means the command failed.
+    if (Array.isArray(data) && data.length > 0 && !data.some((item) => item?.success)) {
+      throw new DeviceError(`The bridge refused: ${errorText(data[0]?.error) ?? 'no reason given'}`);
     }
     return data;
   }

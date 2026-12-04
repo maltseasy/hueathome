@@ -202,16 +202,22 @@ test('an error text a device sends is cut short before it is shown or logged', a
 });
 
 test('a command refused without a reason says that none was given', async (t) => {
+  let refusal;
   const device = await startOtherDevice(t, (method, url) =>
     method === 'POST' && url === '/api'
       ? { json: [{ success: { username: 'some-key' } }] }
-      : { json: [{ error: { type: 7 } }] },
+      : { json: refusal },
   );
   assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
 
-  const res = await app.post('/api/devices/hue/1', { on: true });
-  assert.equal(res.status, 502);
-  assert.equal(res.body.error, 'The bridge refused: no reason given');
+  // The first is a bridge's refusal with the reason left out; the second no bridge sends at all.
+  for (refusal of [[{ error: { type: 7 } }], [null]]) {
+    const res = await app.post('/api/devices/hue/1', { on: true });
+    assert.equal(res.status, 502, JSON.stringify(refusal));
+    assert.equal(res.body.error, 'The bridge refused: no reason given');
+    assert.equal((await app.get('/api/state')).body.drivers[0].error, 'The bridge refused: no reason given');
+  }
+  assert.equal(logged(/ERROR/).length, 0, 'an odd reply from a paired device is not a server bug');
 });
 
 test('whatever key a device hands out at pairing, later requests stay under /api/<key>', async (t) => {
