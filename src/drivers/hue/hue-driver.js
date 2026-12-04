@@ -6,7 +6,10 @@ const REQUEST_TIMEOUT_MS = 5000;
 const DISCOVERY_URL = 'https://discovery.meethue.com';
 const ERROR_LINK_BUTTON_NOT_PRESSED = 101;
 const STORE_KEY = 'hue';
-/** Host or IP with an optional port. Keeps the server from being pointed at arbitrary URLs. */
+/**
+ * Host or IP with an optional port. No scheme, path or credentials fit, so the only URL pairing
+ * can ask for is http://<address>/api.
+ */
 const BRIDGE_ADDRESS = /^[a-z0-9.-]+(:\d{1,5})?$/i;
 
 /** Philips Hue, through the bridge's local HTTP API (v1) on the home network. */
@@ -160,7 +163,8 @@ export class HueDriver extends Driver {
   async #discover() {
     let bridges = [];
     try {
-      bridges = await this.#requestJson(this.#discoveryUrl, {});
+      // Philips' own service, at an address no request can choose, so it may send us on.
+      bridges = await this.#requestJson(this.#discoveryUrl, { redirect: 'follow' });
     } catch (err) {
       this.#log.warn('Bridge discovery failed', { error: err.message });
     }
@@ -192,6 +196,9 @@ export class HueDriver extends Driver {
   async #requestJson(url, { unreachable = 'Request failed', ...options }) {
     try {
       const response = await this.#fetch(url, {
+        // A bridge never redirects. Following one would let whatever answers at a pairing
+        // address send this server's requests to any URL it can reach.
+        redirect: 'error',
         ...options,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });

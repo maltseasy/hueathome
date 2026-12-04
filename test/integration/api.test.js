@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { text } from 'node:stream/consumers';
@@ -41,6 +42,28 @@ async function pair(target = app) {
 }
 
 const logged = (pattern) => app.logs.filter((line) => pattern.test(line));
+
+/**
+ * Starts something on the network that is not the fake bridge, for as long as the test runs.
+ * `answer(method, url)` decides each reply, as { status, headers, json }. `requests` lists what
+ * it was asked.
+ */
+async function startOtherDevice(t, answer) {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    requests.push(`${req.method} ${req.url}`);
+    const { status = 200, headers = {}, json } = answer(req.method, req.url);
+    req.resume();
+    res.writeHead(status, { 'content-type': 'application/json', ...headers });
+    res.end(JSON.stringify(json));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  return { address: `127.0.0.1:${server.address().port}`, requests };
+}
 
 // ---- the web page ------------------------------------------------------------
 
@@ -140,6 +163,43 @@ test('pairing rejects things that are not an address, without contacting anythin
     assert.equal(res.status, 400, ip);
     assert.match(res.body.error, /not a valid address/);
   }
+});
+
+test('pairing does not follow a redirect, and keeps the pairing it had', async (t) => {
+  await pair();
+  const elsewhere = await startOtherDevice(t, () => ({ json: [{ success: { username: 'someone-else' } }] }));
+  const redirecting = await startOtherDevice(t, () => ({
+    status: 307,
+    headers: { location: `http://${elsewhere.address}/internal` },
+  }));
+
+  const res = await app.post(PAIR, { ip: redirecting.address });
+  assert.equal(res.status, 502);
+  assert.match(res.body.error, /Couldn't reach a Hue bridge at /);
+  assert.deepEqual(redirecting.requests, ['POST /api']);
+  assert.deepEqual(elsewhere.requests, [], 'the address it was sent on to is never contacted');
+
+  const { body } = await app.get('/api/state');
+  assert.equal(body.drivers[0].ip, bridge.address);
+  assert.equal(body.devices.length, 3);
+});
+
+test('a paired address that starts redirecting is reported as a problem, and is not followed', async (t) => {
+  const elsewhere = await startOtherDevice(t, () => ({
+    json: { 1: { name: 'Read from elsewhere', state: { on: true, reachable: true } } },
+  }));
+  const device = await startOtherDevice(t, (method, url) =>
+    method === 'POST' && url === '/api'
+      ? { json: [{ success: { username: 'some-key' } }] }
+      : { status: 307, headers: { location: `http://${elsewhere.address}/internal` } },
+  );
+  assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
+
+  const { body } = await app.get('/api/state');
+  assert.match(body.drivers[0].error, /Couldn't reach the Hue bridge at /);
+  assert.deepEqual(body.devices, []);
+  assert.equal((await app.post('/api/devices/hue/1', { on: true })).status, 502);
+  assert.deepEqual(elsewhere.requests, []);
 });
 
 test('pairing succeeds after the link button, is saved to disk, and is logged', async () => {
