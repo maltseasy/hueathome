@@ -412,6 +412,17 @@ test('malformed requests get a 400, not a hang or a crash', async () => {
   assert.equal((await app.get('/api/state')).status, 200, 'server still healthy afterwards');
 });
 
+test('after a request that was too large, the next one on the same connection is answered', async () => {
+  const tooLarge = await app.send('POST', '/api/devices/hue/1', {
+    headers: JSON_BODY,
+    body: JSON.stringify({ on: true, pad: 'x'.repeat(200_000) }),
+  });
+  assert.equal(tooLarge.status, 400);
+  assert.match(tooLarge.body.error, /too large/);
+  // Node keeps the connection open and reuses it here, as a browser would.
+  assert.equal((await app.send('GET', '/api/state')).status, 200);
+});
+
 // ---- when things break ----------------------------------------------------------------
 
 test('if the bridge goes away, state still loads, reports the problem, and logs it once', async () => {

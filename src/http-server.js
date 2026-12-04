@@ -111,9 +111,11 @@ async function readJson(req) {
   let bytes = 0;
   for await (const chunk of req) {
     bytes += chunk.length;
-    if (bytes > MAX_BODY_BYTES) throw new ValidationError('Request body is too large');
-    chunks.push(chunk);
+    // Past the limit the rest is still received, just not kept: stopping part-way leaves the
+    // connection stuck on the unread remainder, and the next request on it is never answered.
+    if (bytes <= MAX_BODY_BYTES) chunks.push(chunk);
   }
+  if (bytes > MAX_BODY_BYTES) throw new ValidationError('Request body is too large');
   const raw = Buffer.concat(chunks).toString('utf8');
   if (!raw) return {};
   try {
