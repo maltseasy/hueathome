@@ -423,6 +423,58 @@ test('a pairing saved without the bridge id learns it on first use, once, and ke
   assert.equal(bridge.received.filter((request) => request === 'GET /api/config').length, 1);
 });
 
+/** A device that names itself as a bridge, but answers GET /api/config only once release() is called. */
+async function startSlowToIdentify(t) {
+  let release;
+  let asked;
+  const held = new Promise((resolve) => (release = resolve));
+  const wasAsked = new Promise((resolve) => (asked = resolve));
+  const server = http.createServer(async (req, res) => {
+    req.resume();
+    const identifying = req.url === '/api/config';
+    if (identifying) {
+      asked();
+      await held;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(identifying ? { bridgeid: OTHER_DEVICE_ID } : {}));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  return { address: `127.0.0.1:${server.address().port}`, release, wasAsked };
+}
+
+for (const [what, change, expected] of [
+  ['unpaired', (older) => older.post('/api/drivers/hue/actions/unpair'), () => undefined],
+  [
+    'paired with another bridge',
+    (older) => {
+      bridge.linkButtonPressed = true;
+      return older.post(PAIR, { ip: bridge.address });
+    },
+    () => ({ ip: bridge.address, username: bridge.username, bridgeId: TEST_BRIDGE_ID }),
+  ],
+]) {
+  test(`a bridge id learned for an older pairing is not saved if it was ${what} meanwhile`, async (t) => {
+    const slow = await startSlowToIdentify(t);
+    const dataDir = fs.mkdtempSync(path.join(app.dataDir, 'older-'));
+    new ConfigStore(dataDir).set('hue', { ip: slow.address, username: 'old-key' });
+    const older = await startTestApp({ dataDir });
+    t.after(() => older.stop());
+
+    const listing = older.get('/api/state');
+    await slow.wasAsked;
+    assert.equal((await change(older)).status, 200);
+    slow.release();
+    await listing;
+
+    assert.deepEqual(savedPairing(dataDir), expected());
+  });
+}
+
 test('pairing with no address asks for it, says where to find it, and contacts nothing', async () => {
   bridge.linkButtonPressed = true;
   for (const body of [{}, { ip: '' }, { ip: '   ' }, { ip: null }]) {
