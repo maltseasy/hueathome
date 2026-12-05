@@ -82,7 +82,8 @@ The dev tools need a newer Node.js than the server does: 22.22.2 or later in the
 later in the 24 line, or 26 and up (the range jsdom supports).
 
 `npm run demo -- unpaired` shows the first-run pairing screen and `npm run demo -- broken` shows an
-unreachable bridge.
+unreachable bridge. A fake bridge has no link button to press, so in the unpaired demo the first
+**Pair** answers with the "press the link button" message and the second one pairs.
 
 How the code is organised, and the rules it follows, are in [CLAUDE.md](CLAUDE.md).
 
