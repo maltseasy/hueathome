@@ -29,7 +29,9 @@ shows it in its settings, with your bridge's details), press the link button on 
 
 If the router later gives the bridge a new address, the page says it can't reach the bridge: type the new
 address there and tap **Use this address**. The server checks that the bridge at that address is the
-one it paired with and keeps using its key, so there is no button to press.
+one it paired with and keeps using its key, so there is no button to press. (A pairing made by an older
+version learns which bridge it is the first time the bridge accepts its key; until then, a new
+address means pressing the link button again.)
 
 | Variable    | Default   | Meaning                                      |
 | ----------- | --------- | -------------------------------------------- |
@@ -61,7 +63,9 @@ this server, in plain text, in a file only your account can read. That key contr
 this server, so treat the file like a password.
 
 The server talks to the bridge over HTTPS and sends the key only to the bridge it paired with: the
-bridge's certificate must be signed by Signify (the maker of Hue) and carry that bridge's id. A bridge
+bridge's certificate must be signed by Signify (the maker of Hue) and carry that bridge's id. A pairing
+made by an older version of this server does not know that id yet, so its key goes to whichever genuine
+Hue bridge answers at the saved address; it learns the id the first time the bridge accepts its key. A bridge
 whose software is older than mid-2025 has no such certificate and is refused until it is updated in the
 Hue app.
 

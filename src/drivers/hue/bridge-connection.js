@@ -117,9 +117,10 @@ export class BridgeConnection {
     const { ip, username } = this.pairing;
     if (!ip || !username) throw new DeviceError('The Hue bridge is not paired yet');
 
+    let bridgeId;
     const data = await this.#reach(
       async () => {
-        const bridgeId = await this.#bridgeId();
+        bridgeId = await this.#bridgeId();
         return this.#client.request(ip, bridgeId, {
           path: `/api/${encodeURIComponent(username)}${path}`,
           method,
@@ -133,29 +134,31 @@ export class BridgeConnection {
     if (Array.isArray(data) && data.length > 0 && !data.some((item) => item?.success)) {
       throw new DeviceError(`The bridge refused: ${errorText(data[0]?.error) ?? 'no reason given'}`);
     }
+    this.#keepBridgeId(ip, username, bridgeId);
     return data;
   }
 
   /**
-   * The paired bridge's id. A pairing saved before ids were kept learns it from the bridge on first
-   * use, through the same check a new pairing makes, and keeps it from then on.
+   * The paired bridge's id. A pairing saved before ids were kept asks the bridge, through the same
+   * check a new pairing makes, until a request with that id has worked (see #keepBridgeId).
    */
   #bridgeId() {
-    const { ip, username, bridgeId } = this.pairing;
+    const { ip, bridgeId } = this.pairing;
     if (bridgeId) return bridgeId;
-    this.#learning ??= this.#client
-      .identify(ip)
-      .then((learned) => {
-        const now = this.pairing;
-        // Unpaired or paired anew while the bridge was being asked: that pairing is not this one.
-        if (now.ip === ip && now.username === username && !now.bridgeId) {
-          this.#store.set(STORE_KEY, { ...now, bridgeId: learned });
-          this.#log.info('Learned the bridge id', { ip, bridgeId: learned });
-        }
-        return learned;
-      })
-      .finally(() => (this.#learning = undefined));
+    this.#learning ??= this.#client.identify(ip).finally(() => (this.#learning = undefined));
     return this.#learning;
+  }
+
+  /**
+   * Saves an older pairing's learned id once the bridge has accepted the key. Another bridge at the
+   * old address proves only that it is a Hue bridge: keeping its id would refuse the real one with 409.
+   */
+  #keepBridgeId(ip, username, learned) {
+    const now = this.pairing;
+    // Unpaired or paired anew while the bridge was being asked: that pairing is not this one.
+    if (now.bridgeId || now.ip !== ip || now.username !== username) return;
+    this.#store.set(STORE_KEY, { ...now, bridgeId: learned });
+    this.#log.info('Learned the bridge id', { ip, bridgeId: learned });
   }
 
   /**

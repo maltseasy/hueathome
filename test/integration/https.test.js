@@ -1,10 +1,14 @@
 // The real server talking to a fake Hue bridge over verified HTTPS, as it does to a real one.
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { before, test } from 'node:test';
+import { ConfigStore } from '../../src/config-store.js';
 import { FakeBridge } from '../support/fake-bridge.js';
 import { startTestApp } from '../support/test-app.js';
-import { makeTestCertificates } from '../support/test-certs.js';
+import { makeTestCertificates, TEST_BRIDGE_ID } from '../support/test-certs.js';
 
 const PAIR = '/api/drivers/hue/actions/pair';
 /** The id on the certificate of the other bridge in test-certs.js. */
@@ -25,6 +29,21 @@ async function startBridge(t, options, port) {
   t.after(() => bridge.stop());
   return bridge;
 }
+
+/**
+ * The app, trusting only the test root, with a pairing saved before bridge ids were kept:
+ * an address and a key, and no id.
+ */
+async function olderApp(t, pairing) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hueathome-test-'));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  new ConfigStore(dataDir).set('hue', pairing);
+  const app = await startTestApp({ dataDir, ca: [certs.root] });
+  t.after(() => app.stop());
+  return app;
+}
+
+const savedPairing = (app) => new ConfigStore(app.dataDir).get('hue');
 
 /** The app, trusting only the test root, paired with `bridge`. */
 async function pairedApp(t, bridge) {
@@ -131,4 +150,32 @@ test('a paired bridge is found at its new address over HTTPS, and another bridge
   assert.equal(body.drivers[0].ip, moved.address);
   assert.equal(body.drivers[0].error, null);
   assert.equal(body.devices.length, 3);
+});
+
+test('an older pairing learns the id of its bridge over HTTPS once the bridge accepts its key', async (t) => {
+  const bridge = await startBridge(t, { tls: certs.bridge });
+  const app = await olderApp(t, { ip: bridge.address, username: bridge.username });
+
+  const { body } = await app.get('/api/state');
+  assert.equal(body.drivers[0].error, null);
+  assert.equal(body.devices.length, 3);
+  assert.equal(savedPairing(app).bridgeId, TEST_BRIDGE_ID);
+});
+
+test('an older pairing does not keep the id of a bridge that refuses its key, so the real bridge can be paired with', async (t) => {
+  const real = await startBridge(t, { tls: certs.bridge });
+  // A second genuine bridge now answers at the old address, and knows nothing of this key.
+  const other = await startBridge(t, { tls: certs.otherBridge, bridgeId: OTHER_BRIDGE_ID });
+  other.username = 'someone-elses-key';
+  const app = await olderApp(t, { ip: other.address, username: real.username });
+
+  assert.match((await app.get('/api/state')).body.drivers[0].error, /unauthorized user/);
+  assert.equal(savedPairing(app).bridgeId, undefined);
+
+  const unpressed = await app.post(PAIR, { ip: real.address });
+  assert.equal(unpressed.status, 502);
+  assert.match(unpressed.body.error, /link button/);
+  real.linkButtonPressed = true;
+  assert.equal((await app.post(PAIR, { ip: real.address })).status, 200);
+  assert.equal(savedPairing(app).bridgeId, TEST_BRIDGE_ID);
 });
