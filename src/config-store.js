@@ -13,6 +13,8 @@ export class ConfigStore {
     this.#file = path.join(dataDir, 'config.json');
     try {
       this.#data = JSON.parse(fs.readFileSync(this.#file, 'utf8'));
+      // A file copied in by hand keeps its own mode until the next save; make it private now.
+      fs.chmodSync(this.#file, OWNER_ONLY);
     } catch (err) {
       if (err.code !== 'ENOENT')
         throw new Error(`Could not read ${this.#file}: ${err.message}`, { cause: err });

@@ -56,6 +56,17 @@ test('ConfigStore: a file that was readable by others becomes private when it is
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });
 
+test('ConfigStore: a file that was readable by others becomes private when it is loaded', (t) => {
+  const dir = tempDir(t);
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, '{"hue":{"ip":"10.0.0.2","username":"abc"}}\n');
+  fs.chmodSync(file, 0o644);
+
+  assert.deepEqual(new ConfigStore(dir).get('hue'), { ip: '10.0.0.2', username: 'abc' });
+
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+});
+
 test('ConfigStore: delete removes a key for good', (t) => {
   const dir = tempDir(t);
   const store = new ConfigStore(dir);
