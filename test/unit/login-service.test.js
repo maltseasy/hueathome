@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { LoginService, rememberedEnv } from '../../scripts/login-service.js';
+import { LoginService, rememberedEnv, settingsSummary } from '../../scripts/login-service.js';
 
 /** Stands in for launchctl, including the way real launchd finishes unloading in the background. */
 class FakeLaunchd {
@@ -132,4 +132,24 @@ test('every setting given when installing is kept for the service, and nothing e
   };
   assert.deepEqual(rememberedEnv({ ...settings, HOME: '/Users/me', SHELL: '/bin/zsh' }), settings);
   assert.deepEqual(rememberedEnv({ HOME: '/Users/me', PORT: '' }), {});
+});
+
+test('installing says which settings it was given and which are back at their defaults', () => {
+  assert.equal(
+    settingsSummary({ HOST: '100.101.102.103' }),
+    'Settings given: HOST=100.101.102.103. At their defaults: PORT, DATA_DIR, LOG_LEVEL.',
+  );
+  assert.equal(
+    settingsSummary({}),
+    'Settings given: none. At their defaults: PORT, HOST, DATA_DIR, LOG_LEVEL.',
+  );
+  assert.equal(
+    settingsSummary({
+      PORT: '9000',
+      HOST: '100.101.102.103',
+      DATA_DIR: '/Users/me/lights',
+      LOG_LEVEL: 'debug',
+    }),
+    'Settings given: PORT=9000 HOST=100.101.102.103 DATA_DIR=/Users/me/lights LOG_LEVEL=debug.',
+  );
 });

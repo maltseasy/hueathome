@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { LoginService, rememberedEnv } from './login-service.js';
+import { LoginService, rememberedEnv, settingsSummary } from './login-service.js';
 
 const LABEL = 'com.hueathome.server';
 const projectDir = path.resolve(import.meta.dirname, '..');
@@ -38,12 +38,14 @@ const service = new LoginService({
 
 const commands = {
   async install() {
+    const env = rememberedEnv(process.env);
     await service.install({
       program: [nodePath(), path.join(projectDir, 'src', 'main.js')],
       workingDirectory: projectDir,
-      env: rememberedEnv(process.env),
+      env,
     });
-    console.log(`Installed and started. It will start again at every login.\nLogs: ${logFile}`);
+    console.log('Installed and started. It will start again at every login.');
+    console.log(`${settingsSummary(env)}\nLogs: ${logFile}`);
   },
   async uninstall() {
     await service.uninstall();

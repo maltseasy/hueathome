@@ -19,6 +19,20 @@ export function rememberedEnv(env) {
   return Object.fromEntries(REMEMBERED_ENV.filter((name) => env[name]).map((name) => [name, env[name]]));
 }
 
+/**
+ * One line for the install command to print. Every install starts afresh, so one that leaves a
+ * setting out has just put it back to its default, and with HOST nothing else would show it:
+ * the page goes on working at the old address.
+ * @param {Record<string, string>} env what rememberedEnv found
+ * @returns {string}
+ */
+export function settingsSummary(env) {
+  const given = REMEMBERED_ENV.filter((name) => env[name]).map((name) => `${name}=${env[name]}`);
+  const left = REMEMBERED_ENV.filter((name) => !env[name]);
+  const summary = `Settings given: ${given.join(' ') || 'none'}.`;
+  return left.length ? `${summary} At their defaults: ${left.join(', ')}.` : summary;
+}
+
 const xml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** A macOS LaunchAgent for one program: it starts at login and is restarted if it ever stops. */
