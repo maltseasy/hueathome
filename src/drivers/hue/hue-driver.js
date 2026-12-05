@@ -30,8 +30,8 @@ export class HueDriver extends Driver {
   #log;
   #fetch;
   #discoveryUrl;
-  /** Last known reachability, so a dead bridge is logged once instead of on every poll. */
-  #reachable = true;
+  /** Whether the last listing worked, so a bridge that is down or refusing is logged once instead of on every poll. */
+  #working = true;
 
   /**
    * @param {object} deps
@@ -93,7 +93,7 @@ export class HueDriver extends Driver {
     }
 
     this.#store.set(STORE_KEY, { ip: address, username });
-    this.#reachable = true;
+    this.#working = true;
     this.#log.info('Paired with bridge', { ip: address });
     return { ok: true };
   }
@@ -126,12 +126,12 @@ export class HueDriver extends Driver {
     try {
       [lights, groups] = await Promise.all([this.#api('/lights'), this.#api('/groups')]);
     } catch (err) {
-      if (this.#reachable) this.#log.warn('Bridge stopped responding', { error: err.message });
-      this.#reachable = false;
+      if (this.#working) this.#log.warn('Bridge requests started failing', { error: err.message });
+      this.#working = false;
       throw err;
     }
-    if (!this.#reachable) this.#log.info('Bridge is responding again');
-    this.#reachable = true;
+    if (!this.#working) this.#log.info('Bridge requests work again');
+    this.#working = true;
 
     const devices = Object.entries(lights).map(([id, light]) => ({
       driver: this.id,

@@ -888,13 +888,31 @@ test('if the bridge goes away, state still loads, reports the problem, and logs 
     assert.deepEqual(body.devices, []);
   }
   assert.equal(
-    logged(/WARN {2}\[hue\] Bridge stopped responding/).length,
+    logged(/WARN {2}\[hue\] Bridge requests started failing/).length,
     1,
     'one warning, not one per poll',
   );
 
   const command = await app.post('/api/devices/hue/1', { on: true });
   assert.equal(command.status, 502);
+});
+
+test('if the bridge no longer accepts the saved key, the log says requests fail, not that it stopped responding', async (t) => {
+  const reset = new FakeBridge();
+  await reset.start();
+  t.after(() => reset.stop());
+  reset.linkButtonPressed = true;
+  await app.post(PAIR, { ip: reset.address });
+  // A bridge that has been reset hands out new keys and no longer knows the old one.
+  reset.username = 'key-after-reset';
+
+  for (let i = 0; i < 3; i++) {
+    const { body } = await app.get('/api/state');
+    assert.equal(body.drivers[0].error, 'The bridge refused: unauthorized user');
+  }
+  const warnings = logged(/WARN {2}\[hue\] /);
+  assert.equal(warnings.length, 1, 'one warning, not one per poll');
+  assert.match(warnings[0], /Bridge requests started failing error="The bridge refused: unauthorized user"/);
 });
 
 test('when the bridge comes back, state recovers and that is logged', async () => {
@@ -908,7 +926,7 @@ test('when the bridge comes back, state recovers and that is logged', async () =
   const { body } = await app.get('/api/state');
   assert.equal(body.drivers[0].error, null);
   assert.equal(body.devices.length, 3);
-  assert.equal(logged(/INFO {2}\[hue\] Bridge is responding again/).length, 1);
+  assert.equal(logged(/INFO {2}\[hue\] Bridge requests work again/).length, 1);
 });
 
 test('a driver bug is kept off the page and logged once with its stack, not on every poll', async (t) => {

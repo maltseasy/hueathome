@@ -89,13 +89,30 @@ test('bridge unreachable: explains the problem instead of showing an empty home'
   const p = await mount(bridgeDown());
   const card = p.$('.card-problem');
   assert.ok(p.visible(card));
-  assert.equal(card.querySelector('h2').textContent, "Can't reach Philips Hue");
+  assert.equal(card.querySelector('h2').textContent, 'Problem with Philips Hue');
   assert.match(
     card.querySelector('.problem-detail').textContent,
     /Couldn't reach the Hue bridge at 10\.0\.0\.2/,
   );
   assert.equal(p.visible(p.$('.card-pairing')), false);
   assert.equal(p.$$('.notice:not([hidden])').length, 0);
+});
+
+test('bridge answers but refuses, or the server hit a bug: the card never says the bridge is out of reach', async () => {
+  for (const error of [
+    'The bridge refused: unauthorized user',
+    'Something went wrong on the server. Its log has the details',
+  ]) {
+    const state = bridgeDown();
+    state.drivers[0].error = error;
+    const p = await mount(state);
+    const card = p.$('.card-problem');
+    assert.ok(p.visible(card));
+    assert.equal(card.querySelector('h2').textContent, 'Problem with Philips Hue');
+    assert.equal(card.querySelector('.problem-detail').textContent, error);
+    assert.doesNotMatch(card.textContent, /can't reach|usually fixes itself/i);
+    assert.match(card.textContent, /it no longer accepts this server, pair again/);
+  }
 });
 
 test('bridge comes back: the problem card goes away and lights appear', async () => {

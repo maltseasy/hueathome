@@ -1,6 +1,6 @@
 import { h } from './dom.js';
 
-/** Shown when a paired bridge can't be reached. Offers to start pairing over. */
+/** Shown when a paired bridge's lights can't be listed, whatever the reason. Offers to start pairing over. */
 export class ProblemCard {
   #title = h('h2');
   #detail = h('p', { class: 'problem-detail' });
@@ -17,7 +17,7 @@ export class ProblemCard {
       this.#detail,
       h('p', {
         textContent:
-          'This usually fixes itself when the bridge is back online. If its address has changed, pair again.',
+          'If the bridge is offline, this fixes itself when it is back online. If its address has changed or it no longer accepts this server, pair again.',
       }),
       this.#button,
       this.#message,
@@ -39,7 +39,7 @@ export class ProblemCard {
   show(driver) {
     this.element.hidden = !driver;
     if (!driver) return;
-    this.#title.textContent = `Can't reach ${driver.name}`;
+    this.#title.textContent = `Problem with ${driver.name}`;
     this.#detail.textContent = driver.error;
   }
 }
