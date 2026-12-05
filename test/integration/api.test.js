@@ -566,6 +566,14 @@ test('renaming something the bridge does not have is reported with its reason', 
   assert.equal((await app.post('/api/devices/hue/1/nope', { name: 'x' })).status, 404);
 });
 
+test('a command the bridge refuses is reported with its reason', async () => {
+  await pair();
+  const res = await app.post('/api/devices/hue/999', { on: true });
+  assert.equal(res.status, 502);
+  assert.match(res.body.error, /The bridge refused: .*not available/);
+  assert.equal(logged(/WARN {2}\[http\] Request failed .*status=502/).length, 1);
+});
+
 // ---- adding lights --------------------------------------------------------------------
 
 const SEARCH = '/api/drivers/hue/actions/search';
@@ -611,13 +619,7 @@ test('searching before pairing, or with the bridge away, is reported and searche
   assert.equal(bridge.searches, 0);
 });
 
-test('a command the bridge refuses is reported with its reason', async () => {
-  await pair();
-  const res = await app.post('/api/devices/hue/999', { on: true });
-  assert.equal(res.status, 502);
-  assert.match(res.body.error, /The bridge refused: .*not available/);
-  assert.equal(logged(/WARN {2}\[http\] Request failed .*status=502/).length, 1);
-});
+// ---- bad requests ---------------------------------------------------------------------
 
 test('unknown drivers, actions and addresses are 404', async () => {
   assert.equal((await app.post('/api/devices/nope/1', { on: true })).status, 404);
