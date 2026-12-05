@@ -21,7 +21,7 @@
  * Base class for one brand of devices. To support a new brand, extend this in
  * src/drivers/<brand>/ and register it in src/main.js. The page builds tiles and controls from
  * `capabilities`, so those need no changes. Its setup cards (pairing, the problem card's
- * "Pair again", "Add a light") are still wired to Hue in public/js/dashboard.js: a brand with
+ * new address and "Unpair", "Add a light") are still wired to Hue in public/js/dashboard.js: a brand with
  * its own setup needs changes there too.
  */
 export class Driver {

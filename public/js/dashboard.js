@@ -86,6 +86,10 @@ export class Dashboard {
       },
     });
     this.#problem = new ProblemCard({
+      onNewAddress: async (ip) => {
+        await api.runAction(HUE, 'pair', { ip });
+        await this.refresh();
+      },
       onReset: async () => {
         await api.runAction(HUE, 'unpair');
         await this.refresh();

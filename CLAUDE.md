@@ -54,7 +54,7 @@ scripts/service.js       install/remove the macOS login service (the launchd log
 - **Adding a brand** = a new folder in `src/drivers/` with a class extending `Driver`, registered in
   `main.js`. Drivers return the neutral `Device`/`Group` shapes; brand units never leak past the driver.
   The page builds tiles and controls from `capabilities`, so those need no changes. Its setup cards
-  (pairing, the problem card's "Pair again", "Add a light") are still wired to Hue in
+  (pairing, the problem card's new address and "Unpair", "Add a light") are still wired to Hue in
   `public/js/dashboard.js` and need work for a brand that has its own setup.
 - **Validate at the edge.** A change or a new name goes through `parseChange` or `parseName` before a
   driver sees it, and a driver may assume it is valid. Two things reach a driver unchecked. A device or

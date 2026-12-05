@@ -24,6 +24,11 @@ export class NotFoundError extends AppError {
   status = 404;
 }
 
+/** The request clashes with what is already set up (pairing with a different bridge, say). */
+export class ConflictError extends AppError {
+  status = 409;
+}
+
 /** The request body is not in the format the API takes. */
 export class UnsupportedMediaTypeError extends AppError {
   status = 415;

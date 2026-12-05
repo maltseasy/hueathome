@@ -603,7 +603,8 @@ input {
   font-size: 15px;
 }
 
-.card > * + * {
+.card > * + *,
+.card-form > * + * {
   margin-top: 14px;
 }
 

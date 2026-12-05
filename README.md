@@ -27,6 +27,10 @@ prints the exact addresses when it starts). The first time, type the bridge's IP
 shows it in its settings, with your bridge's details), press the link button on the bridge and tap
 **Pair**.
 
+If the router later gives the bridge a new address, the page says it can't reach the bridge: type the new
+address there and tap **Use this address**. The server checks that the bridge at that address is the
+one it paired with and keeps using its key, so there is no button to press.
+
 | Variable    | Default   | Meaning                                      |
 | ----------- | --------- | -------------------------------------------- |
 | `PORT`      | `8787`    | Port to listen on                            |

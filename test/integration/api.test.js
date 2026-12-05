@@ -296,6 +296,7 @@ test('a key as long as a real bridge gives, and one at the length limit, are acc
     const res = await app.post(PAIR, { ip: device.address });
     assert.equal(res.status, 200, `${key.length} characters: ${JSON.stringify(res.body)}`);
     assert.equal(savedPairing().username, key);
+    await app.post(UNPAIR);
   }
 });
 
@@ -327,8 +328,7 @@ test('pairing rejects an address longer than any host name, and repeats back onl
   assert.equal((await app.post(PAIR, { ip: withHostOf(253) })).status, 200);
 });
 
-test('pairing does not follow a redirect, and keeps the pairing it had', async (t) => {
-  await pair();
+test('pairing does not follow a redirect', async (t) => {
   const elsewhere = await startOtherDevice(t, () => ({ json: [{ success: { username: 'someone-else' } }] }));
   const redirecting = await startOtherDevice(t, () => ({
     status: 307,
@@ -340,10 +340,7 @@ test('pairing does not follow a redirect, and keeps the pairing it had', async (
   assert.match(res.body.error, /Couldn't reach a Hue bridge at /);
   assert.deepEqual(redirecting.requests, ['GET /api/config', 'POST /api']);
   assert.deepEqual(elsewhere.requests, [], 'the address it was sent on to is never contacted');
-
-  const { body } = await app.get('/api/state');
-  assert.equal(body.drivers[0].ip, bridge.address);
-  assert.equal(body.devices.length, 3);
+  assert.equal((await app.get('/api/state')).body.drivers[0].configured, false);
 });
 
 test('a paired address that starts redirecting is reported as a problem, and is not followed', async (t) => {
@@ -438,6 +435,76 @@ test('pairing with no address asks for it, says where to find it, and contacts n
   }
   assert.deepEqual(bridge.received, []);
   assert.equal((await app.get('/api/state')).body.drivers[0].configured, false);
+});
+
+test('a paired bridge given its new address is used there with the same key, without the link button', async (t) => {
+  await pair();
+  bridge.linkButtonPressed = false;
+  // The same bridge (same id, same key) after the router gave it another address.
+  const moved = new FakeBridge();
+  await moved.start();
+  t.after(() => moved.stop());
+
+  const res = await app.post(PAIR, { ip: moved.address });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(savedPairing(), {
+    ip: moved.address,
+    username: bridge.username,
+    bridgeId: TEST_BRIDGE_ID,
+  });
+  assert.deepEqual(moved.received.slice(0, 1), ['GET /api/config']);
+  assert.ok(!moved.received.includes('POST /api'), 'no new key is asked for');
+
+  const { body } = await app.get('/api/state');
+  assert.equal(body.drivers[0].ip, moved.address);
+  assert.equal(body.devices.length, 3);
+  // Given the address it already has, it checks the bridge there and changes nothing.
+  assert.equal((await app.post(PAIR, { ip: moved.address })).status, 200);
+  const moves = logged(/INFO {2}\[hue\] Bridge has a new address/);
+  assert.equal(moves.length, 1);
+  assert.match(moves[0], new RegExp(`from=${bridge.address} ip=${moved.address} bridgeId=${TEST_BRIDGE_ID}`));
+});
+
+test('a new address where a different bridge answers is refused, and the pairing is kept', async (t) => {
+  await pair();
+  const other = new FakeBridge({ bridgeId: '00178800000000FF' });
+  await other.start();
+  t.after(() => other.stop());
+  other.linkButtonPressed = true;
+
+  const res = await app.post(PAIR, { ip: other.address });
+  assert.equal(res.status, 409);
+  assert.equal(res.body.error, 'That is a different bridge. Unpair first, then pair with it.');
+  assert.deepEqual(other.received, ['GET /api/config'], 'it is not asked for a key');
+
+  // Nothing answering, or something that is not a bridge, does not change the pairing either.
+  const notBridge = await startOtherDevice(t, () => ({ json: {} }), { reportsId: false });
+  assert.equal((await app.post(PAIR, { ip: '127.0.0.1:1' })).status, 502);
+  assert.equal((await app.post(PAIR, { ip: notBridge.address })).status, 502);
+  assert.deepEqual(savedPairing(), {
+    ip: bridge.address,
+    username: bridge.username,
+    bridgeId: TEST_BRIDGE_ID,
+  });
+});
+
+test('a pairing saved without the bridge id, given a new address, pairs afresh there', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(app.dataDir, 'older-'));
+  new ConfigStore(dataDir).set('hue', { ip: '127.0.0.1:1', username: 'old-key' });
+  const older = await startTestApp({ dataDir });
+  t.after(() => older.stop());
+
+  // Its id was never learned, so nothing shows that the bridge there is the same one.
+  const res = await older.post(PAIR, { ip: bridge.address });
+  assert.equal(res.status, 502);
+  assert.match(res.body.error, /link button/);
+  bridge.linkButtonPressed = true;
+  assert.equal((await older.post(PAIR, { ip: bridge.address })).status, 200);
+  assert.deepEqual(savedPairing(dataDir), {
+    ip: bridge.address,
+    username: bridge.username,
+    bridgeId: TEST_BRIDGE_ID,
+  });
 });
 
 test('pairing survives a restart', async () => {

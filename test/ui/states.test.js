@@ -106,6 +106,16 @@ test('bridge unreachable: explains the problem instead of showing an empty home'
   assert.equal(p.$$('.notice:not([hidden])').length, 0);
 });
 
+test('bridge problem: offers to use a new address for the bridge, or to unpair', async () => {
+  const card = (await mount(bridgeDown())).$('.card-problem');
+  assert.equal(card.querySelector('.field-label').textContent, "The bridge's new IP address");
+  assert.equal(card.querySelector('#bridge-new-ip').value, '');
+  assert.equal(card.querySelector('#bridge-new-ip').placeholder, 'For example 192.168.1.20');
+  assert.equal(card.querySelector('button[type=submit]').textContent, 'Use this address');
+  assert.equal(card.querySelector('.button-secondary').textContent, 'Unpair');
+  assert.match(card.textContent, /If its address has changed, enter the new one/);
+});
+
 test('bridge answers but refuses, or the server hit a bug: the card never says the bridge is out of reach', async () => {
   for (const error of [
     'The bridge refused: unauthorized user',
@@ -119,7 +129,7 @@ test('bridge answers but refuses, or the server hit a bug: the card never says t
     assert.equal(card.querySelector('h2').textContent, 'Problem with Philips Hue');
     assert.equal(card.querySelector('.problem-detail').textContent, error);
     assert.doesNotMatch(card.textContent, /can't reach|usually fixes itself/i);
-    assert.match(card.textContent, /it no longer accepts this server, pair again/);
+    assert.match(card.textContent, /If it no longer accepts this server, or it is another bridge, unpair/);
   }
 });
 

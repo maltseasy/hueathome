@@ -1,4 +1,4 @@
-import { DeviceError, ValidationError } from '../../errors.js';
+import { ConflictError, DeviceError, ValidationError } from '../../errors.js';
 import { BridgeRequestError } from './hue-client.js';
 
 const ERROR_LINK_BUTTON_NOT_PRESSED = 101;
@@ -50,8 +50,9 @@ export class BridgeConnection {
   }
 
   /**
-   * Registers this app with the bridge. The bridge only agrees for 30 seconds
-   * after its link button is pressed.
+   * Registers this app with the bridge. The bridge only agrees for 30 seconds after its link
+   * button is pressed. With a bridge already paired, only moves it to this address, if the bridge
+   * there proves it is that one: how a bridge is found again after the router gives it a new address.
    * @param {unknown} ip bridge address, as a person typed it
    */
   async pair(ip) {
@@ -70,6 +71,10 @@ export class BridgeConnection {
 
     const reach = (send) => this.#reach(send, address, 'a');
     const bridgeId = await reach(() => this.#client.identify(address));
+    const paired = this.pairing;
+    // A pairing saved before ids were kept cannot tell its bridge from another, so it pairs afresh.
+    if (paired.username && paired.bridgeId) return this.#move(paired, address, bridgeId);
+
     const reply = await reach(() =>
       this.#client.request(address, bridgeId, {
         path: '/api',
@@ -92,6 +97,15 @@ export class BridgeConnection {
 
     this.#store.set(STORE_KEY, { ip: address, username, bridgeId });
     this.#log.info('Paired with bridge', { ip: address, bridgeId });
+  }
+
+  #move(paired, address, bridgeId) {
+    if (bridgeId.toLowerCase() !== paired.bridgeId.toLowerCase()) {
+      throw new ConflictError('That is a different bridge. Unpair first, then pair with it.');
+    }
+    if (address === paired.ip) return;
+    this.#store.set(STORE_KEY, { ...paired, ip: address });
+    this.#log.info('Bridge has a new address', { from: paired.ip, ip: address, bridgeId: paired.bridgeId });
   }
 
   forget() {

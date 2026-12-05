@@ -108,3 +108,27 @@ test('another bridge at the paired address is sent nothing, and the log says onc
   assert.equal((await app.get('/api/state')).body.drivers[0].error, null);
   assert.equal(app.logs.filter((line) => /INFO {2}\[hue\] Bridge requests work again/.test(line)).length, 1);
 });
+
+test('a paired bridge is found at its new address over HTTPS, and another bridge there is refused', async (t) => {
+  const bridge = await startBridge(t, { tls: certs.bridge });
+  const app = await pairedApp(t, bridge);
+  bridge.linkButtonPressed = false;
+
+  // Another bridge, whose certificate carries its own id, at the address it is told to use.
+  const other = await startBridge(t, { tls: certs.otherBridge, bridgeId: OTHER_BRIDGE_ID });
+  const refused = await app.post(PAIR, { ip: other.address });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error, 'That is a different bridge. Unpair first, then pair with it.');
+
+  // A device that reports the paired id but cannot prove it is refused before it is asked anything.
+  const impostor = await startBridge(t, { tls: certs.impostor });
+  assert.equal((await app.post(PAIR, { ip: impostor.address })).status, 502);
+  assert.deepEqual(impostor.received, []);
+
+  const moved = await startBridge(t, { tls: certs.bridge });
+  assert.equal((await app.post(PAIR, { ip: moved.address })).status, 200);
+  const { body } = await app.get('/api/state');
+  assert.equal(body.drivers[0].ip, moved.address);
+  assert.equal(body.drivers[0].error, null);
+  assert.equal(body.devices.length, 3);
+});

@@ -115,12 +115,14 @@ test('pairing succeeds: the card is replaced by the lights straight away', async
 
 // ---- bridge problem ---------------------------------------------------------------------
 
-test('"Pair again" forgets the bridge and returns to a clean pairing card', async () => {
+const DIFFERENT_BRIDGE = 'That is a different bridge. Unpair first, then pair with it.';
+
+test('"Unpair" forgets the bridge and returns to a clean pairing card', async () => {
   const p = await mount(bridgeDown());
   p.api.onAction = () => {
     p.api.state = unpaired();
   };
-  p.$('.card-problem .button').click();
+  p.$('.card-problem .button-secondary').click();
   await tick(5);
   assert.deepEqual(p.api.calls, [{ kind: 'action', driver: 'hue', action: 'unpair', body: {} }]);
   assert.equal(p.visible(p.$('.card-problem')), false);
@@ -128,17 +130,69 @@ test('"Pair again" forgets the bridge and returns to a clean pairing card', asyn
   assert.equal(p.$('.card-pairing .message').textContent, '');
 });
 
-test('"Pair again" fails: says why and can be pressed again', async () => {
+test('"Unpair" fails: says why and can be pressed again', async () => {
   const p = await mount(bridgeDown());
   p.api.onAction = () => {
     throw new Error("Can't reach the server");
   };
-  const button = p.$('.card-problem .button');
+  const button = p.$('.card-problem .button-secondary');
   button.click();
   await tick(5);
   assert.equal(p.$('.card-problem .message').textContent, "Can't reach the server");
   assert.equal(button.disabled, false);
   assert.ok(p.visible(p.$('.card-problem')));
+});
+
+test('regression: a new address typed in the problem card is not wiped by background refreshes', async () => {
+  const p = await mount(bridgeDown());
+  const box = p.$('#bridge-new-ip');
+  box.value = '10.0.0.7';
+  await p.dashboard.refresh();
+  await p.dashboard.refresh();
+  assert.equal(p.$('#bridge-new-ip'), box, 'must be the same element, not a rebuilt one');
+  assert.equal(box.value, '10.0.0.7');
+});
+
+test('"Use this address" sends the typed address, trimmed, and the lights come back', async () => {
+  const p = await mount(bridgeDown());
+  p.api.onAction = () => {
+    p.api.state = home();
+  };
+  p.$('#bridge-new-ip').value = ' 10.0.0.7  ';
+  p.submit(p.$('.card-problem form'));
+  await tick(5);
+  assert.deepEqual(p.api.calls, [
+    { kind: 'action', driver: 'hue', action: 'pair', body: { ip: '10.0.0.7' } },
+  ]);
+  assert.equal(p.visible(p.$('.card-problem')), false);
+  assert.equal(p.$$('.tile').length, 4);
+  assert.equal(p.$('#bridge-new-ip').value, '', 'a later problem starts with an empty box');
+});
+
+test('"Use this address" fails: says why, keeps the address, and can be tried again', async () => {
+  const p = await mount(bridgeDown());
+  let finish;
+  p.api.onAction = () =>
+    new Promise((resolve, reject) => {
+      finish = () => reject(new Error(DIFFERENT_BRIDGE));
+    });
+  const use = p.$('.card-problem button[type=submit]');
+  p.$('#bridge-new-ip').value = '10.0.0.9';
+  p.submit(p.$('.card-problem form'));
+  await tick();
+  assert.equal(use.disabled, true);
+  assert.equal(p.$('.card-problem .button-secondary').disabled, true, 'no unpairing halfway through');
+  p.submit(p.$('.card-problem form'));
+  await tick();
+  assert.equal(p.api.calls.length, 1, 'extra presses are ignored');
+
+  finish();
+  await tick(5);
+  assert.equal(p.$('.card-problem .message').textContent, DIFFERENT_BRIDGE);
+  assert.equal(p.$('#bridge-new-ip').value, '10.0.0.9');
+  assert.equal(use.disabled, false);
+  await p.dashboard.refresh();
+  assert.equal(p.$('.card-problem .message').textContent, DIFFERENT_BRIDGE, 'stays through refreshes');
 });
 
 // ---- one light --------------------------------------------------------------------------
