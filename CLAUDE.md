@@ -11,7 +11,7 @@ Hobby project: keep it lean. Zero runtime dependencies; dev dependencies are onl
 | `npm start`               | Run the server (port 8787). Env: `PORT`, `HOST`, `DATA_DIR`, `LOG_LEVEL`.                                                 |
 | `npm run demo`            | Run against a fake bridge on port 8788, never touching real lights. Modes: `-- unpaired`, `-- broken`.                    |
 | `npm run check`           | Lint + format check + all tests. **Must pass before every commit.**                                                       |
-| `npm test`                | Tests only (`node --test`). One file: `node --test test/ui/states.test.js`.                                               |
+| `npm test`                | Tests only (`node --test "test/**/*.test.js"`). One file: `node --test test/ui/states.test.js`.                           |
 | `npm run format`          | Apply Prettier.                                                                                                           |
 | `npm run service:install` | Run as a macOS login service (launchd); also `service:status`, `service:uninstall`. Logs: `~/Library/Logs/hueathome.log`. |
 
@@ -20,7 +20,8 @@ Hobby project: keep it lean. Zero runtime dependencies; dev dependencies are onl
 ```
 src/                     server (Node, ES modules)
   main.js                entry point: wiring only, no logic
-  config.js              every environment variable is read here and nowhere else
+  config.js              every environment variable the server uses is read here and nowhere else
+  reachable-urls.js      the addresses to open the page at, printed at startup
   logger.js              Logger class (levels, scopes)
   errors.js              AppError and subclasses; each carries its HTTP status
   change.js              validates untrusted "change" input
@@ -43,23 +44,33 @@ scripts/service.js       install/remove the macOS login service (the launchd log
 ## Architecture rules
 
 - **Dependencies point one way:** `http-server → device-hub → drivers`. Drivers never import from the
-  HTTP layer; the HTTP layer never imports a specific driver. Only `main.js` constructs things.
+  HTTP layer; the HTTP layer never imports a specific driver. In `src/`, only `main.js` constructs
+  things.
 - **Constructor injection.** Classes receive their collaborators (`logger`, `store`, `fetch`) as
   constructor arguments. No module-level state, no singletons, no reading `process.env` outside `config.js`.
+  Two exceptions: the scripts in `scripts/` are entry points of their own and read the environment they are
+  started with, and `light-tile.js` keeps one counter because the panel a tile opens for colour or
+  temperature needs an element id that is unique on the page.
 - **Adding a brand** = a new folder in `src/drivers/` with a class extending `Driver`, registered in
   `main.js`. Drivers return the neutral `Device`/`Group` shapes; brand units never leak past the driver.
-  The page shows controls from `capabilities`, so it should not need changes.
-- **Validate at the edge.** All request input goes through `parseChange` (or equivalent) before a driver
-  sees it. Drivers may assume valid input.
-- **Errors:** throw an `AppError` subclass for anything expected, with a message a person can act on.
-  Anything else is a bug: it becomes a generic 500 and a full error log. Never swallow an error silently.
+  The page builds tiles and controls from `capabilities`, so those need no changes. Its setup cards
+  (pairing, the problem card's "Pair again", "Add a light") are still wired to Hue in
+  `public/js/dashboard.js` and need work for a brand that has its own setup.
+- **Validate at the edge.** A change or a new name goes through `parseChange` or `parseName` before a
+  driver sees it, and a driver may assume it is valid. Two things reach a driver unchecked. A device or
+  group id is whatever text the URL held (slashes, control characters, thousands of characters), so a
+  driver escapes or checks it before using it in a request, as `HueDriver` does. And for a driver action
+  the hub only makes sure the body is a JSON object: each action checks the fields it reads.
+- **Errors:** while handling a request, throw an `AppError` subclass for anything expected, with a
+  message a person can act on. Anything else is a bug: it becomes a generic 500 and a full error log.
+  Never swallow an error silently.
 - **The page never rebuilds DOM a person may be touching.** Components are created once and updated in
   place (`reconcile`, `HeldInput`, `EditableName`). No `innerHTML`. This rule exists because a periodic re-render once
   wiped the pairing form mid-use.
 - **Controls are built for fingers first.** The top of a tile is the power button, sliders go through
   `touchSlider` (drag from anywhere, never change on touch-down because that is how a scroll starts),
   and anything rare or destructive (renaming) sits behind an explicit mode, not a stray tap.
-- Private state uses `#private` fields. Public methods and non-obvious constants get a short JSDoc/comment
+- Private state uses `#private` fields. Non-obvious public methods and constants get a short JSDoc/comment
   that says _why_, not what.
 
 ## Logging
@@ -91,11 +102,14 @@ Logging is a feature here: it is how problems on a headless home server get diag
 - Prettier and ESLint decide formatting and lint questions; do not argue with them or disable rules inline
   without a comment explaining why.
 - ES modules, `const` by default, `async`/`await`, early returns. Files are `kebab-case.js`, one class or
-  one topic per file. If a file passes ~250 lines, split it.
+  one topic per file. If a source file (`src/`, `public/js/`, `scripts/`) passes ~250 lines, split it.
+  Test files and `styles.css` stay whole and are divided by `---- section ----` banners instead.
 - Name things for what they mean to a person (`reachable`, `kelvin`), units in names or JSDoc.
   Magic numbers become named constants with the reason.
-- CSS: design tokens (custom properties) at the top of `styles.css`; components use tokens, not raw
-  colours. Must work in light and dark, from 360px wide up, with visible focus states.
+- CSS: design tokens (custom properties) at the top of `styles.css`; components take theme colours from
+  tokens, not raw colours. Written in place because they are the same in both themes: the colours that
+  show light itself (the temperature track, the colour wheel) and the black tints of shadows and edges.
+  Must work in light and dark, from 360px wide up, with visible focus states.
 - User-facing text: plain, specific, says what to do next. British spelling in the UI ("colour").
 
 ## Repo hygiene and git
