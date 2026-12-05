@@ -5,56 +5,85 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
+import { buildApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config.js';
-import { ConfigStore } from '../../src/config-store.js';
-import { DeviceHub } from '../../src/device-hub.js';
 import { BridgeConnection } from '../../src/drivers/hue/bridge-connection.js';
 import { HueClient } from '../../src/drivers/hue/hue-client.js';
 import { HueDriver } from '../../src/drivers/hue/hue-driver.js';
-import { createHttpServer } from '../../src/http-server.js';
 import { Logger } from '../../src/logger.js';
 
+export const API = '/api/v1';
+
+/** Ids in the order they are minted, so tests and docs can name them: 000000000001, 000000000002... */
+export function counterIds() {
+  let next = 0;
+  return () => (++next).toString(16).padStart(12, '0');
+}
+
 /**
- * Starts the real app on a random local port with a throwaway data folder.
+ * Starts the real app, as buildApp wires it, on a random local port with a throwaway data folder.
  * Log lines are collected in `logs` instead of being printed.
  *
  * @param {object} [options]
  * @param {string} [options.dataDir] reuse a folder, e.g. to simulate a restart
  * @param {string[]} [options.ca] talk to bridges over verified HTTPS, trusting these roots,
  *   instead of over the plain HTTP the fake bridge speaks by default
+ * @param {() => string} [options.newId] defaults to counterIds()
+ * @param {boolean} [options.waitForBridge] wait for the first read of the bridge before returning
+ * @param {import('./fake-clock.js').FakeClock} [options.clock] the real clock unless given
  */
-export async function startTestApp({ dataDir, ca } = {}) {
+export async function startTestApp({ dataDir, ca, newId = counterIds(), waitForBridge = true, clock } = {}) {
   const ownsDataDir = !dataDir;
   dataDir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'hueathome-test-'));
   const logs = [];
   const logger = new Logger({ level: 'debug', write: (line) => logs.push(line) });
-
-  const store = new ConfigStore(dataDir);
-  const client = ca ? new HueClient({ ca }) : new HueClient({ transport: http });
-  const hueLogger = logger.child('hue');
-  const hueBridge = new BridgeConnection({ store, logger: hueLogger, client });
-  const drivers = [new HueDriver({ bridge: hueBridge, logger: hueLogger })];
-  const hub = new DeviceHub({ drivers, logger: logger.child('hub') });
-  const server = createHttpServer({ hub, logger: logger.child('http'), publicDir: loadConfig({}).publicDir });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const base = `http://127.0.0.1:${server.address().port}`;
+  let hue;
+  const app = buildApp({
+    config: { ...loadConfig({}), port: 0, host: '127.0.0.1', dataDir },
+    logger,
+    newId,
+    clock,
+    interfaces: {},
+    drivers: ({ settings, clock, logger: log }) => {
+      const client = ca ? new HueClient({ ca }) : new HueClient({ transport: http });
+      const hueLogger = log.child('hue');
+      const bridge = new BridgeConnection({ store: settings, logger: hueLogger, client });
+      hue = new HueDriver({ bridge, logger: hueLogger, clock });
+      return [hue];
+    },
+  });
+  await app.start();
+  if (waitForBridge) await hue.poll();
+  const base = app.url;
 
   const request = async (pathname, options) => {
     const response = await fetch(base + pathname, options);
     return { status: response.status, headers: response.headers, body: parse(await response.text()) };
   };
+  const withBody =
+    (method) =>
+    (pathname, body = {}) =>
+      request(pathname, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      });
 
   return {
+    app,
     base,
     dataDir,
     logs,
     get: (pathname) => request(pathname),
-    post: (pathname, body = {}) =>
-      request(pathname, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: typeof body === 'string' ? body : JSON.stringify(body),
-      }),
+    post: withBody('POST'),
+    patch: withBody('PATCH'),
+    delete: (pathname) => request(pathname, { method: 'DELETE' }),
+    /** The snapshot, as GET /api/v1/state answers it. */
+    state: async () => (await request(`${API}/state`)).body,
+    /** Reads the bridge now instead of waiting for the next poll. */
+    sync: () => hue.poll(),
+    /** Writes data files now, so a test can read them. */
+    flush: () => app.flush(),
     /**
      * Sends a request exactly as given, which fetch cannot do: any Host or Origin header, and a
      * body handed over piece by piece (pass an iterable of pieces).
@@ -66,9 +95,7 @@ export async function startTestApp({ dataDir, ca } = {}) {
       return { status: res.statusCode, headers: res.headers, body: parse(await text(res)) };
     },
     async stop() {
-      client.close();
-      server.closeAllConnections();
-      await new Promise((resolve) => server.close(resolve));
+      await app.stop();
       if (ownsDataDir) fs.rmSync(dataDir, { recursive: true, force: true });
     },
   };
@@ -78,7 +105,7 @@ function parse(raw) {
   try {
     return JSON.parse(raw);
   } catch {
-    // Not JSON (a static file): keep the text.
+    // Not JSON (a static file, or no body at all): keep the text.
     return raw;
   }
 }

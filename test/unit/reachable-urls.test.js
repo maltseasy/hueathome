@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { reachableUrls } from '../../src/reachable-urls.js';
+import { reachableUrls, tailnetUrl } from '../../src/reachable-urls.js';
 
 /** A computer with a home-network address and Tailscale running, as os.networkInterfaces() reports it. */
 const INTERFACES = {
@@ -61,4 +61,13 @@ test('the computer name is given without its network domain, the form the server
     const [, byName] = reachableUrls({ ...HERE, host: '0.0.0.0', hostname });
     assert.equal(byName, 'http://home-mac:8787', hostname);
   }
+});
+
+test('the tailnet address is the Tailscale one, or none', () => {
+  const interfaces = {
+    en0: [{ family: 'IPv4', address: '192.168.1.5' }],
+    utun3: [{ family: 'IPv4', address: '100.101.102.103' }],
+  };
+  assert.equal(tailnetUrl({ port: 8787, interfaces }), 'http://100.101.102.103:8787');
+  assert.equal(tailnetUrl({ port: 8787, interfaces: { en0: interfaces.en0 } }), null);
 });

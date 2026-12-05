@@ -9,7 +9,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
-import { ConfigStore } from '../../src/config-store.js';
 import { FakeBridge } from '../support/fake-bridge.js';
 
 const MAIN = path.resolve(import.meta.dirname, '../../src/main.js');
@@ -33,11 +32,8 @@ async function freePort() {
 before(async () => {
   await bridge.start();
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hueathome-test-'));
-  new ConfigStore(dataDir).set('hue', {
-    ip: bridge.address,
-    username: bridge.username,
-    bridgeId: bridge.bridgeId,
-  });
+  const hue = { ip: bridge.address, username: bridge.username, bridgeId: bridge.bridgeId };
+  fs.writeFileSync(path.join(dataDir, 'config.json'), JSON.stringify({ hue }));
 });
 
 after(async () => {
@@ -56,16 +52,18 @@ test('the server as started never sends the key to a bridge that does not speak 
     stdio: 'ignore',
   });
 
-  let state;
-  for (let i = 0; i < START_TRIES && !state; i++) {
-    state = await fetch(`http://127.0.0.1:${port}/api/state`).then(
+  // Until the first read has failed, Hue says it is connecting.
+  let hue;
+  for (let i = 0; i < START_TRIES && !/connection failed/.test(hue?.message); i++) {
+    hue = await fetch(`http://127.0.0.1:${port}/api/v1/integrations/hue`).then(
       (res) => res.json(),
       () => undefined,
     );
-    if (!state) await pause(START_RETRY_MS);
+    await pause(START_RETRY_MS);
   }
 
   // A connection was tried and failed, so the empty list below is not a request never made.
-  assert.match(state.drivers[0].error, /connection failed/);
+  assert.equal(hue.status, 'unreachable');
+  assert.match(hue.message, /connection failed/);
   assert.deepEqual(bridge.received, []);
 });

@@ -32,3 +32,16 @@ function isTailscale(address) {
   const [first, second] = address.split('.').map(Number);
   return first === 100 && second >= 64 && second <= 127;
 }
+
+/**
+ * This server's address on the tailnet, for the instructions that set up a phone's Shortcuts.
+ * @returns {string | null} null when this computer has no Tailscale address
+ */
+export function tailnetUrl({ port, interfaces }) {
+  for (const addresses of Object.values(interfaces)) {
+    for (const { family, address } of addresses ?? []) {
+      if (family === 'IPv4' && isTailscale(address)) return `http://${address}:${port}`;
+    }
+  }
+  return null;
+}

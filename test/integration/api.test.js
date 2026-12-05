@@ -1,4 +1,5 @@
-// The real server end to end, talking to a fake Hue bridge over HTTP.
+// The real server end to end, talking to a fake Hue bridge over HTTP: the page's files, pairing,
+// the request guard and failures. The rest of /api/v1 is in v1.test.js.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,14 +9,19 @@ import path from 'node:path';
 import { text } from 'node:stream/consumers';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
-import { ConfigStore } from '../../src/config-store.js';
-import { createHttpServer } from '../../src/http-server.js';
+import { buildApp } from '../../src/app.js';
+import { loadConfig } from '../../src/config.js';
 import { Logger } from '../../src/logger.js';
 import { FakeBridge } from '../support/fake-bridge.js';
-import { startTestApp } from '../support/test-app.js';
+import { API, startTestApp } from '../support/test-app.js';
 import { TEST_BRIDGE_ID } from '../support/test-certs.js';
 
-const PAIR = '/api/drivers/hue/actions/pair';
+const PAIR = `${API}/integrations/hue/pair`;
+const UNPAIR = `${API}/integrations/hue/unpair`;
+const SEARCH = `${API}/integrations/hue/search`;
+const ACTIONS = `${API}/actions`;
+/** The first light minted after pairing with the fake bridge: Desk lamp. */
+const DESK = '000000000001';
 const JSON_BODY = { 'content-type': 'application/json' };
 /** Long enough for the server to have read one piece of a request before the next one arrives. */
 const PIECE_GAP_MS = 50;
@@ -33,6 +39,7 @@ beforeEach(async () => {
   bridge.puts.length = 0;
   bridge.searches = 0;
   bridge.refuseTouchlink = false;
+  bridge.offline = false;
   bridge.received.length = 0;
   app = await startTestApp();
 });
@@ -44,12 +51,28 @@ async function pair(target = app) {
   assert.equal(res.status, 200, JSON.stringify(res.body));
 }
 
+/** The Hue integration as the API reports it. */
+const hue = async (target = app) => (await target.state()).integrations[0];
+const paired = async (target = app) => (await hue(target)).status !== 'setup';
+/** Sends one action, e.g. {device: id, set: {on: true}}. */
+const act = (action, target = app) => target.post(ACTIONS, { actions: [action] });
+/** The first device's id: with one light listed, that light. */
+const firstDevice = async (target = app) => (await target.state()).devices[0]?.id;
+
 const logged = (pattern) => app.logs.filter((line) => pattern.test(line));
-const savedPairing = (dataDir = app.dataDir) =>
-  JSON.parse(fs.readFileSync(path.join(dataDir, 'config.json'), 'utf8')).hue;
+const savedPairing = (target = app) => {
+  target.flush();
+  return JSON.parse(fs.readFileSync(path.join(target.dataDir, 'config.json'), 'utf8')).hue;
+};
+/** Writes a data folder with a pairing saved in it, as an existing install has. */
+function savePairing(dataDir, pairing) {
+  fs.writeFileSync(path.join(dataDir, 'config.json'), JSON.stringify({ hue: pairing }));
+}
 
 /** The id a device from startOtherDevice reports at /api/config, so that it gets past the first check. */
 const OTHER_DEVICE_ID = '001788FFFE00AAAA';
+/** What startOtherDevice answers to GET /api/<key>/lights unless told otherwise: one light. */
+const ONE_LIGHT = { 1: { name: 'Lamp', state: { on: true, bri: 100, reachable: true } } };
 
 /**
  * Starts something on the network that is not the fake bridge, for as long as the test runs.
@@ -79,6 +102,15 @@ async function startOtherDevice(t, answer, { reportsId = true } = {}) {
   return { address: `127.0.0.1:${server.address().port}`, requests };
 }
 
+/** A device that pairs with key "some-key", lists ONE_LIGHT and no groups, and answers commands with `command`. */
+function pairsThenAnswers(command) {
+  return (method, url) => {
+    if (method === 'POST' && url === '/api') return { json: [{ success: { username: 'some-key' } }] };
+    if (method === 'GET' && url === '/api/some-key/lights') return { json: ONE_LIGHT };
+    if (method === 'GET' && url === '/api/some-key/groups') return { json: {} };
+    return command(method, url);
+  };
+}
 // ---- the web page ------------------------------------------------------------
 
 test('serves the page and its assets with the right content types', async () => {
@@ -140,20 +172,39 @@ test('HEAD works for the page; other methods on files are refused', async () => 
 
 // ---- before pairing ------------------------------------------------------------
 
-test('before pairing: Hue is listed as not configured, with no devices', async () => {
-  const { status, body } = await app.get('/api/state');
+// ---- before pairing ------------------------------------------------------------
+
+test('before pairing: Hue asks to be set up, with a Pair action and no devices', async () => {
+  const { status, body } = await app.get(`${API}/state`);
   assert.equal(status, 200);
-  assert.deepEqual(body, {
-    drivers: [{ id: 'hue', name: 'Philips Hue', configured: false, ip: null, error: null }],
-    devices: [],
-    groups: [],
-  });
+  assert.deepEqual(body.integrations, [
+    {
+      id: 'hue',
+      name: 'Philips Hue',
+      status: 'setup',
+      message:
+        "Enter the bridge's address (the Hue app shows it in the bridge's settings), press the round " +
+        'link button on the bridge, then tap Pair within 30 seconds.',
+      actions: [
+        {
+          name: 'pair',
+          label: 'Pair',
+          fields: [{ name: 'ip', label: 'Bridge address', placeholder: '192.168.1.20' }],
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(body.devices, []);
+  assert.deepEqual(body.groups, []);
 });
 
-test('controlling lights before pairing is a clear error', async () => {
-  const res = await app.post('/api/devices/hue/1', { on: true });
-  assert.equal(res.status, 502);
-  assert.match(res.body.error, /not paired/i);
+test('actions Hue does not offer before pairing are refused with 409, and contact nothing', async () => {
+  for (const url of [SEARCH, UNPAIR]) {
+    const res = await app.post(url);
+    assert.equal(res.status, 409, url);
+    assert.equal(res.body.error.code, 'conflict');
+  }
+  assert.deepEqual(bridge.received, []);
 });
 
 // ---- pairing --------------------------------------------------------------------
@@ -161,14 +212,16 @@ test('controlling lights before pairing is a clear error', async () => {
 test('pairing without pressing the link button explains what to do', async () => {
   const res = await app.post(PAIR, { ip: bridge.address });
   assert.equal(res.status, 502);
-  assert.match(res.body.error, /link button/i);
-  assert.equal((await app.get('/api/state')).body.drivers[0].configured, false);
+  assert.equal(res.body.error.code, 'device_refused');
+  assert.match(res.body.error.message, /link button/i);
+  assert.equal(await paired(), false);
 });
 
 test('pairing with an address where nothing answers gives a clear error', async () => {
   const res = await app.post(PAIR, { ip: '127.0.0.1:1' });
-  assert.equal(res.status, 502);
-  assert.match(res.body.error, /Couldn't reach a Hue bridge at 127\.0\.0\.1:1/);
+  assert.equal(res.status, 504);
+  assert.equal(res.body.error.code, 'device_unreachable');
+  assert.match(res.body.error.message, /Couldn't reach a Hue bridge at 127\.0\.0\.1:1/);
 });
 
 test('pairing with a device that answers but is not a Hue bridge says so', async (t) => {
@@ -185,31 +238,39 @@ test('pairing with a device that answers but is not a Hue bridge says so', async
   for (reply of replies) {
     const res = await app.post(PAIR, { ip: device.address });
     assert.equal(res.status, 502, JSON.stringify(reply));
-    assert.equal(res.body.error, `The device at ${device.address} did not respond like a Hue bridge`);
+    assert.equal(res.body.error.message, `The device at ${device.address} did not respond like a Hue bridge`);
   }
-  assert.equal((await app.get('/api/state')).body.drivers[0].configured, false);
+  assert.equal(await paired(), false);
   assert.equal(logged(/ERROR/).length, 0, 'a wrong address is not a server bug');
 });
 
 test('an error text a device sends is cut short before it is shown or logged', async (t) => {
   const refusal = { json: [{ error: { type: 7, description: 'x'.repeat(50_000) } }] };
   let acceptsPairing = false;
-  const device = await startOtherDevice(t, (method, url) =>
-    acceptsPairing && method === 'POST' && url === '/api'
-      ? { json: [{ success: { username: 'some-key' } }] }
-      : refusal,
-  );
+  let listsLights = true;
+  const device = await startOtherDevice(t, (method, url) => {
+    if (acceptsPairing && method === 'POST' && url === '/api')
+      return { json: [{ success: { username: 'k' } }] };
+    if (listsLights && method === 'GET' && url === '/api/k/lights') return { json: ONE_LIGHT };
+    if (listsLights && method === 'GET' && url === '/api/k/groups') return { json: {} };
+    return refusal;
+  });
 
   const atPairing = await app.post(PAIR, { ip: device.address });
   assert.equal(atPairing.status, 502);
-  assert.equal(atPairing.body.error, 'x'.repeat(200));
+  assert.equal(atPairing.body.error.message, 'x'.repeat(200));
 
   acceptsPairing = true;
   assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
-  const afterwards = await app.post('/api/devices/hue/1', { on: true });
+  const afterwards = await act({ device: await firstDevice(), set: { on: true } });
   assert.equal(afterwards.status, 502);
-  assert.equal(afterwards.body.error, `The bridge refused: ${'x'.repeat(200)}`);
-  assert.equal((await app.get('/api/state')).body.drivers[0].error, `The bridge refused: ${'x'.repeat(200)}`);
+  assert.equal(afterwards.body.error.message, `The bridge refused: ${'x'.repeat(200)}`);
+  listsLights = false;
+  await app.sync();
+  assert.equal(
+    (await hue()).message,
+    `The bridge refused: ${'x'.repeat(200)}. If the bridge has a new address, enter it here.`,
+  );
 
   const longest = Math.max(...app.logs.map((line) => line.length));
   assert.ok(longest < 500, `longest log line is ${longest} characters`);
@@ -218,7 +279,7 @@ test('an error text a device sends is cut short before it is shown or logged', a
 test('an error text is cut between characters: never inside an emoji, and not at a line break', async (t) => {
   let description;
   const device = await startOtherDevice(t, () => ({ json: [{ error: { type: 7, description } }] }));
-  const shown = async () => (await app.post(PAIR, { ip: device.address })).body.error;
+  const shown = async () => (await app.post(PAIR, { ip: device.address })).body.error.message;
   // An emoji is stored as two units, so a cut by length can leave half of one: a broken character.
   const bulb = '\u{1F4A1}';
 
@@ -232,19 +293,18 @@ test('an error text is cut between characters: never inside an emoji, and not at
 
 test('a command refused without a reason says that none was given', async (t) => {
   let refusal;
-  const device = await startOtherDevice(t, (method, url) =>
-    method === 'POST' && url === '/api'
-      ? { json: [{ success: { username: 'some-key' } }] }
-      : { json: refusal },
+  const device = await startOtherDevice(
+    t,
+    pairsThenAnswers(() => ({ json: refusal })),
   );
   assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
 
   // The first is a bridge's refusal with the reason left out; the second no bridge sends at all.
   for (refusal of [[{ error: { type: 7 } }], [null]]) {
-    const res = await app.post('/api/devices/hue/1', { on: true });
+    const res = await act({ device: await firstDevice(), set: { on: true } });
     assert.equal(res.status, 502, JSON.stringify(refusal));
-    assert.equal(res.body.error, 'The bridge refused: no reason given');
-    assert.equal((await app.get('/api/state')).body.drivers[0].error, 'The bridge refused: no reason given');
+    assert.equal(res.body.error.message, 'The bridge refused: no reason given');
+    assert.deepEqual(res.body.results[0].error, res.body.error);
   }
   assert.equal(logged(/ERROR/).length, 0, 'an odd reply from a paired device is not a server bug');
 });
@@ -256,7 +316,7 @@ test('whatever key a device hands out at pairing, later requests stay under /api
       : { json: {} },
   );
   assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
-  assert.equal((await app.get('/api/state')).body.drivers[0].error, null);
+  assert.equal((await hue()).status, 'ok');
   assert.deepEqual(device.requests.sort(), [
     'GET /api/..%2Felsewhere%2Fx%3Fy%3D/groups',
     'GET /api/..%2Felsewhere%2Fx%3Fy%3D/lights',
@@ -265,27 +325,24 @@ test('whatever key a device hands out at pairing, later requests stay under /api
   ]);
 });
 
-test('whatever id a request names, the command stays on one light or room of the bridge', async (t) => {
-  const device = await startOtherDevice(t, (method, url) =>
-    method === 'POST' && url === '/api'
-      ? { json: [{ success: { username: 'some-key' } }] }
-      : { json: [{ success: {} }] },
-  );
+test('whatever native id a device lists, a command stays on that one light of the bridge', async (t) => {
+  const odd = { '../../config': ONE_LIGHT[1], '1?x=#': ONE_LIGHT[1] };
+  const device = await startOtherDevice(t, (method, url) => {
+    if (method === 'POST' && url === '/api') return { json: [{ success: { username: 'some-key' } }] };
+    if (url === '/api/some-key/lights') return { json: odd };
+    if (url === '/api/some-key/groups') return { json: {} };
+    return { json: [{ success: {} }] };
+  });
   assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
-
-  await app.post('/api/devices/hue/..%2F..%2Fconfig', { on: true });
-  await app.post('/api/groups/hue/1%3Fx%3D%23', { on: true });
-  await app.post('/api/devices/hue/..%2F..%2Fconfig/name', { name: 'Desk' });
-  await app.post('/api/groups/hue/1%2Faction/name', { name: 'Desk' });
-
-  assert.deepEqual(device.requests, [
-    'GET /api/config',
-    'POST /api',
-    'PUT /api/some-key/lights/..%2F..%2Fconfig/state',
-    'PUT /api/some-key/groups/1%3Fx%3D%23/action',
-    'PUT /api/some-key/lights/..%2F..%2Fconfig',
-    'PUT /api/some-key/groups/1%2Faction',
-  ]);
+  const ids = (await app.state()).devices.map((d) => d.id);
+  assert.equal(
+    (await app.post(ACTIONS, { actions: ids.map((id) => ({ device: id, set: { on: true } })) })).status,
+    200,
+  );
+  assert.deepEqual(
+    device.requests.filter((r) => r.startsWith('PUT')),
+    ['PUT /api/some-key/lights/..%2F..%2Fconfig/state', 'PUT /api/some-key/lights/1%3Fx%3D%23/state'],
+  );
 });
 
 test('a key as long as a real bridge gives, and one at the length limit, are accepted and saved whole', async (t) => {
@@ -296,7 +353,7 @@ test('a key as long as a real bridge gives, and one at the length limit, are acc
     const res = await app.post(PAIR, { ip: device.address });
     assert.equal(res.status, 200, `${key.length} characters: ${JSON.stringify(res.body)}`);
     assert.equal(savedPairing().username, key);
-    await app.post(UNPAIR);
+    assert.equal((await app.post(UNPAIR)).status, 200);
   }
 });
 
@@ -304,7 +361,8 @@ test('pairing rejects things that are not an address, without contacting anythin
   for (const ip of ['http://evil.example/x', '10.0.0.2/api/../x', 'a b', '10.0.0.2:port']) {
     const res = await app.post(PAIR, { ip });
     assert.equal(res.status, 400, ip);
-    assert.match(res.body.error, /not a valid address/);
+    assert.equal(res.body.error.code, 'bad_request');
+    assert.match(res.body.error.message, /not a valid address/);
   }
 });
 
@@ -318,13 +376,13 @@ test('pairing rejects an address longer than any host name, and repeats back onl
 
   const res = await app.post(PAIR, { ip: withHostOf(50_000) });
   assert.equal(res.status, 400);
-  assert.match(res.body.error, /^"127\.0{196}" is not a valid address/);
+  assert.match(res.body.error.message, /^"127\.0{196}" is not a valid address/);
   const longest = Math.max(...app.logs.map((line) => line.length));
   assert.ok(longest < 500, `longest log line is ${longest} characters`);
 
   // No host name is longer than 253 characters.
   assert.equal((await app.post(PAIR, { ip: withHostOf(254) })).status, 400);
-  assert.equal((await app.get('/api/state')).body.drivers[0].configured, false, 'nothing was saved');
+  assert.equal(await paired(), false, 'nothing was saved');
   assert.equal((await app.post(PAIR, { ip: withHostOf(253) })).status, 200);
 });
 
@@ -337,16 +395,14 @@ test('pairing does not follow a redirect', async (t) => {
 
   const res = await app.post(PAIR, { ip: redirecting.address });
   assert.equal(res.status, 502);
-  assert.match(res.body.error, /Couldn't reach a Hue bridge at /);
+  assert.match(res.body.error.message, /Couldn't reach a Hue bridge at /);
   assert.deepEqual(redirecting.requests, ['GET /api/config', 'POST /api']);
   assert.deepEqual(elsewhere.requests, [], 'the address it was sent on to is never contacted');
-  assert.equal((await app.get('/api/state')).body.drivers[0].configured, false);
+  assert.equal(await paired(), false);
 });
 
 test('a paired address that starts redirecting is reported as a problem, and is not followed', async (t) => {
-  const elsewhere = await startOtherDevice(t, () => ({
-    json: { 1: { name: 'Read from elsewhere', state: { on: true, reachable: true } } },
-  }));
+  const elsewhere = await startOtherDevice(t, () => ({ json: ONE_LIGHT }));
   const device = await startOtherDevice(t, (method, url) =>
     method === 'POST' && url === '/api'
       ? { json: [{ success: { username: 'some-key' } }] }
@@ -354,19 +410,16 @@ test('a paired address that starts redirecting is reported as a problem, and is 
   );
   assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
 
-  const { body } = await app.get('/api/state');
-  assert.match(body.drivers[0].error, /Couldn't reach the Hue bridge at /);
-  assert.deepEqual(body.devices, []);
-  assert.equal((await app.post('/api/devices/hue/1', { on: true })).status, 502);
+  const { integrations, devices } = await app.state();
+  assert.equal(integrations[0].status, 'unreachable');
+  assert.match(integrations[0].message, /Couldn't reach the Hue bridge at /);
+  assert.deepEqual(devices, []);
   assert.deepEqual(elsewhere.requests, []);
 });
 
 test('pairing succeeds after the link button, is saved to disk, and is logged', async () => {
   await pair();
-  const { body } = await app.get('/api/state');
-  assert.equal(body.drivers[0].configured, true);
-  assert.equal(body.drivers[0].ip, bridge.address);
-
+  assert.equal((await hue()).status, 'ok');
   assert.deepEqual(savedPairing(), {
     ip: bridge.address,
     username: bridge.username,
@@ -374,6 +427,19 @@ test('pairing succeeds after the link button, is saved to disk, and is logged', 
   });
   assert.equal(logged(/INFO {2}\[hue\] Paired with bridge/).length, 1);
   assert.equal(logged(new RegExp(bridge.username)).length, 0, 'the key is never logged');
+});
+
+test('once paired, Hue offers to search for lights and to unpair, asking first', async () => {
+  await pair();
+  assert.deepEqual((await hue()).actions, [
+    { name: 'search', label: 'Search for lights' },
+    {
+      name: 'unpair',
+      label: 'Unpair',
+      confirm: 'Unpair the Hue bridge? Its lights stay listed as unreachable until you pair again.',
+    },
+  ]);
+  assert.equal((await app.post(PAIR, { ip: bridge.address })).status, 409, 'pairing is not offered now');
 });
 
 test('pairing first asks the address which bridge it is, and only then asks for a key', async () => {
@@ -387,24 +453,25 @@ test('a device that does not say which bridge it is is not asked for a key', asy
   for (config of [{}, { bridgeid: 5 }, { bridgeid: '' }, [], null]) {
     const res = await app.post(PAIR, { ip: device.address });
     assert.equal(res.status, 502, JSON.stringify(config));
-    assert.equal(res.body.error, `The device at ${device.address} did not respond like a Hue bridge`);
+    assert.equal(res.body.error.message, `The device at ${device.address} did not respond like a Hue bridge`);
   }
   assert.ok(device.requests.every((request) => request === 'GET /api/config'));
-  assert.equal((await app.get('/api/state')).body.drivers[0].configured, false);
+  assert.equal(await paired(), false);
 });
 
 test('a pairing saved without the bridge id learns it on first use, once, and keeps it', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(app.dataDir, 'older-'));
-  new ConfigStore(dataDir).set('hue', { ip: bridge.address, username: bridge.username });
+  savePairing(dataDir, { ip: bridge.address, username: bridge.username });
   const older = await startTestApp({ dataDir });
   t.after(() => older.stop());
 
   for (let i = 0; i < 3; i++) {
-    const { body } = await older.get('/api/state');
-    assert.equal(body.drivers[0].error, null);
-    assert.equal(body.devices.length, 3);
+    await older.sync();
+    const { integrations, devices } = await older.state();
+    assert.equal(integrations[0].status, 'ok');
+    assert.equal(devices.length, 3);
   }
-  assert.deepEqual(savedPairing(dataDir), {
+  assert.deepEqual(savedPairing(older), {
     ip: bridge.address,
     username: bridge.username,
     bridgeId: TEST_BRIDGE_ID,
@@ -417,9 +484,9 @@ test('a pairing saved without the bridge id learns it on first use, once, and ke
     'the key is never logged',
   );
 
+  await older.stop();
   const restarted = await startTestApp({ dataDir });
   t.after(() => restarted.stop());
-  await restarted.get('/api/state');
   assert.equal(bridge.received.filter((request) => request === 'GET /api/config').length, 1);
 });
 
@@ -448,7 +515,7 @@ async function startSlowToIdentify(t) {
 }
 
 for (const [what, change, expected] of [
-  ['unpaired', (older) => older.post('/api/drivers/hue/actions/unpair'), () => undefined],
+  ['unpaired', (older) => older.post(UNPAIR), () => undefined],
   [
     'paired with another bridge',
     (older) => {
@@ -461,17 +528,17 @@ for (const [what, change, expected] of [
   test(`a bridge id learned for an older pairing is not saved if it was ${what} meanwhile`, async (t) => {
     const slow = await startSlowToIdentify(t);
     const dataDir = fs.mkdtempSync(path.join(app.dataDir, 'older-'));
-    new ConfigStore(dataDir).set('hue', { ip: slow.address, username: 'old-key' });
-    const older = await startTestApp({ dataDir });
+    savePairing(dataDir, { ip: slow.address, username: 'old-key' });
+    const older = await startTestApp({ dataDir, waitForBridge: false });
     t.after(() => older.stop());
 
-    const listing = older.get('/api/state');
     await slow.wasAsked;
-    assert.equal((await change(older)).status, 200);
+    const res = await change(older);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
     slow.release();
-    await listing;
+    await older.sync();
 
-    assert.deepEqual(savedPairing(dataDir), expected());
+    assert.deepEqual(savedPairing(older), expected());
   });
 }
 
@@ -481,17 +548,32 @@ test('pairing with no address asks for it, says where to find it, and contacts n
     const res = await app.post(PAIR, body);
     assert.equal(res.status, 400, JSON.stringify(body));
     assert.equal(
-      res.body.error,
+      res.body.error.message,
       "Enter the bridge's IP address. The Hue app shows it in its settings, with your bridge's details",
     );
   }
   assert.deepEqual(bridge.received, []);
-  assert.equal((await app.get('/api/state')).body.drivers[0].configured, false);
+  assert.equal(await paired(), false);
 });
 
-test('a paired bridge given its new address is used there with the same key, without the link button', async (t) => {
+/** Makes the paired bridge stop answering, and lets the app notice. */
+async function loseBridge() {
+  bridge.offline = true;
+  await app.sync();
+  assert.equal((await hue()).status, 'unreachable');
+}
+
+test('a bridge that stopped answering can be given its new address, and is used there with the same key', async (t) => {
   await pair();
   bridge.linkButtonPressed = false;
+  await loseBridge();
+  assert.deepEqual(
+    (await hue()).actions.map((action) => [action.name, action.label]),
+    [
+      ['pair', 'Use this address'],
+      ['unpair', 'Unpair'],
+    ],
+  );
   // The same bridge (same id, same key) after the router gave it another address.
   const moved = new FakeBridge();
   await moved.start();
@@ -507,11 +589,9 @@ test('a paired bridge given its new address is used there with the same key, wit
   assert.deepEqual(moved.received.slice(0, 1), ['GET /api/config']);
   assert.ok(!moved.received.includes('POST /api'), 'no new key is asked for');
 
-  const { body } = await app.get('/api/state');
-  assert.equal(body.drivers[0].ip, moved.address);
-  assert.equal(body.devices.length, 3);
-  // Given the address it already has, it checks the bridge there and changes nothing.
-  assert.equal((await app.post(PAIR, { ip: moved.address })).status, 200);
+  const { integrations, devices } = await app.state();
+  assert.equal(integrations[0].status, 'ok');
+  assert.equal(devices.length, 3, 'the same lights, not new ones');
   const moves = logged(/INFO {2}\[hue\] Bridge has a new address/);
   assert.equal(moves.length, 1);
   assert.match(moves[0], new RegExp(`from=${bridge.address} ip=${moved.address} bridgeId=${TEST_BRIDGE_ID}`));
@@ -519,6 +599,7 @@ test('a paired bridge given its new address is used there with the same key, wit
 
 test('a new address where a different bridge answers is refused, and the pairing is kept', async (t) => {
   await pair();
+  await loseBridge();
   const other = new FakeBridge({ bridgeId: '00178800000000FF' });
   await other.start();
   t.after(() => other.stop());
@@ -526,12 +607,15 @@ test('a new address where a different bridge answers is refused, and the pairing
 
   const res = await app.post(PAIR, { ip: other.address });
   assert.equal(res.status, 409);
-  assert.equal(res.body.error, 'That is a different bridge. Unpair first, then pair with it.');
+  assert.deepEqual(res.body.error, {
+    code: 'conflict',
+    message: 'That is a different bridge. Unpair first, then pair with it.',
+  });
   assert.deepEqual(other.received, ['GET /api/config'], 'it is not asked for a key');
 
   // Nothing answering, or something that is not a bridge, does not change the pairing either.
   const notBridge = await startOtherDevice(t, () => ({ json: {} }), { reportsId: false });
-  assert.equal((await app.post(PAIR, { ip: '127.0.0.1:1' })).status, 502);
+  assert.equal((await app.post(PAIR, { ip: '127.0.0.1:1' })).status, 504);
   assert.equal((await app.post(PAIR, { ip: notBridge.address })).status, 502);
   assert.deepEqual(savedPairing(), {
     ip: bridge.address,
@@ -542,225 +626,70 @@ test('a new address where a different bridge answers is refused, and the pairing
 
 test('a pairing saved without the bridge id, given a new address, pairs afresh there', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(app.dataDir, 'older-'));
-  new ConfigStore(dataDir).set('hue', { ip: '127.0.0.1:1', username: 'old-key' });
+  savePairing(dataDir, { ip: '127.0.0.1:1', username: 'old-key' });
   const older = await startTestApp({ dataDir });
   t.after(() => older.stop());
 
   // Its id was never learned, so nothing shows that the bridge there is the same one.
   const res = await older.post(PAIR, { ip: bridge.address });
   assert.equal(res.status, 502);
-  assert.match(res.body.error, /link button/);
+  assert.match(res.body.error.message, /link button/);
   bridge.linkButtonPressed = true;
   assert.equal((await older.post(PAIR, { ip: bridge.address })).status, 200);
-  assert.deepEqual(savedPairing(dataDir), {
+  assert.deepEqual(savedPairing(older), {
     ip: bridge.address,
     username: bridge.username,
     bridgeId: TEST_BRIDGE_ID,
   });
 });
 
-test('pairing survives a restart', async () => {
-  await pair();
-  const restarted = await startTestApp({ dataDir: app.dataDir });
-  try {
-    const { body } = await restarted.get('/api/state');
-    assert.equal(body.drivers[0].configured, true);
-    assert.equal(body.devices.length, 3);
-  } finally {
-    await restarted.stop();
-  }
-});
+test('pairing, lights and their ids survive a restart', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(app.dataDir, 'kept-'));
+  const first = await startTestApp({ dataDir });
+  await pair(first);
+  await first.patch(`${API}/devices/${DESK}`, { name: 'Reading lamp' });
+  const before = (await first.state()).devices.map((d) => [d.id, d.name]);
+  await first.stop();
 
-test('unpairing forgets the bridge', async () => {
-  await pair();
-  assert.equal((await app.post('/api/drivers/hue/actions/unpair')).status, 200);
-  const { body } = await app.get('/api/state');
-  assert.equal(body.drivers[0].configured, false);
-  assert.deepEqual(body.devices, []);
-  assert.equal((await app.post('/api/devices/hue/1', { on: true })).status, 502);
-});
-
-// ---- reading state ----------------------------------------------------------------
-
-test('state lists lights sorted by name with their controls', async () => {
-  await pair();
-  const { body } = await app.get('/api/state');
+  const restarted = await startTestApp({ dataDir });
+  t.after(() => restarted.stop());
+  const { integrations, devices, groups } = await restarted.state();
+  assert.equal(integrations[0].status, 'ok');
   assert.deepEqual(
-    body.devices.map((d) => d.name),
-    ['Ceiling', 'Desk lamp', 'Smart plug'],
+    devices.map((d) => [d.id, d.name]),
+    before,
   );
-  assert.deepEqual(body.devices[1], {
-    driver: 'hue',
-    id: '1',
-    name: 'Desk lamp',
-    reachable: true,
-    on: true,
-    capabilities: ['brightness', 'kelvin', 'color'],
-    color: '#ff0000',
-    brightness: 50,
-    kelvin: 3333,
-  });
-  assert.equal(body.devices[2].reachable, false);
-  assert.deepEqual(body.devices[2].capabilities, []);
+  assert.equal(groups.length, 1, 'rooms are imported once, not again at each start');
 });
 
-test('state lists rooms but not entertainment areas; a room is on if any of its lights is', async () => {
+test('unpairing forgets the bridge but keeps its lights, listed as unreachable', async () => {
   await pair();
-  const { body } = await app.get('/api/state');
-  assert.equal(body.groups.length, 1);
-  const [room] = body.groups;
-  assert.equal(room.name, 'Bedroom');
-  assert.equal(room.type, 'room');
-  assert.deepEqual(room.deviceIds, ['1', '2']);
-  assert.equal(room.on, true, 'the last room command was "off", but Desk lamp is on');
-  assert.equal(room.brightness, 79);
-});
-
-// ---- commands ----------------------------------------------------------------------
-
-test('changing a light sends the right command to the bridge and logs it', async () => {
-  await pair();
-  const res = await app.post('/api/devices/hue/2', { brightness: 100 });
-  assert.deepEqual([res.status, res.body], [200, { ok: true }]);
-  assert.deepEqual(bridge.puts, [
-    { path: '/lights/2/state', body: { transitiontime: 2, on: true, bri: 254 } },
-  ]);
-
-  const ceiling = (await app.get('/api/state')).body.devices.find((d) => d.id === '2');
-  assert.deepEqual([ceiling.on, ceiling.brightness], [true, 100]);
-  assert.equal(logged(/INFO {2}\[hub\] Changed device driver=hue device=2 brightness=100$/).length, 1);
-});
-
-test('changing colour and temperature', async () => {
-  await pair();
-  await app.post('/api/devices/hue/1', { color: '#00FF00' });
-  await app.post('/api/devices/hue/1', { kelvin: 2700 });
-  assert.deepEqual(
-    bridge.puts.map((p) => p.body),
-    [
-      { transitiontime: 2, on: true, hue: 21845, sat: 254 },
-      { transitiontime: 2, on: true, ct: 370 },
-    ],
-  );
-});
-
-test('changing a room sends one group command and affects its lights', async () => {
-  await pair();
-  const res = await app.post('/api/groups/hue/1', { on: false });
-  assert.equal(res.status, 200);
-  assert.deepEqual(bridge.puts, [{ path: '/groups/1/action', body: { transitiontime: 2, on: false } }]);
-
-  const { body } = await app.get('/api/state');
-  assert.equal(body.groups[0].on, false);
-  assert.equal(body.devices.find((d) => d.id === '1').on, false);
-  assert.equal(logged(/\[hub\] Changed group driver=hue group=1 on=false$/).length, 1);
-});
-
-test('invalid changes are rejected before anything reaches the bridge', async () => {
-  await pair();
-  for (const change of [{}, { brightness: 500 }, { on: 'yes' }, { color: 'red' }, [1], 'text']) {
-    const res = await app.post('/api/devices/hue/1', change);
-    assert.equal(res.status, 400, JSON.stringify(change));
-    assert.ok(res.body.error);
-  }
-  assert.equal((await app.post('/api/groups/hue/1', { kelvin: 1 })).status, 400);
-  assert.deepEqual(bridge.puts, []);
-});
-
-test('renaming a light and a room saves the name on the bridge and logs it', async (t) => {
-  await pair();
-  t.after(() => {
-    bridge.lights[1].name = 'Desk lamp';
-    bridge.groups[1].name = 'Bedroom';
-  });
-  const light = await app.post('/api/devices/hue/1/name', { name: '  Reading   lamp ' });
-  const room = await app.post('/api/groups/hue/1/name', { name: 'Main bedroom' });
-  assert.deepEqual([light.status, light.body], [200, { ok: true }]);
-  assert.equal(room.status, 200);
-  assert.deepEqual(bridge.puts, [
-    { path: '/lights/1', body: { name: 'Reading lamp' } },
-    { path: '/groups/1', body: { name: 'Main bedroom' } },
-  ]);
-
-  const { body } = await app.get('/api/state');
-  assert.equal(body.devices.find((d) => d.id === '1').name, 'Reading lamp');
-  assert.equal(body.groups[0].name, 'Main bedroom');
-  assert.equal(logged(/INFO {2}\[hub\] Renamed device driver=hue device=1 name="Reading lamp"$/).length, 1);
-  assert.equal(logged(/INFO {2}\[hub\] Renamed group driver=hue group=1 name="Main bedroom"$/).length, 1);
-});
-
-test('a name with an accent survives arriving in two pieces', async (t) => {
-  await pair();
-  t.after(() => {
-    bridge.lights[1].name = 'Desk lamp';
-  });
-  const body = Buffer.from(JSON.stringify({ name: 'Küche' }));
-  const insideTheUmlaut = body.indexOf('ü') + 1;
-  async function* inTwoPieces() {
-    yield body.subarray(0, insideTheUmlaut);
-    await pause(PIECE_GAP_MS);
-    yield body.subarray(insideTheUmlaut);
-  }
-
-  const res = await app.send('POST', '/api/devices/hue/1/name', { headers: JSON_BODY, body: inTwoPieces() });
-  assert.equal(res.status, 200, JSON.stringify(res.body));
-  assert.deepEqual(bridge.puts, [{ path: '/lights/1', body: { name: 'Küche' } }]);
-});
-
-test('invalid names are rejected before anything reaches the bridge', async () => {
-  await pair();
-  const clearsTheScreen = '\u001b[2J';
-  for (const body of [
-    {},
-    { name: '' },
-    { name: '   ' },
-    { name: 5 },
-    { name: 'x'.repeat(33) },
-    { name: `${clearsTheScreen}Lamp` },
-    [1],
-  ]) {
-    const res = await app.post('/api/devices/hue/1/name', body);
-    assert.equal(res.status, 400, JSON.stringify(body));
-    assert.match(res.body.error, /"name"/);
-  }
-  assert.equal((await app.post('/api/groups/hue/1/name', {})).status, 400);
-  assert.deepEqual(bridge.puts, []);
-});
-
-test('renaming something the bridge does not have is reported with its reason', async () => {
-  await pair();
-  const res = await app.post('/api/devices/hue/999/name', { name: 'Ghost' });
-  assert.equal(res.status, 502);
-  assert.match(res.body.error, /The bridge refused: .*not available/);
-  assert.equal((await app.post('/api/devices/hue/1/nope', { name: 'x' })).status, 404);
-});
-
-test('a command the bridge refuses is reported with its reason', async () => {
-  await pair();
-  const res = await app.post('/api/devices/hue/999', { on: true });
-  assert.equal(res.status, 502);
-  assert.match(res.body.error, /The bridge refused: .*not available/);
-  assert.equal(logged(/WARN {2}\[http\] Request failed .*status=502/).length, 1);
+  assert.equal((await app.post(UNPAIR)).status, 200);
+  const { integrations, devices } = await app.state();
+  assert.equal(integrations[0].status, 'setup');
+  assert.equal(devices.length, 3);
+  assert.ok(devices.every((device) => device.reachable === false));
+  assert.equal(logged(/INFO {2}\[hue\] Forgot bridge pairing/).length, 1);
 });
 
 // ---- adding lights --------------------------------------------------------------------
 
-const SEARCH = '/api/drivers/hue/actions/search';
 const newBulb = () => ({ name: 'New bulb', state: { on: true, bri: 254, reachable: true } });
 
-test('searching for new lights starts a bridge search, and what it finds shows up in state', async (t) => {
+test('searching for new lights starts a bridge search, and what it finds is added', async (t) => {
   await pair();
   bridge.unpairedLights = { 7: newBulb() };
   t.after(() => delete bridge.lights[7]);
 
   const res = await app.post(SEARCH);
-  assert.equal(res.status, 200);
+  assert.deepEqual([res.status, res.body], [200, { ok: true }]);
   assert.equal(bridge.searches, 1);
   assert.deepEqual(bridge.puts, [{ path: '/config', body: { touchlink: true } }]);
   assert.equal(logged(/INFO {2}\[hue\] Started search for new lights/).length, 1);
 
-  const { devices } = (await app.get('/api/state')).body;
-  assert.ok(devices.some((device) => device.id === '7' && device.name === 'New bulb'));
+  await app.sync();
+  const { devices } = await app.state();
+  assert.ok(devices.some((device) => device.name === 'New bulb' && device.reachable));
 });
 
 test('a bridge that refuses touchlink still searches, and the refusal is logged', async () => {
@@ -771,72 +700,84 @@ test('a bridge that refuses touchlink still searches, and the refusal is logged'
   assert.equal(logged(/WARN {2}\[hue\] Touchlink failed/).length, 1);
 });
 
-test('searching before pairing, or with the bridge away, is reported and searches nothing', async () => {
-  const unpaired = await app.post(SEARCH);
-  assert.equal(unpaired.status, 502);
-  assert.match(unpaired.body.error, /not paired yet/);
-
+test('searching with the bridge away is not offered, and searches nothing', async () => {
   await pair();
-  bridge.offline = true;
-  try {
-    const res = await app.post(SEARCH);
-    assert.equal(res.status, 502);
-    assert.match(res.body.error, /Couldn't reach the Hue bridge/);
-  } finally {
-    bridge.offline = false;
-  }
+  await loseBridge();
+  const res = await app.post(SEARCH);
+  assert.equal(res.status, 409);
+  assert.match(res.body.error.message, /Couldn't reach the Hue bridge/);
+  bridge.offline = false;
   assert.equal(bridge.searches, 0);
 });
 
 // ---- bad requests ---------------------------------------------------------------------
 
-test('unknown drivers, actions and addresses are 404', async () => {
-  assert.equal((await app.post('/api/devices/nope/1', { on: true })).status, 404);
-  assert.equal((await app.post('/api/groups/nope/1', { on: true })).status, 404);
-  assert.equal((await app.post('/api/drivers/hue/actions/nope')).status, 404);
-  assert.equal((await app.post('/api/drivers/hue/actions/constructor')).status, 404);
-  assert.equal((await app.post('/api/drivers/nope/actions/pair')).status, 404);
-  assert.equal((await app.get('/api/nope')).status, 404);
-  assert.equal((await app.get('/api/state/extra')).status, 404);
-  assert.equal((await app.post('/api/state')).status, 404);
-  assert.equal((await app.get('/api/devices/hue/1')).status, 404);
+test('unknown integrations, actions and addresses are 404', async () => {
+  assert.equal((await app.post(`${API}/integrations/hue/nope`)).status, 404);
+  assert.equal((await app.post(`${API}/integrations/hue/constructor`)).status, 404);
+  assert.equal((await app.post(`${API}/integrations/nope/pair`)).status, 404);
+  assert.equal((await app.get(`${API}/nope`)).status, 404);
+  assert.equal((await app.get(`${API}/state/extra`)).status, 404);
+  assert.equal((await app.post(`${API}/state`)).status, 404);
+  assert.equal((await app.get('/api/state')).status, 404, 'the API before v1 is gone');
+  assert.equal((await app.post('/api/devices/hue/1', { on: true })).status, 404);
+  const res = await app.get(`${API}/devices/nope`);
+  assert.deepEqual(
+    [res.status, res.body],
+    [404, { error: { code: 'not_found', message: 'There is no device "nope"' } }],
+  );
 });
 
-test('a driver action sent anything but a JSON object is rejected and does nothing', async () => {
+test('an integration action sent anything but a JSON object is rejected and does nothing', async () => {
   bridge.linkButtonPressed = true;
   for (const body of ['null', '[]', '[{"ip":"10.0.0.2"}]', '5', '"text"', 'true']) {
     const res = await app.post(PAIR, body);
     assert.equal(res.status, 400, body);
-    assert.equal(res.body.error, 'Expected a JSON object');
+    assert.equal(res.body.error.message, 'Expected a JSON object');
   }
-  assert.equal((await app.get('/api/state')).body.drivers[0].configured, false, 'nothing was paired');
+  assert.equal(await paired(), false, 'nothing was paired');
 
   await pair();
-  assert.equal((await app.post('/api/drivers/hue/actions/unpair', 'null')).status, 400);
+  assert.equal((await app.post(UNPAIR, 'null')).status, 400);
   assert.equal((await app.post(SEARCH, '[]')).status, 400);
-  assert.equal((await app.get('/api/state')).body.drivers[0].configured, true, 'still paired');
+  assert.equal(await paired(), true, 'still paired');
   assert.equal(bridge.searches, 0);
   assert.equal(logged(/ERROR/).length, 0, 'bad input is not a server bug');
 });
 
 test('malformed requests get a 400, not a hang or a crash', async () => {
-  assert.equal((await app.post('/api/devices/hue/1', '{not json')).status, 400);
-  assert.equal((await app.post('/api/devices/hue/%E0%A4%A', { on: true })).status, 400);
+  assert.equal((await app.post(ACTIONS, '{not json')).status, 400);
+  assert.equal((await app.patch(`${API}/devices/%E0%A4%A`, { name: 'x' })).status, 400);
   assert.equal((await app.get('//')).status, 400);
-  const wide = await app.post('/api/devices/hue/1/name', { name: 'ü'.repeat(60_000) });
-  assert.match(wide.body.error, /too large/, 'the size limit counts bytes, not characters');
+  const wide = await app.patch(`${API}/home`, { timeZone: 'ü'.repeat(60_000) });
+  assert.match(wide.body.error.message, /too large/, 'the size limit counts bytes, not characters');
   assert.equal(
-    (await app.post('/api/devices/hue/1', JSON.stringify({ on: true, pad: 'x'.repeat(200_000) }))).status,
+    (await app.post(ACTIONS, JSON.stringify({ actions: [], pad: 'x'.repeat(200_000) }))).status,
     400,
   );
-  assert.equal((await app.get('/api/state')).status, 200, 'server still healthy afterwards');
+  assert.equal((await app.get(`${API}/state`)).status, 200, 'server still healthy afterwards');
   assert.equal(logged(/ERROR/).length, 0, 'none of these is a server bug');
+});
+
+test('a name with an accent survives arriving in two pieces', async () => {
+  await pair();
+  const body = Buffer.from(JSON.stringify({ name: 'Küche' }));
+  const insideTheUmlaut = body.indexOf('ü') + 1;
+  async function* inTwoPieces() {
+    yield body.subarray(0, insideTheUmlaut);
+    await pause(PIECE_GAP_MS);
+    yield body.subarray(insideTheUmlaut);
+  }
+
+  const res = await app.send('PATCH', `${API}/devices/${DESK}`, { headers: JSON_BODY, body: inTwoPieces() });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.name, 'Küche');
 });
 
 test('an upload cut off part-way is a failed request, not a server error', { timeout: 5000 }, async () => {
   const { hostname, port, host } = new URL(app.base);
   const head = [
-    'POST /api/devices/hue/1 HTTP/1.1',
+    `POST ${ACTIONS} HTTP/1.1`,
     `Host: ${host}`,
     'Content-Type: application/json',
     'Content-Length: 1000',
@@ -848,18 +789,18 @@ test('an upload cut off part-way is a failed request, not a server error', { tim
   while (logged(/\[http\] Request failed/).length === 0) await pause(5);
   assert.equal(logged(/ERROR/).length, 0);
   assert.equal(logged(/WARN {2}\[http\] Request failed .*status=400 .*cut off/).length, 1);
-  assert.equal((await app.get('/api/state')).status, 200, 'server still healthy afterwards');
+  assert.equal((await app.get(`${API}/state`)).status, 200, 'server still healthy afterwards');
 });
 
 test('after a request that was too large, the next one on the same connection is answered', async () => {
-  const tooLarge = await app.send('POST', '/api/devices/hue/1', {
+  const tooLarge = await app.send('POST', ACTIONS, {
     headers: JSON_BODY,
-    body: JSON.stringify({ on: true, pad: 'x'.repeat(200_000) }),
+    body: JSON.stringify({ actions: [], pad: 'x'.repeat(200_000) }),
   });
   assert.equal(tooLarge.status, 400);
-  assert.match(tooLarge.body.error, /too large/);
+  assert.match(tooLarge.body.error.message, /too large/);
   // Node keeps the connection open and reuses it here, as a browser would.
-  assert.equal((await app.send('GET', '/api/state')).status, 200);
+  assert.equal((await app.send('GET', `${API}/state`)).status, 200);
 });
 
 // ---- other websites -------------------------------------------------------------------
@@ -867,10 +808,8 @@ test('after a request that was too large, the next one on the same connection is
 // lights is that the server answers only to its own addresses, takes commands only from its
 // own page, and takes them only as JSON, which a browser will not send for another site.
 
-const LIGHT = '/api/devices/hue/1';
-const UNPAIR = '/api/drivers/hue/actions/unpair';
-const TURN_ON = JSON.stringify({ on: true });
-const stillPaired = async () => (await app.get('/api/state')).body.drivers[0].configured;
+const TURN_ON = JSON.stringify({ actions: [{ device: DESK, set: { on: true } }] });
+const RENAME = JSON.stringify({ name: 'Renamed' });
 
 test('the page and curl can use the API by short name, IP address or localhost', async () => {
   await pair();
@@ -888,15 +827,16 @@ test('the page and curl can use the API by short name, IP address or localhost',
   ];
   for (const host of hosts) {
     const page = await app.send('GET', '/', { headers: { host } });
-    const state = await app.send('GET', '/api/state', { headers: { host } });
+    const state = await app.send('GET', `${API}/state`, { headers: { host } });
     // curl sends no Origin; the page's browser sends the address the page was opened at.
     const curl = { host, ...JSON_BODY };
     const browser = { ...curl, origin: `http://${host.toLowerCase()}` };
-    const fromCurl = await app.send('POST', LIGHT, { headers: curl, body: TURN_ON });
-    const fromPage = await app.send('POST', LIGHT, { headers: browser, body: TURN_ON });
+    const fromCurl = await app.send('POST', ACTIONS, { headers: curl, body: TURN_ON });
+    const fromPage = await app.send('POST', ACTIONS, { headers: browser, body: TURN_ON });
+    const renamed = await app.send('PATCH', `${API}/devices/${DESK}`, { headers: browser, body: RENAME });
     assert.deepEqual(
-      [page.status, state.status, fromCurl.status, fromPage.status],
-      [200, 200, 200, 200],
+      [page.status, state.status, fromCurl.status, fromPage.status, renamed.status],
+      [200, 200, 200, 200, 200],
       host,
     );
   }
@@ -908,7 +848,7 @@ test('the page still works behind an HTTPS proxy, and JSON may say its character
   const host = 'some-mac.example-tailnet.ts.net';
   for (const type of ['application/json; charset=utf-8', 'Application/JSON']) {
     const headers = { host, origin: `https://${host}`, 'content-type': type };
-    assert.equal((await app.send('POST', LIGHT, { headers, body: TURN_ON })).status, 200, type);
+    assert.equal((await app.send('POST', ACTIONS, { headers, body: TURN_ON })).status, 200, type);
   }
 });
 
@@ -927,28 +867,34 @@ test('an address that could belong to another website is refused, even for readi
     const browser = { host, origin: `http://${host}`, ...JSON_BODY };
     const replies = [
       await app.send('GET', '/', { headers: { host } }),
-      await app.send('GET', '/api/state', { headers: { host } }),
-      await app.send('POST', LIGHT, { headers: browser, body: TURN_ON }),
+      await app.send('GET', `${API}/state`, { headers: { host } }),
+      await app.send('GET', `${API}/events`, { headers: { host } }),
+      await app.send('POST', ACTIONS, { headers: browser, body: TURN_ON }),
       await app.send('POST', UNPAIR, { headers: browser, body: '{}' }),
     ];
     for (const { status, body } of replies) {
       assert.equal(status, 403, host);
-      assert.match(body.error, /short name .* or its IP address$/, 'says how to open the page instead');
-      assert.equal('drivers' in body, false, 'no state is given away');
+      assert.equal(body.error.code, 'forbidden');
+      assert.match(
+        body.error.message,
+        /short name .* or its IP address$/,
+        'says how to open the page instead',
+      );
+      assert.equal('devices' in body, false, 'no state is given away');
     }
   }
   assert.deepEqual(bridge.puts, []);
-  assert.equal(await stillPaired(), true);
+  assert.equal(await paired(), true);
 });
 
 test('a request that does not say which address it is for is refused', async () => {
   const { hostname, port } = new URL(app.base);
   const socket = net.connect(port, hostname);
-  socket.end('GET /api/state HTTP/1.0\r\n\r\n');
+  socket.end(`GET ${API}/state HTTP/1.0\r\n\r\n`);
   assert.match(await text(socket), /^HTTP\/1\.1 403 /);
 });
 
-test('a command sent by another website is refused and never reaches the bridge', async () => {
+test('a command sent by another website is refused, whatever its method, and never reaches the bridge', async () => {
   await pair();
   const host = 'some-mac:8787';
   for (const origin of [
@@ -960,17 +906,20 @@ test('a command sent by another website is refused and never reaches the bridge'
     'null',
   ]) {
     const headers = { host, origin, ...JSON_BODY };
-    for (const [url, body] of [
-      [LIGHT, TURN_ON],
-      [UNPAIR, '{}'],
+    for (const [method, url, body] of [
+      ['POST', ACTIONS, TURN_ON],
+      ['POST', UNPAIR, '{}'],
+      ['PATCH', `${API}/devices/${DESK}`, RENAME],
+      ['DELETE', `${API}/devices/${DESK}`, ''],
     ]) {
-      const res = await app.send('POST', url, { headers, body });
-      assert.equal(res.status, 403, origin);
-      assert.match(res.body.error, /another site .* only accepted from the page this server serves$/);
+      const res = await app.send(method, url, { headers, body });
+      assert.equal(res.status, 403, `${method} ${origin}`);
+      assert.match(res.body.error.message, /another site .* only accepted from the page this server serves$/);
     }
   }
   assert.deepEqual(bridge.puts, []);
-  assert.equal(await stillPaired(), true);
+  assert.equal(await paired(), true);
+  assert.equal((await app.state()).devices.find((d) => d.id === DESK).name, 'Desk lamp');
 });
 
 test('a command that is not sent as JSON, as a web form would send it, is refused', async () => {
@@ -982,25 +931,29 @@ test('a command that is not sent as JSON, as a web form would send it, is refuse
     'multipart/form-data; boundary=x',
     undefined,
   ]) {
-    const res = await app.send('POST', LIGHT, {
-      headers: type ? { 'content-type': type } : {},
-      body: TURN_ON,
-    });
-    assert.equal(res.status, 415, type);
-    assert.match(res.body.error, /Content-Type: application\/json/);
+    const headers = type ? { 'content-type': type } : {};
+    for (const [method, url, body] of [
+      ['POST', ACTIONS, TURN_ON],
+      ['PATCH', `${API}/devices/${DESK}`, RENAME],
+    ]) {
+      const res = await app.send(method, url, { headers, body });
+      assert.equal(res.status, 415, `${method} ${type}`);
+      assert.equal(res.body.error.code, 'unsupported_media_type');
+      assert.match(res.body.error.message, /Content-Type: application\/json/);
+    }
   }
   // A form with no fields, or a script that posts nothing: no body and no content type at all.
   assert.equal((await app.send('POST', UNPAIR)).status, 415);
   assert.equal((await app.send('POST', SEARCH)).status, 415);
   assert.deepEqual(bridge.puts, []);
   assert.equal(bridge.searches, 0);
-  assert.equal(await stillPaired(), true);
+  assert.equal(await paired(), true);
 });
 
 test('a browser asking permission to send JSON for another website is given none', async () => {
   const headers = { origin: 'https://evil.example', 'access-control-request-method': 'POST' };
-  const res = await app.send('OPTIONS', LIGHT, { headers });
-  assert.equal(res.status, 404);
+  const res = await app.send('OPTIONS', ACTIONS, { headers });
+  assert.equal(res.status, 403);
   assert.deepEqual(
     Object.keys(res.headers).filter((name) => name.startsWith('access-control-')),
     [],
@@ -1013,8 +966,8 @@ test('every answer tells the browser never to show this page inside another site
   await pair();
   const answers = [
     await app.send('GET', '/'),
-    await app.send('GET', '/api/state'),
-    await app.send('POST', LIGHT, { headers: JSON_BODY, body: TURN_ON }),
+    await app.send('GET', `${API}/state`),
+    await app.send('POST', ACTIONS, { headers: JSON_BODY, body: TURN_ON }),
     await app.send('GET', '/', { headers: { host: 'evil.example' } }),
     await app.send('GET', '/no-such-file'),
   ];
@@ -1028,9 +981,12 @@ test('every answer tells the browser never to show this page inside another site
 });
 
 test('a refused request is logged as a warning with its reason, not as a server error', async () => {
-  await app.send('GET', '/api/state', { headers: { host: 'evil.example' } });
-  await app.send('POST', LIGHT, { headers: { origin: 'https://evil.example', ...JSON_BODY }, body: TURN_ON });
-  await app.send('POST', LIGHT, { headers: { 'content-type': 'text/plain' }, body: TURN_ON });
+  await app.send('GET', `${API}/state`, { headers: { host: 'evil.example' } });
+  await app.send('POST', ACTIONS, {
+    headers: { origin: 'https://evil.example', ...JSON_BODY },
+    body: TURN_ON,
+  });
+  await app.send('POST', ACTIONS, { headers: { 'content-type': 'text/plain' }, body: TURN_ON });
 
   const warnings = logged(/WARN {2}\[http\] Request failed /);
   assert.equal(warnings.length, 3);
@@ -1042,7 +998,7 @@ test('a refused request is logged as a warning with its reason, not as a server 
 
 // ---- when things break ----------------------------------------------------------------
 
-test('if the bridge goes away, state still loads, reports the problem, and logs it once', async () => {
+test('if the bridge goes away, its lights stay listed as unreachable, and that is logged once', async () => {
   const flaky = new FakeBridge();
   await flaky.start();
   flaky.linkButtonPressed = true;
@@ -1050,11 +1006,16 @@ test('if the bridge goes away, state still loads, reports the problem, and logs 
   await flaky.stop();
 
   for (let i = 0; i < 3; i++) {
-    const { status, body } = await app.get('/api/state');
+    await app.sync();
+    const { status, body } = await app.get(`${API}/state`);
     assert.equal(status, 200);
-    assert.equal(body.drivers[0].configured, true);
-    assert.match(body.drivers[0].error, /Couldn't reach the Hue bridge/);
-    assert.deepEqual(body.devices, []);
+    assert.equal(body.integrations[0].status, 'unreachable');
+    assert.match(
+      body.integrations[0].message,
+      /^Couldn't reach the Hue bridge at .*If the bridge has a new address/,
+    );
+    assert.equal(body.devices.length, 3);
+    assert.ok(body.devices.every((device) => !device.reachable));
   }
   assert.equal(
     logged(/WARN {2}\[hue\] Bridge requests started failing/).length,
@@ -1062,8 +1023,10 @@ test('if the bridge goes away, state still loads, reports the problem, and logs 
     'one warning, not one per poll',
   );
 
-  const command = await app.post('/api/devices/hue/1', { on: true });
-  assert.equal(command.status, 502);
+  // Asked for by id, a light is tried even though it reads unreachable.
+  const command = await act({ device: DESK, set: { on: false } });
+  assert.equal(command.status, 504);
+  assert.equal(command.body.error.code, 'device_unreachable');
 });
 
 test('if the bridge no longer accepts the saved key, the log says requests fail, not that it stopped responding', async (t) => {
@@ -1076,56 +1039,68 @@ test('if the bridge no longer accepts the saved key, the log says requests fail,
   reset.username = 'key-after-reset';
 
   for (let i = 0; i < 3; i++) {
-    const { body } = await app.get('/api/state');
-    assert.equal(body.drivers[0].error, 'The bridge refused: unauthorized user');
+    await app.sync();
+    assert.equal(
+      (await hue()).message,
+      'The bridge refused: unauthorized user. If the bridge has a new address, enter it here.',
+    );
   }
   const warnings = logged(/WARN {2}\[hue\] /);
   assert.equal(warnings.length, 1, 'one warning, not one per poll');
   assert.match(warnings[0], /Bridge requests started failing error="The bridge refused: unauthorized user"/);
 });
 
-test('when the bridge comes back, state recovers and that is logged', async () => {
+test('when the bridge comes back, its lights are reachable again and that is logged', async () => {
   await pair();
-  bridge.offline = true;
-  try {
-    assert.ok((await app.get('/api/state')).body.drivers[0].error);
-  } finally {
-    bridge.offline = false;
-  }
-  const { body } = await app.get('/api/state');
-  assert.equal(body.drivers[0].error, null);
-  assert.equal(body.devices.length, 3);
+  await loseBridge();
+  bridge.offline = false;
+  await app.sync();
+  const { integrations, devices } = await app.state();
+  assert.deepEqual([integrations[0].status, integrations[0].message], ['ok', null]);
+  assert.deepEqual(
+    devices.map((d) => d.reachable),
+    [true, true, false],
+    'the plug was unreachable all along',
+  );
   assert.equal(logged(/INFO {2}\[hue\] Bridge requests work again/).length, 1);
 });
 
 test('a driver bug is kept off the page and logged once with its stack, not on every poll', async (t) => {
-  // A light with no "state" is something the Hue driver does not expect from a bridge.
-  const odd = new FakeBridge({ lights: { 1: { name: 'No state' } }, groups: {} });
-  await odd.start();
-  t.after(() => odd.stop());
-  odd.linkButtonPressed = true;
+  let lights = { 1: null };
+  const device = await startOtherDevice(
+    t,
+    pairsThenAnswers(() => ({ json: {} })),
+  );
+  const odd = await startOtherDevice(t, (method, url) =>
+    url.endsWith('/lights') && method === 'GET'
+      ? { json: lights }
+      : pairsThenAnswers(() => ({ json: {} }))(method, url),
+  );
+  assert.ok(device);
   await app.post(PAIR, { ip: odd.address });
-  const bugsLogged = () => logged(/ERROR \[hub\] Driver failed unexpectedly/);
+  const bugsLogged = () => logged(/ERROR \[hue\] Reading the bridge failed unexpectedly/);
 
   for (let i = 0; i < 3; i++) {
-    const { status, body } = await app.get('/api/state');
+    await app.sync();
+    const { status, body } = await app.get(`${API}/state`);
     assert.equal(status, 200);
-    assert.equal(body.drivers[0].error, 'Something went wrong on the server. Its log has the details');
+    assert.equal(body.integrations[0].message, 'Something went wrong on the server. Its log has the details');
   }
   assert.equal(bugsLogged().length, 1, 'one error, not one per poll');
-  assert.match(bugsLogged()[0], /driver=hue error=.*TypeError.*hue-driver\.js/);
+  assert.match(bugsLogged()[0], /error=.*TypeError.*hue-/);
 
-  odd.lights[1].state = { on: true, reachable: true };
-  assert.equal((await app.get('/api/state')).body.drivers[0].error, null);
-  delete odd.lights[1].state;
-  await app.get('/api/state');
+  lights = ONE_LIGHT;
+  await app.sync();
+  assert.equal((await hue()).status, 'ok');
+  lights = { 1: null };
+  await app.sync();
   assert.equal(bugsLogged().length, 2, 'logged again when it comes back after working');
 });
 
-test('lights and rooms a bridge lists without a name are shown under their id, and state still loads', async (t) => {
+test('lights and rooms a bridge lists without a name get one, and state still loads', async (t) => {
   const state = { on: true, bri: 100, reachable: true };
   const odd = new FakeBridge({
-    lights: { 1: { state }, 2: { state }, 3: { name: 7, state } },
+    lights: { 1: { state }, 2: { state }, 3: { name: 7, state }, 4: { name: '\u001b[2J', state } },
     groups: {
       1: { type: 'Room', lights: ['1'], action: { on: true } },
       2: { type: 'Zone', lights: ['2'], action: { on: true } },
@@ -1136,74 +1111,69 @@ test('lights and rooms a bridge lists without a name are shown under their id, a
   odd.linkButtonPressed = true;
   await app.post(PAIR, { ip: odd.address });
 
-  for (let i = 0; i < 3; i++) {
-    const { status, body } = await app.get('/api/state');
-    assert.equal(status, 200);
-    assert.equal(body.drivers[0].error, null);
-    assert.deepEqual(
-      body.devices.map((device) => device.name),
-      ['1', '2', '7'],
-    );
-    assert.deepEqual(
-      body.groups.map((group) => group.name),
-      ['1', '2'],
-    );
-  }
+  const { integrations, devices, groups } = await app.state();
+  assert.equal(integrations[0].status, 'ok');
+  assert.deepEqual(
+    devices.map((device) => device.name),
+    ['Light 1', 'Light 2', '7', '[2J'],
+  );
+  assert.deepEqual(
+    groups.map((group) => group.name),
+    ['Room', 'Zone'],
+  );
   assert.equal(logged(/ERROR/).length, 0);
 });
 
-test('a room a device lists without its lights is sent to the page with an empty list of lights', async (t) => {
-  const light = { name: 'Lamp', state: { on: true, bri: 100, reachable: true } };
+test('a room a bridge lists without its lights is imported with no lights', async (t) => {
   const room = { name: 'Den', type: 'Room', action: { on: true } };
-  const listings = {
-    '/api/some-key/lights': { 1: light },
-    '/api/some-key/groups': {
-      1: room,
-      2: { ...room, lights: null },
-      3: { ...room, lights: 5 },
-      4: { ...room, lights: {} },
-      5: { ...room, lights: [1] },
-    },
+  const groups = {
+    1: room,
+    2: { ...room, lights: null },
+    3: { ...room, lights: 5 },
+    4: { ...room, lights: {} },
+    5: { ...room, lights: [1] },
   };
   const device = await startOtherDevice(t, (method, url) =>
-    method === 'POST' ? { json: [{ success: { username: 'some-key' } }] } : { json: listings[url] },
+    url === '/api/some-key/groups' ? { json: groups } : pairsThenAnswers(() => ({ json: {} }))(method, url),
   );
   assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
 
-  const { status, body } = await app.get('/api/state');
-  assert.equal(status, 200);
-  assert.equal(body.drivers[0].error, null);
+  const { devices, groups: imported } = await app.state();
   assert.deepEqual(
-    body.groups.map((group) => group.deviceIds),
-    [[], [], [], [], ['1']],
+    imported.map((group) => group.deviceIds),
+    [[], [], [], [], [devices[0].id]],
   );
 });
 
-test('routine polling is logged at debug level only', async () => {
-  await app.get('/api/state');
-  const lines = logged(/\/api\/state/);
+test('routine reading is logged at debug level only', async () => {
+  await app.get(`${API}/state`);
+  const lines = logged(/\/api\/v1\/state/);
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /DEBUG \[http\] Request method=GET url=\/api\/state status=200 ms=\d+$/);
+  assert.match(lines[0], /DEBUG \[http\] Request method=GET url=\/api\/v1\/state status=200 ms=\d+$/);
 });
 
-test('an unexpected bug becomes a generic 500 and a full error log, without leaking details', async () => {
+test('an unexpected bug becomes a generic 500 and a full error log, without leaking details', async (t) => {
   const lines = [];
-  const server = createHttpServer({
-    hub: {
-      state() {
-        throw new Error('secret internal detail');
-      },
+  const broken = buildApp({
+    config: {
+      ...loadConfig({}),
+      port: 0,
+      host: '127.0.0.1',
+      dataDir: fs.mkdtempSync(path.join(app.dataDir, 'x-')),
     },
     logger: new Logger({ write: (line) => lines.push(line) }),
-    publicDir: '/nonexistent',
+    drivers: () => [],
+    interfaces: {},
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  try {
-    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/state`);
-    assert.equal(res.status, 500);
-    assert.deepEqual(await res.json(), { error: 'Something went wrong on the server' });
-    assert.ok(lines.some((line) => /ERROR \[app\] Unexpected error .*secret internal detail/.test(line)));
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-  }
+  broken.hub.devices = () => {
+    throw new Error('secret internal detail');
+  };
+  await broken.start();
+  t.after(() => broken.stop());
+  const res = await fetch(`${broken.url}${API}/state`);
+  assert.equal(res.status, 500);
+  assert.deepEqual(await res.json(), {
+    error: { code: 'internal', message: 'Something went wrong on the server. Its log has the details' },
+  });
+  assert.ok(lines.some((line) => /ERROR \[http\] Unexpected error .*secret internal detail/.test(line)));
 });

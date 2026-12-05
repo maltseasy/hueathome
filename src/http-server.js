@@ -7,6 +7,7 @@ import {
   NotFoundError,
   UnsupportedMediaTypeError,
   ValidationError,
+  errorBody,
 } from './errors.js';
 
 const MAX_BODY_BYTES = 100_000;
@@ -36,23 +37,19 @@ const OWN_HOST = /^([\w-]+|[\w.-]+\.(local|ts\.net)|\d+(\.\d+){3}|\[[0-9a-f:.]+\
 const NEVER_IN_A_FRAME = "frame-ancestors 'none'";
 
 /**
- * Builds the HTTP server (not yet listening): a JSON API under /api and the static web page.
+ * Builds the HTTP server (not yet listening): the JSON API under /api/v1 (see routes.js and
+ * docs/api.md), its event stream, and the static web page.
  *
- *   GET  /api/state                                  snapshot of drivers, devices and groups
- *   POST /api/devices/:driver/:id                    change one device
- *   POST /api/groups/:driver/:id                     change a room or zone
- *   POST /api/devices/:driver/:id/name               rename one device
- *   POST /api/groups/:driver/:id/name                rename a room or zone
- *   POST /api/drivers/:driver/actions/:action        driver setup, e.g. hue/actions/pair
- *
- * POST bodies are JSON and must say so (Content-Type: application/json); see refuseOtherWebsites.
+ * Bodies are JSON and must say so (Content-Type: application/json); see refuseOtherWebsites.
  *
  * @param {object} deps
- * @param {import('./device-hub.js').DeviceHub} deps.hub
+ * @param {ReturnType<import('./routes.js').createRoutes>} deps.route
+ * @param {import('./event-stream.js').EventStream} deps.events
  * @param {import('./logger.js').Logger} deps.logger
+ * @param {import('./clock.js').systemClock} deps.clock
  * @param {string} deps.publicDir
  */
-export function createHttpServer({ hub, logger, publicDir }) {
+export function createHttpServer({ route: apiRoute, events, logger, clock, publicDir }) {
   async function route(req) {
     refuseOtherWebsites(req);
     const pathname = parsePathname(req.url);
@@ -62,66 +59,46 @@ export function createHttpServer({ hub, logger, publicDir }) {
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new NotFoundError('Not found');
       return serveStatic(publicDir, pathname);
     }
-
-    const [, resource, driverId, a, b] = parts;
-    if (req.method === 'GET' && resource === 'state' && parts.length === 2) {
-      return json(await hub.state());
-    }
-    if (req.method === 'POST' && resource === 'devices' && parts.length === 4) {
-      await hub.setDevice(driverId, a, await readJson(req));
-      return json({ ok: true });
-    }
-    if (req.method === 'POST' && resource === 'groups' && parts.length === 4) {
-      await hub.setGroup(driverId, a, await readJson(req));
-      return json({ ok: true });
-    }
-    if (req.method === 'POST' && resource === 'devices' && b === 'name' && parts.length === 5) {
-      await hub.renameDevice(driverId, a, await readJson(req));
-      return json({ ok: true });
-    }
-    if (req.method === 'POST' && resource === 'groups' && b === 'name' && parts.length === 5) {
-      await hub.renameGroup(driverId, a, await readJson(req));
-      return json({ ok: true });
-    }
-    if (req.method === 'POST' && resource === 'drivers' && a === 'actions' && parts.length === 5) {
-      return json((await hub.runAction(driverId, b, await readJson(req))) ?? { ok: true });
-    }
-    throw new NotFoundError('Not found');
+    if (parts[1] !== 'v1') throw new NotFoundError('Not found');
+    const answer = await apiRoute(req.method, parts.slice(2), () => readJson(req));
+    if (answer.stream) return answer;
+    if (answer.status === 204) return { status: 204, headers: answer.headers };
+    return { ...json(answer.body, answer.status), headers: answer.headers };
   }
 
   return http.createServer(async (req, res) => {
-    const startedAt = Date.now();
+    const startedAt = clock.now();
     let response;
     try {
       response = await route(req);
     } catch (err) {
-      if (err instanceof AppError) {
-        response = json({ error: err.message }, err.status);
-      } else {
+      if (!(err instanceof AppError)) {
         logger.error('Unexpected error', {
           method: req.method,
           url: req.url,
           error: err.stack ?? String(err),
         });
-        response = json({ error: 'Something went wrong on the server' }, 500);
       }
+      response = json({ error: errorBody(err) }, err instanceof AppError ? err.status : 500);
     }
 
-    res.writeHead(response.status, {
-      'content-type': response.type,
-      'cache-control': 'no-store',
-      'content-security-policy': NEVER_IN_A_FRAME,
-    });
+    const headers = { 'cache-control': 'no-store', 'content-security-policy': NEVER_IN_A_FRAME };
+    if (response.stream) {
+      events.open(req, res, headers);
+      return;
+    }
+    if (response.type) headers['content-type'] = response.type;
+    res.writeHead(response.status, { ...headers, ...response.headers });
     res.end(req.method === 'HEAD' ? undefined : response.body);
 
-    const fields = { method: req.method, url: req.url, status: response.status, ms: Date.now() - startedAt };
+    const fields = { method: req.method, url: req.url, status: response.status, ms: clock.now() - startedAt };
     if (response.status >= 400) logger.warn('Request failed', { ...fields, error: response.error });
     else logger.debug('Request', fields);
   });
 }
 
 function json(data, status = 200) {
-  return { status, type: CONTENT_TYPES['.json'], body: JSON.stringify(data), error: data?.error };
+  return { status, type: CONTENT_TYPES['.json'], body: JSON.stringify(data), error: data?.error?.message };
 }
 
 /**
@@ -138,7 +115,7 @@ function refuseOtherWebsites(req) {
         'short name (no dots), its .local or .ts.net name, or its IP address',
     );
   }
-  if (req.method !== 'POST') return;
+  if (req.method === 'GET' || req.method === 'HEAD') return;
 
   // A browser says which page a command comes from: it has to be the one served here.
   const { origin } = req.headers;
@@ -149,8 +126,11 @@ function refuseOtherWebsites(req) {
     );
   }
   // A browser posts forms and plain text for any site, but JSON only if the server says it may,
-  // and this one never does.
-  if (!/^application\/json/i.test(req.headers['content-type'] ?? '')) {
+  // and this one never does. Only POST and PATCH carry a body.
+  if (
+    ['POST', 'PATCH'].includes(req.method) &&
+    !/^application\/json/i.test(req.headers['content-type'] ?? '')
+  ) {
     throw new UnsupportedMediaTypeError(
       'Send the body as JSON, with the header Content-Type: application/json',
     );
