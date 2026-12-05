@@ -2,13 +2,16 @@
 
 Control your home's lights from any device on your tailnet. A small server runs on a computer at
 home, talks to your Philips Hue Bridge over the local network, and serves a web page with your rooms
-and lights: power, brightness, colour and colour temperature. Tap Rename, then a name, to rename a light or room;
-names are saved on the bridge, so the Hue app shows them too.
-New bulbs are paired from the page as well: "Add a light" at the bottom starts a search on the bridge.
+and lights: power, brightness, colour and colour temperature. The page is made for phones first, and
+updates live when a light changes, from the page, the Hue app or a switch.
+
+The server keeps its own names and rooms. The first time it connects to a bridge it copies the bridge's
+rooms; after that, renaming on the page (tap **Rename**, then a name) changes the name here, not in the
+Hue app. New bulbs are found from the page too: **Search for lights** on the Philips Hue card.
 
 Built to grow beyond Hue: on the server each brand is a self-contained driver, and the page builds a
-light's controls from what its driver reports. The page's setup screens (pairing, adding a light) are
-still written for Hue.
+light's controls, and its brand's setup card, from what the driver reports. Scripts can use the same
+HTTP API the page uses: see [docs/api.md](docs/api.md).
 
 ## Requirements
 
@@ -37,14 +40,14 @@ address means pressing the link button again.)
 | ----------- | --------- | -------------------------------------------- |
 | `PORT`      | `8787`    | Port to listen on                            |
 | `HOST`      | `0.0.0.0` | Address to listen on                         |
-| `DATA_DIR`  | `./data`  | Where the bridge pairing is saved            |
+| `DATA_DIR`  | `./data`  | Where the pairing, names and rooms are saved |
 | `LOG_LEVEL` | `info`    | `debug`, `info`, `warn`, `error` or `silent` |
 
 ## Security
 
 There is no login. By default the server listens on every network interface, so anyone on your home
-network or tailnet can open the page and do everything it offers: control, rename and add lights, forget
-the bridge pairing and pair again. Pairing sends requests to whatever address is given, so they can
+network or tailnet can open the page and use its API to do everything it offers: control, rename and add lights,
+forget the bridge pairing and pair again. Pairing sends requests to whatever address is given, so they can
 also make this computer contact any address it can reach. Apart from that address, the server contacts
 nothing: it sends no request to the internet on its own. Set `HOST` to this computer's Tailscale IP to
 limit it to the tailnet. Traffic is plain HTTP: do not forward the port to the internet.
@@ -58,7 +61,8 @@ It also tells browsers never to show the page inside another site's page, where 
 That check is only about browsers. A person or program on your network can still send commands directly,
 for example `curl` with the header `Content-Type: application/json`.
 
-The pairing is saved as `config.json` in the data folder: the bridge's address and the key the bridge gave
+Names, rooms and the devices last seen are saved as `home.json` in the data folder. The pairing is saved
+as `config.json` there: the bridge's address and the key the bridge gave
 this server, in plain text, in a file only your account can read. That key controls the lights without
 this server, so treat the file like a password.
 

@@ -19,25 +19,34 @@ Hobby project: keep it lean. Zero runtime dependencies; dev dependencies are onl
 
 ```
 src/                     server (Node, ES modules)
-  main.js                entry point: wiring only, no logic
+  main.js                entry point: reads the settings, lists the drivers, starts the app
+  app.js                 buildApp: the composition root, the only place that constructs things
   config.js              every environment variable the server uses is read here and nowhere else
   reachable-urls.js      the addresses to open the page at, printed at startup
   logger.js              Logger class (levels, scopes)
-  errors.js              AppError and subclasses; each carries its HTTP status
-  change.js              validates untrusted "change" input
-  name.js                validates untrusted names (renaming)
+  clock.js               the only way src/ reads the time or waits (tests use a fake clock)
+  errors.js              AppError and subclasses; each carries its error code and HTTP status
+  change.js              validates untrusted Change input against capability descriptors
+  documents.js           validates names, device and group patches, home settings
   color.js               colour maths shared by drivers
-  config-store.js        ConfigStore: JSON file with pairing details
+  json-file.js           JsonFile: atomic JSON file (data/config.json, data/home.json)
+  store.js               Store: everything the server owns, in home.json; emits a change per document
+  device-registry.js     server device ids, matched to what drivers report
   device-hub.js          DeviceHub: the only thing that knows all drivers
-  http-server.js         routes + static files; talks only to DeviceHub
-  drivers/driver.js      Driver base class and the Device/Group shapes
+  engine.js              Engine: runs actions (devices, groups, "all") through the hub
+  collections.js         reads and writes the served collections; snapshot for the event stream
+  routes.js              the /api/v1 route table
+  event-stream.js        Server-Sent Events: a state snapshot, then change events
+  http-server.js         request guard, routing, errors, static files
+  drivers/driver.js      Driver base class and the Device shapes
   drivers/hue/           HueDriver + Hue <-> neutral state mapping (hue-state.js)
     hue-client.js        HueClient: verified HTTPS requests to a bridge
     bridge-connection.js pairing, the stored bridge, request failures turned into AppErrors
     bridge-certificate.js certificate checks: Signify roots (signify-roots.pem), CN == bridge id
 public/                  the web page (plain ES modules, no build step)
-  js/dashboard.js        Dashboard: polls and updates the page
+  js/app.js              App: the live state from the event stream, drawn by home-view.js
   js/*-card.js, *-tile.js, *-panel.js   one class per visible component
+docs/api.md              the HTTP API; test/integration/api-docs.test.js runs its examples
 test/unit                pure logic          test/integration   real server + fake bridge
 test/ui                  the page in jsdom   test/support       fakes and helpers
 scripts/demo.js          demo server
@@ -46,24 +55,22 @@ scripts/service.js       install/remove the macOS login service (the launchd log
 
 ## Architecture rules
 
-- **Dependencies point one way:** `http-server → device-hub → drivers`. Drivers never import from the
-  HTTP layer; the HTTP layer never imports a specific driver. In `src/`, only `main.js` constructs
-  things.
+- **Dependencies point one way:** `routes → engine/collections → device-hub → drivers`. Drivers never
+  import from the HTTP layer; the HTTP layer never imports a specific driver. In `src/`, only `app.js`
+  constructs things, except the drivers, which `main.js` builds through the function it gives `buildApp`.
 - **Constructor injection.** Classes receive their collaborators (`logger`, `store`, `client`) as
   constructor arguments. No module-level state, no singletons, no reading `process.env` outside `config.js`.
   Two exceptions: the scripts in `scripts/` are entry points of their own and read the environment they are
   started with, and `light-tile.js` keeps one counter because the panel a tile opens for colour or
   temperature needs an element id that is unique on the page.
 - **Adding a brand** = a new folder in `src/drivers/` with a class extending `Driver`, registered in
-  `main.js`. Drivers return the neutral `Device`/`Group` shapes; brand units never leak past the driver.
-  The page builds tiles and controls from `capabilities`, so those need no changes. Its setup cards
-  (pairing, the problem card's new address and "Unpair", "Add a light") are still wired to Hue in
-  `public/js/dashboard.js` and need work for a brand that has its own setup.
-- **Validate at the edge.** A change or a new name goes through `parseChange` or `parseName` before a
-  driver sees it, and a driver may assume it is valid. Two things reach a driver unchecked. A device or
-  group id is whatever text the URL held (slashes, control characters, thousands of characters), so a
-  driver escapes or checks it before using it in a request, as `HueDriver` does. And for a driver action
-  the hub only makes sure the body is a JSON object: each action checks the fields it reads.
+  `main.js`. Drivers report the neutral `Device` shape; brand units never leak past the driver. The page
+  builds tiles and controls from `capabilities`, and its setup card from the integration's status,
+  message and actions, so neither needs changes. Ids, names and rooms belong to the server, not the brand.
+- **Validate at the edge.** A change goes through `parseChange` and every written document through
+  `documents.js` before anything acts on it, and a driver may assume a change is valid. A driver gets
+  its own native ids, never text from a URL. For an integration action the hub only makes sure the body
+  is a JSON object: each action checks the fields it reads.
 - **Errors:** while handling a request, throw an `AppError` subclass for anything expected, with a
   message a person can act on. Anything else is a bug: it becomes a generic 500 and a full error log.
   Never swallow an error silently.
@@ -85,7 +92,7 @@ Logging is a feature here: it is how problems on a headless home server get diag
   `warn`: something failed but the app carries on (bridge unreachable, failed request).
   `error`: bugs. `debug`: routine traffic (every poll).
 - Message is a short fixed sentence; variable data goes in fields: `log.info('Changed device', { device, on })`.
-- Never log once per poll for an ongoing condition; log the transition (see `HueDriver.list`).
+- Never log once per poll for an ongoing condition; log the transition (see `HueDriver#become`).
 - Never log the bridge username/key.
 
 ## Testing
