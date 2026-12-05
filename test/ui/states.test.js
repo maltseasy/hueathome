@@ -439,3 +439,9 @@ test('unpairing elsewhere: lights disappear and the setup card returns', async (
   assert.equal(p.$$('.tile').length, 0);
   assert.equal(cardParts(p.card('Philips Hue')).status, 'Not set up');
 });
+
+test('the stylesheet sizes touch targets for fingers and pads for the notch', () => {
+  assert.match(stylesheet, /env\(safe-area-inset-top\)/);
+  assert.match(stylesheet, /env\(safe-area-inset-bottom\)/);
+  assert.match(stylesheet, /--touch-target: 44px/);
+});
