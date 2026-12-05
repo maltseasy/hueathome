@@ -1,8 +1,10 @@
-import { ConflictError, DeviceError, ValidationError } from '../../errors.js';
+import { ConflictError, DeviceError, UnreachableError, ValidationError } from '../../errors.js';
 import { BridgeRequestError } from './hue-client.js';
 
 const ERROR_LINK_BUTTON_NOT_PRESSED = 101;
 const STORE_KEY = 'hue';
+/** How a request can fail without the bridge answering at all; every other failure is a refusal. */
+const UNANSWERED = new Set(['timeout', 'connection', 'busy']);
 /**
  * Host or IP with an optional port. No scheme, path or credentials fit, so the only URL pairing
  * can ask for is <address>/api. No host name is longer than 253 characters, and the address
@@ -34,7 +36,7 @@ export class BridgeConnection {
 
   /**
    * @param {object} deps
-   * @param {import('../../config-store.js').ConfigStore} deps.store
+   * @param {import('../../json-file.js').JsonFile} deps.store
    * @param {import('../../logger.js').Logger} deps.logger
    * @param {import('./hue-client.js').HueClient} deps.client
    */
@@ -112,6 +114,11 @@ export class BridgeConnection {
     this.#store.delete(STORE_KEY);
   }
 
+  /** Closes kept-alive connections so a stopping server does not wait on them. */
+  close() {
+    this.#client.close();
+  }
+
   /** Calls the paired bridge's API and turns bridge-reported errors into exceptions. */
   async request(path, method = 'GET', body) {
     const { ip, username } = this.pairing;
@@ -182,9 +189,8 @@ export class BridgeConnection {
           { cause: err },
         );
       }
-      throw new DeviceError(`Couldn't reach ${which} Hue bridge at ${address} (${err.reason})`, {
-        cause: err,
-      });
+      const Failure = UNANSWERED.has(err.kind) ? UnreachableError : DeviceError;
+      throw new Failure(`Couldn't reach ${which} Hue bridge at ${address} (${err.reason})`, { cause: err });
     }
   }
 }

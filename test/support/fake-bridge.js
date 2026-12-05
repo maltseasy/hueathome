@@ -71,7 +71,7 @@ export class FakeBridge {
     bridgeId = TEST_BRIDGE_ID,
     tls,
   } = {}) {
-    this.lights = lights;
+    this.lights = withUniqueIds(lights);
     this.bridgeId = bridgeId;
     this.groups = groups;
     this.#autoPressAfter = autoPressAfter;
@@ -130,9 +130,16 @@ export class FakeBridge {
     if (method === 'GET' && path === '/groups') return this.#groupsWithState();
     if (method === 'POST' && path === '/lights') {
       this.searches++;
-      Object.assign(this.lights, this.unpairedLights);
+      Object.assign(this.lights, withUniqueIds(this.unpairedLights));
       this.unpairedLights = {};
       return [{ success: { '/lights': 'Searching for new devices' } }];
+    }
+    const deleted = method === 'DELETE' && path.match(/^\/lights\/(\w+)$/)?.[1];
+    if (deleted && this.lights[deleted]) {
+      delete this.lights[deleted];
+      for (const group of Object.values(this.groups))
+        group.lights = group.lights.filter((id) => id !== deleted);
+      return [{ success: `/lights/${deleted} deleted` }];
     }
     if (method === 'PUT' && path === '/config') {
       this.puts.push({ path, body });
@@ -180,4 +187,16 @@ export class FakeBridge {
     }
     return result;
   }
+}
+
+/**
+ * Gives each light without one the uniqueid a bridge reports ("00:17:88:01:00:00:00:07-0b"), made
+ * from its number, so tests and the demo get stable addresses without spelling them out.
+ */
+function withUniqueIds(lights) {
+  for (const [number, light] of Object.entries(lights)) {
+    const tail = Number(number).toString(16).padStart(2, '0');
+    light.uniqueid ??= `00:17:88:01:00:00:00:${tail}-0b`;
+  }
+  return lights;
 }
