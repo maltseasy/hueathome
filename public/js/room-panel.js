@@ -116,7 +116,9 @@ export class RoomPanel extends ControlCard {
   #syncFromMembers() {
     const lit = this.#lit();
     this.inputs.on.sync(lit.length > 0);
-    const levels = lit.filter((level) => typeof level === 'number');
+    // With nothing lit, the mean of every member's last brightness: what switching the room on brings back.
+    const source = lit.length > 0 ? lit : this.#members.map((device) => device.state.brightness);
+    const levels = source.filter((level) => typeof level === 'number');
     if (levels.length > 0) {
       this.inputs.brightness.sync(Math.round(levels.reduce((sum, level) => sum + level, 0) / levels.length));
     }

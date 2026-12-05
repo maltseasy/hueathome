@@ -11,7 +11,7 @@ const POLL_MS = 3000;
  */
 const SETTLE_MS = 1000;
 
-const PAIR_FIELDS = [{ name: 'ip', label: 'Bridge address', placeholder: '192.168.1.20' }];
+const PAIR_FIELDS = [{ name: 'ip', label: 'Bridge IP address', placeholder: 'For example 192.168.1.20' }];
 const UNPAIR = {
   name: 'unpair',
   label: 'Unpair',
@@ -139,8 +139,8 @@ export class HueDriver extends Driver {
     return {
       status: 'setup',
       message:
-        "Enter the bridge's address (the Hue app shows it in the bridge's settings), press the round " +
-        'link button on the bridge, then tap Pair within 30 seconds.',
+        "Type the bridge's IP address below. The Hue app shows it in its settings, with your bridge's " +
+        'details. Then press the round link button on top of the bridge and, within 30 seconds, tap Pair.',
     };
   }
 

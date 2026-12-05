@@ -69,8 +69,13 @@ test('first run: the integration card shows its message, fields and buttons from
   assert.ok(p.visible(card));
   const parts = cardParts(card);
   assert.equal(parts.status, 'Not set up');
-  assert.match(parts.message, /press the round link button on the bridge, then tap Pair/);
-  assert.deepEqual(parts.fields, [{ label: 'Bridge address', placeholder: '192.168.1.20', value: '' }]);
+  assert.match(
+    parts.message,
+    /shows it in its settings, with your bridge.s details\. Then press the round link button/,
+  );
+  assert.deepEqual(parts.fields, [
+    { label: 'Bridge IP address', placeholder: 'For example 192.168.1.20', value: '' },
+  ]);
   assert.deepEqual(parts.buttons, ['Pair']);
   assert.equal(p.$('#loading').hidden, true);
   assert.equal(p.$$('.notice:not([hidden])').length, 0);
@@ -95,7 +100,7 @@ test('integration unreachable: its card leads the page with the "Use this addres
   assert.equal(parts.status, 'Not responding');
   assert.match(parts.message, /Can't reach the Hue bridge at 10\.0\.0\.2/);
   assert.deepEqual(parts.fields, [
-    { label: "The bridge's new address", placeholder: '192.168.1.20', value: '' },
+    { label: "The bridge's new IP address", placeholder: 'For example 192.168.1.20', value: '' },
   ]);
   assert.deepEqual(parts.buttons, ['Use this address', 'Unpair']);
 });
@@ -209,7 +214,7 @@ test('room all on: brightness is the mean of every member', async () => {
   assert.equal(room.brightness.value, '60', 'mean of 80 and 40');
 });
 
-test('room all off: switch off, "All off", and its bar is dimmed like a light that is off', async () => {
+test('room all off: switch off, "All off", and its bar is dimmed at the brightness its lights come back at', async () => {
   const state = home();
   state.devices[1].state.on = false;
   const p = await mount(state);
@@ -218,6 +223,11 @@ test('room all off: switch off, "All off", and its bar is dimmed like a light th
   assert.equal(controls(room).power.checked, false);
   assert.equal(controls(room).status.textContent, 'All off');
   assert.equal(room.classList.contains('is-on'), false);
+  assert.equal(
+    controls(room).brightness.value,
+    '60',
+    'the mean its lights come back at, not the middle of the bar',
+  );
   assert.match(stylesheet, /\.room:not\(\.is-on\) > \.slider-touch > \.slider-brightness/);
 });
 

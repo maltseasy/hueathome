@@ -183,13 +183,13 @@ test('before pairing: Hue asks to be set up, with a Pair action and no devices',
       name: 'Philips Hue',
       status: 'setup',
       message:
-        "Enter the bridge's address (the Hue app shows it in the bridge's settings), press the round " +
-        'link button on the bridge, then tap Pair within 30 seconds.',
+        "Type the bridge's IP address below. The Hue app shows it in its settings, with your bridge's " +
+        'details. Then press the round link button on top of the bridge and, within 30 seconds, tap Pair.',
       actions: [
         {
           name: 'pair',
           label: 'Pair',
-          fields: [{ name: 'ip', label: 'Bridge address', placeholder: '192.168.1.20' }],
+          fields: [{ name: 'ip', label: 'Bridge IP address', placeholder: 'For example 192.168.1.20' }],
         },
       ],
     },

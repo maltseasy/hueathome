@@ -168,10 +168,12 @@ input {
   margin-top: 28px;
 }
 
+/* As wide as the room slider below it, so the switch sits over the slider end on a wide screen. */
 .room-head {
   display: flex;
   align-items: center;
   gap: 12px;
+  max-width: 420px;
 }
 
 .room-text {
@@ -202,7 +204,7 @@ input {
 
 .tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   align-items: start;
   gap: 12px;
   margin-top: 14px;
@@ -255,10 +257,12 @@ input {
   opacity: 0.55;
 }
 
+/* Swatch and switch on top, name and status underneath: a name gets the tile's full width. */
 .tile-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   /* Tapping anywhere up here switches the light (see LightTile). */
   cursor: pointer;
   user-select: none;
@@ -290,7 +294,8 @@ input {
 }
 
 .tile-text {
-  flex: 1;
+  grid-column: 1 / -1;
+  order: 1;
   min-width: 0;
 }
 
@@ -800,18 +805,6 @@ input {
   .tile {
     gap: 12px;
     padding: 12px;
-  }
-
-  /* Swatch and switch on top, name and status underneath: a name gets the tile's full width. */
-  .tile-head {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    row-gap: 8px;
-  }
-
-  .tile-text {
-    grid-column: 1 / -1;
-    order: 1;
   }
 
   .swatch {
