@@ -158,6 +158,15 @@ export class BridgeConnection {
       if (err.kind === 'not-a-bridge') {
         throw new DeviceError(`The device at ${address} did not respond like a Hue bridge`, { cause: err });
       }
+      if (err.kind === 'identity') {
+        // A paired bridge's refusal is logged by the driver, once, when requests start failing.
+        if (which === 'a')
+          this.#log.warn('Refused a certificate', { ip: address, ...certificateFields(err) });
+        throw new DeviceError(
+          `The device at ${address} did not prove it is your Hue bridge. If the bridge is old, update it in the Hue app.`,
+          { cause: err },
+        );
+      }
       throw new DeviceError(`Couldn't reach ${which} Hue bridge at ${address} (${err.reason})`, {
         cause: err,
       });
@@ -195,6 +204,26 @@ export class BridgeConnection {
       throw new DeviceError(`${unreachable} (${reason})`, { cause: err });
     }
   }
+}
+
+/**
+ * What a refused device presented, for the log: verified HTTPS on this API has little use in the
+ * field yet, so a refusal must say enough to find out why. Names are cut like any text from outside.
+ * @param {unknown} err a DeviceError from a request, or the BridgeRequestError behind it
+ */
+export function certificateFields(err) {
+  const certificate = err?.certificate ?? err?.cause?.certificate;
+  if (!certificate) return {};
+  const name = (parts) =>
+    Object.entries(parts)
+      .map(([key, value]) => `${key}=${value}`)
+      .join(', ')
+      .match(START_OF_TEXT)[0];
+  return {
+    subject: name(certificate.subject),
+    issuer: name(certificate.issuer),
+    fingerprint: certificate.fingerprint,
+  };
 }
 
 /** Whether the key in a pairing reply is text that can be saved and can name one folder in a URL. */

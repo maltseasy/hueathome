@@ -1,5 +1,5 @@
 import { Driver } from '../driver.js';
-import { BridgeConnection } from './bridge-connection.js';
+import { BridgeConnection, certificateFields } from './bridge-connection.js';
 import { fromHueState, toHueState } from './hue-state.js';
 
 /** Philips Hue, through the bridge's local HTTP API (v1) on the home network. */
@@ -74,7 +74,9 @@ export class HueDriver extends Driver {
         this.#bridge.request('/groups'),
       ]);
     } catch (err) {
-      if (this.#working) this.#log.warn('Bridge requests started failing', { error: err.message });
+      if (this.#working) {
+        this.#log.warn('Bridge requests started failing', { error: err.message, ...certificateFields(err) });
+      }
       this.#working = false;
       throw err;
     }

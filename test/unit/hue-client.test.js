@@ -60,7 +60,12 @@ test('first contact learns the bridge id when the certificate carries the id the
 
 test('first contact is refused when the bridge reports another id than its certificate carries', async (t) => {
   const bridge = await startServer(t, certs.bridge, json({ bridgeid: '00178800000000FF' }));
-  await assert.rejects(newClient(t).identify(bridge.address), { kind: 'identity' });
+  const refused = await newClient(t)
+    .identify(bridge.address)
+    .catch((err) => err);
+  assert.equal(refused.kind, 'identity');
+  assert.equal(refused.certificate.subject.CN, TEST_BRIDGE_ID.toLowerCase(), 'says what was presented');
+  assert.match(refused.certificate.fingerprint, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
 });
 
 test('first contact with a trusted certificate that reports no bridge id is not taken for a bridge', async (t) => {

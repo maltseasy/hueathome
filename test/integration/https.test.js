@@ -1,0 +1,110 @@
+// The real server talking to a fake Hue bridge over verified HTTPS, as it does to a real one.
+
+import assert from 'node:assert/strict';
+import { before, test } from 'node:test';
+import { FakeBridge } from '../support/fake-bridge.js';
+import { startTestApp } from '../support/test-app.js';
+import { makeTestCertificates } from '../support/test-certs.js';
+
+const PAIR = '/api/drivers/hue/actions/pair';
+/** The id on the certificate of the other bridge in test-certs.js. */
+const OTHER_BRIDGE_ID = '00178800000000FF';
+const FINGERPRINT = '([0-9A-F]{2}:){31}[0-9A-F]{2}';
+const notYourBridge = (address) =>
+  `The device at ${address} did not prove it is your Hue bridge. If the bridge is old, update it in the Hue app.`;
+
+let certs;
+before(() => {
+  certs = makeTestCertificates();
+});
+
+/** Starts a fake bridge with this certificate for as long as the test runs, on `port` if given. */
+async function startBridge(t, options, port) {
+  const bridge = new FakeBridge(options);
+  await bridge.start(port);
+  t.after(() => bridge.stop());
+  return bridge;
+}
+
+/** The app, trusting only the test root, paired with `bridge`. */
+async function pairedApp(t, bridge) {
+  const app = await startTestApp({ ca: [certs.root] });
+  t.after(() => app.stop());
+  bridge.linkButtonPressed = true;
+  const res = await app.post(PAIR, { ip: bridge.address });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  return app;
+}
+
+test('a bridge whose certificate checks out is paired with and controlled over HTTPS', async (t) => {
+  const bridge = await startBridge(t, { tls: certs.bridge });
+  const app = await pairedApp(t, bridge);
+
+  const { body } = await app.get('/api/state');
+  assert.equal(body.drivers[0].error, null);
+  assert.deepEqual(
+    body.devices.map((device) => device.name),
+    ['Ceiling', 'Desk lamp', 'Smart plug'],
+  );
+  assert.equal((await app.post('/api/devices/hue/1', { on: false })).status, 200);
+  assert.equal(bridge.lights[1].state.on, false);
+});
+
+test('pairing with a device whose certificate does not check out sends it nothing and says why', async (t) => {
+  const app = await startTestApp({ ca: [certs.root] });
+  t.after(() => app.stop());
+  // The right name signed by an unknown root, the right name signed by itself.
+  for (const tls of [certs.stranger, certs.impostor]) {
+    const device = await startBridge(t, { tls });
+    device.linkButtonPressed = true;
+    const res = await app.post(PAIR, { ip: device.address });
+    assert.equal(res.status, 502);
+    assert.equal(res.body.error, notYourBridge(device.address));
+    assert.deepEqual(device.received, [], 'not even the question of which bridge it is');
+  }
+  assert.equal((await app.get('/api/state')).body.drivers[0].configured, false);
+  const refusals = app.logs.filter((line) => /WARN {2}\[hue\] Refused a certificate/.test(line));
+  assert.equal(refusals.length, 2, 'one for each attempt');
+  for (const [i, issuer] of ['other-root', 'ecb5fafffe000001'].entries()) {
+    assert.match(
+      refusals[i],
+      new RegExp(`subject=.*CN=ecb5fafffe000001.*issuer=.*CN=${issuer}.*fingerprint=${FINGERPRINT}`),
+    );
+  }
+});
+
+test('another bridge at the paired address is sent nothing, and the log says once what it presented', async (t) => {
+  const bridge = await startBridge(t, { tls: certs.bridge });
+  const app = await pairedApp(t, bridge);
+  const { address } = bridge;
+  await bridge.stop();
+  // A second bridge, with a certificate from the same root, now answers at that address.
+  const port = Number(address.split(':')[1]);
+  const other = await startBridge(t, { tls: certs.otherBridge, bridgeId: OTHER_BRIDGE_ID }, port);
+
+  for (let i = 0; i < 3; i++) {
+    const { body } = await app.get('/api/state');
+    assert.equal(body.drivers[0].error, notYourBridge(address));
+    assert.deepEqual(body.devices, []);
+  }
+  const command = await app.post('/api/devices/hue/1', { on: true });
+  assert.equal(command.status, 502);
+  assert.equal(command.body.error, notYourBridge(address));
+  assert.deepEqual(other.received, [], 'the key never reaches it');
+
+  const warnings = app.logs.filter((line) => /WARN {2}\[hue\] /.test(line));
+  assert.equal(warnings.length, 1, 'one warning, not one per poll');
+  assert.match(
+    warnings[0],
+    new RegExp(
+      'Bridge requests started failing .*subject=.*CN=00178800000000ff.*issuer=.*CN=test-root.*' +
+        `fingerprint=${FINGERPRINT}`,
+    ),
+  );
+
+  // The paired bridge is back at its address.
+  await other.stop();
+  await startBridge(t, { tls: certs.bridge }, port);
+  assert.equal((await app.get('/api/state')).body.drivers[0].error, null);
+  assert.equal(app.logs.filter((line) => /INFO {2}\[hue\] Bridge requests work again/.test(line)).length, 1);
+});

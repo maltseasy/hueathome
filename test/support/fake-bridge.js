@@ -1,4 +1,5 @@
 import http from 'node:http';
+import https from 'node:https';
 import { TEST_BRIDGE_ID } from './test-certs.js';
 
 const defaultLights = () => ({
@@ -32,6 +33,7 @@ const defaultGroups = () => ({
 /**
  * Stands in for a real Hue bridge: speaks just enough of its local v1 API for
  * the tests and for `npm run demo`. Also answers bridge discovery at /discovery.
+ * Plain HTTP unless given a certificate, from test-certs.js, to serve HTTPS as a real bridge does.
  */
 export class FakeBridge {
   username = 'fake-bridge-user';
@@ -60,18 +62,21 @@ export class FakeBridge {
    * @param {number} [options.autoPressAfter] press the link button by itself after this many
    *   failed pairing attempts (for the demo, where nobody can press it)
    * @param {string} [options.bridgeId] the id it reports, as a real bridge does, in upper case
+   * @param {{cert: string, key: string}} [options.tls] serve HTTPS with this certificate
    */
   constructor({
     lights = defaultLights(),
     groups = defaultGroups(),
     autoPressAfter = Infinity,
     bridgeId = TEST_BRIDGE_ID,
+    tls,
   } = {}) {
     this.lights = lights;
     this.bridgeId = bridgeId;
     this.groups = groups;
     this.#autoPressAfter = autoPressAfter;
-    this.#server = http.createServer((req, res) => this.#handle(req, res));
+    const handle = (req, res) => this.#handle(req, res);
+    this.#server = tls ? https.createServer(tls, handle) : http.createServer(handle);
   }
 
   /** Address in the form the app expects for a bridge: host:port. */

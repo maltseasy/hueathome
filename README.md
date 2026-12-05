@@ -58,6 +58,11 @@ The pairing is saved as `config.json` in the data folder: the bridge's address a
 this server, in plain text, in a file only your account can read. That key controls the lights without
 this server, so treat the file like a password.
 
+The server talks to the bridge over HTTPS and sends the key only to the bridge it paired with: the
+bridge's certificate must be signed by Signify (the maker of Hue) and carry that bridge's id. A bridge
+whose software is older than mid-2025 has no such certificate and is refused until it is updated in the
+Hue app.
+
 ## Keep it running
 
 On a Mac, install it as a background service that starts at login and restarts if it stops:

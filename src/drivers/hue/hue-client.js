@@ -80,14 +80,20 @@ export class HueClient {
       path: '/api/config',
       agent: false,
       checkServerIdentity: (_host, cert) => {
-        presented = cert.subject?.CN;
+        presented = cert;
       },
     });
     const bridgeId = typeof config?.bridgeid === 'string' ? config.bridgeid : '';
     if (!bridgeId) throw new BridgeRequestError('not-a-bridge', 'it did not answer like a Hue bridge');
     // Over plain HTTP (demo and tests) there is no certificate, so the reported id stands alone.
-    if (presented !== undefined && presented.toLowerCase() !== bridgeId.toLowerCase()) {
-      throw new BridgeRequestError('identity', 'it did not prove it is a Hue bridge');
+    if (presented && presented.subject?.CN?.toLowerCase() !== bridgeId.toLowerCase()) {
+      throw new BridgeRequestError('identity', 'it did not prove it is a Hue bridge', {
+        certificate: {
+          subject: { ...presented.subject },
+          issuer: { ...presented.issuer },
+          fingerprint: presented.fingerprint256,
+        },
+      });
     }
     return bridgeId;
   }

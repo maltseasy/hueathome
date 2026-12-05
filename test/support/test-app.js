@@ -20,16 +20,17 @@ import { Logger } from '../../src/logger.js';
  * @param {object} [options]
  * @param {string} [options.discoveryUrl] where the Hue driver looks for bridges
  * @param {string} [options.dataDir] reuse a folder, e.g. to simulate a restart
+ * @param {string[]} [options.ca] talk to bridges over verified HTTPS, trusting these roots,
+ *   instead of over the plain HTTP the fake bridge speaks by default
  */
-export async function startTestApp({ discoveryUrl, dataDir } = {}) {
+export async function startTestApp({ discoveryUrl, dataDir, ca } = {}) {
   const ownsDataDir = !dataDir;
   dataDir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'hueathome-test-'));
   const logs = [];
   const logger = new Logger({ level: 'debug', write: (line) => logs.push(line) });
 
   const store = new ConfigStore(dataDir);
-  // node:http, because the fake bridge speaks plain HTTP.
-  const client = new HueClient({ transport: http });
+  const client = ca ? new HueClient({ ca }) : new HueClient({ transport: http });
   const drivers = [new HueDriver({ store, logger: logger.child('hue'), client, discoveryUrl })];
   const hub = new DeviceHub({ drivers, logger: logger.child('hub') });
   const server = createHttpServer({ hub, logger: logger.child('http'), publicDir: loadConfig({}).publicDir });
