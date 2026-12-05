@@ -64,6 +64,8 @@ await bridge.start();
 
 const config = loadConfig({ ...process.env, PORT: process.env.PORT || '8788' });
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hueathome-demo-'));
+// The folder is only for this run: take it away however the demo ends, a failed start included.
+process.on('exit', () => fs.rmSync(dataDir, { recursive: true, force: true }));
 const logger = new Logger({ level: config.logLevel });
 const store = new ConfigStore(dataDir);
 
@@ -74,13 +76,16 @@ const driver = new HueDriver({ store, logger: logger.child('hue'), discoveryUrl:
 const hub = new DeviceHub({ drivers: [driver], logger: logger.child('hub') });
 const server = createHttpServer({ hub, logger: logger.child('http'), publicDir: config.publicDir });
 
+server.on('error', (err) => {
+  const reason = err.code === 'EADDRINUSE' ? `port ${config.port} is already in use` : err.message;
+  logger.error('Could not start', { reason });
+  process.exit(1);
+});
+
 server.listen(config.port, '127.0.0.1', () => {
   logger.info('Demo is running against a fake bridge', { mode, url: `http://localhost:${config.port}` });
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => {
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    process.exit(0);
-  });
+  process.on(signal, () => process.exit(0));
 }
