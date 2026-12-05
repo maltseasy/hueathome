@@ -69,7 +69,9 @@ npm run service:uninstall
 ```
 
 Logs go to `~/Library/Logs/hueathome.log`. The service runs while you are logged in, so on a
-headless Mac turn on automatic login.
+headless Mac turn on automatic login. macOS allows that only with FileVault (disk encryption) off, and
+whoever starts the computer is then logged in as you. To keep FileVault on, log in yourself after each
+restart instead.
 
 Nothing trims that log. At the default `LOG_LEVEL` it gets a line, with the time, for every change made
 from the page, and it names the bridge's address, the full path of the data folder and, with the default
