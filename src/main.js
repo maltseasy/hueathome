@@ -1,9 +1,11 @@
 // Entry point: wires the pieces together and starts listening. No logic lives here.
 
+import http from 'node:http';
 import os from 'node:os';
 import { loadConfig } from './config.js';
 import { ConfigStore } from './config-store.js';
 import { DeviceHub } from './device-hub.js';
+import { HueClient } from './drivers/hue/hue-client.js';
 import { HueDriver } from './drivers/hue/hue-driver.js';
 import { createHttpServer } from './http-server.js';
 import { Logger } from './logger.js';
@@ -14,7 +16,9 @@ const logger = new Logger({ level: config.logLevel });
 const store = new ConfigStore(config.dataDir);
 
 // Register new device brands here.
-const drivers = [new HueDriver({ store, logger: logger.child('hue') })];
+// Still plain HTTP, as before: the bridge's id is learned here, and verified HTTPS comes next.
+const hueClient = new HueClient({ transport: http });
+const drivers = [new HueDriver({ store, logger: logger.child('hue'), client: hueClient })];
 
 const hub = new DeviceHub({ drivers, logger: logger.child('hub') });
 const server = createHttpServer({ hub, logger: logger.child('http'), publicDir: config.publicDir });

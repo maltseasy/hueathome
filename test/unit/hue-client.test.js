@@ -63,6 +63,16 @@ test('first contact is refused when the bridge reports another id than its certi
   await assert.rejects(newClient(t).identify(bridge.address), { kind: 'identity' });
 });
 
+test('first contact with a trusted certificate that reports no bridge id is not taken for a bridge', async (t) => {
+  for (const config of [{}, { bridgeid: 7 }, { bridgeid: '' }, null]) {
+    const device = await startServer(t, certs.bridge, json(config));
+    await assert.rejects(newClient(t).identify(device.address), {
+      kind: 'not-a-bridge',
+      reason: 'it did not answer like a Hue bridge',
+    });
+  }
+});
+
 test('first contact is refused when the certificate is not signed by a trusted root', async (t) => {
   for (const identity of [certs.stranger, certs.impostor]) {
     const device = await startServer(t, identity, json({ bridgeid: TEST_BRIDGE_ID }));

@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { TEST_BRIDGE_ID } from './test-certs.js';
 
 const defaultLights = () => ({
   1: {
@@ -34,6 +35,8 @@ const defaultGroups = () => ({
  */
 export class FakeBridge {
   username = 'fake-bridge-user';
+  /** Every request received, as "METHOD /path", in order. */
+  received = [];
   /** Every PUT received, as { path, body }. */
   puts = [];
   /** Pairing only succeeds while this is true, like the real link button. */
@@ -56,9 +59,16 @@ export class FakeBridge {
    * @param {object} [options.groups] as GET /groups would, minus the computed "state"
    * @param {number} [options.autoPressAfter] press the link button by itself after this many
    *   failed pairing attempts (for the demo, where nobody can press it)
+   * @param {string} [options.bridgeId] the id it reports, as a real bridge does, in upper case
    */
-  constructor({ lights = defaultLights(), groups = defaultGroups(), autoPressAfter = Infinity } = {}) {
+  constructor({
+    lights = defaultLights(),
+    groups = defaultGroups(),
+    autoPressAfter = Infinity,
+    bridgeId = TEST_BRIDGE_ID,
+  } = {}) {
     this.lights = lights;
+    this.bridgeId = bridgeId;
     this.groups = groups;
     this.#autoPressAfter = autoPressAfter;
     this.#server = http.createServer((req, res) => this.#handle(req, res));
@@ -89,6 +99,7 @@ export class FakeBridge {
       req.socket.destroy();
       return;
     }
+    this.received.push(`${req.method} ${req.url}`);
     req.setEncoding('utf8');
     let raw = '';
     for await (const chunk of req) raw += chunk;
@@ -102,6 +113,10 @@ export class FakeBridge {
 
     if (method === 'GET' && url === '/discovery') {
       return [{ id: 'fakebridge', internalipaddress: this.address }];
+    }
+    // Answered to anyone, as a real bridge does: how a client learns which bridge it reached.
+    if (method === 'GET' && url === '/api/config') {
+      return { name: 'Hue Bridge', bridgeid: this.bridgeId, modelid: 'BSB002', apiversion: '1.78.0' };
     }
     if (method === 'POST' && url === '/api') {
       if (this.#pairAttempts++ >= this.#autoPressAfter) this.linkButtonPressed = true;

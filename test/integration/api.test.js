@@ -8,10 +8,12 @@ import path from 'node:path';
 import { text } from 'node:stream/consumers';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
+import { ConfigStore } from '../../src/config-store.js';
 import { createHttpServer } from '../../src/http-server.js';
 import { Logger } from '../../src/logger.js';
 import { FakeBridge } from '../support/fake-bridge.js';
 import { startTestApp } from '../support/test-app.js';
+import { TEST_BRIDGE_ID } from '../support/test-certs.js';
 
 const PAIR = '/api/drivers/hue/actions/pair';
 const JSON_BODY = { 'content-type': 'application/json' };
@@ -31,6 +33,7 @@ beforeEach(async () => {
   bridge.puts.length = 0;
   bridge.searches = 0;
   bridge.refuseTouchlink = false;
+  bridge.received.length = 0;
   app = await startTestApp({ discoveryUrl: bridge.discoveryUrl });
 });
 afterEach(() => app.stop());
@@ -42,17 +45,28 @@ async function pair(target = app) {
 }
 
 const logged = (pattern) => app.logs.filter((line) => pattern.test(line));
+const savedPairing = (dataDir = app.dataDir) =>
+  JSON.parse(fs.readFileSync(path.join(dataDir, 'config.json'), 'utf8')).hue;
+
+/** The id a device from startOtherDevice reports at /api/config, so that it gets past the first check. */
+const OTHER_DEVICE_ID = '001788FFFE00AAAA';
 
 /**
  * Starts something on the network that is not the fake bridge, for as long as the test runs.
- * `answer(method, url)` decides each reply, as { status, headers, json }. `requests` lists what
- * it was asked.
+ * `answer(method, url)` decides each reply, as { status, headers, json }. Unless `reportsId` is
+ * false, GET /api/config reports a bridge id the way a bridge does, without asking `answer`.
+ * `requests` lists what it was asked.
  */
-async function startOtherDevice(t, answer) {
+async function startOtherDevice(t, answer, { reportsId = true } = {}) {
   const requests = [];
   const server = http.createServer((req, res) => {
     requests.push(`${req.method} ${req.url}`);
-    const { status = 200, headers = {}, json } = answer(req.method, req.url);
+    const identifies = reportsId && req.method === 'GET' && req.url === '/api/config';
+    const {
+      status = 200,
+      headers = {},
+      json,
+    } = identifies ? { json: { bridgeid: OTHER_DEVICE_ID } } : answer(req.method, req.url);
     req.resume();
     res.writeHead(status, { 'content-type': 'application/json', ...headers });
     res.end(JSON.stringify(json));
@@ -246,6 +260,7 @@ test('whatever key a device hands out at pairing, later requests stay under /api
   assert.deepEqual(device.requests.sort(), [
     'GET /api/..%2Felsewhere%2Fx%3Fy%3D/groups',
     'GET /api/..%2Felsewhere%2Fx%3Fy%3D/lights',
+    'GET /api/config',
     'POST /api',
   ]);
 });
@@ -264,6 +279,7 @@ test('whatever id a request names, the command stays on one light or room of the
   await app.post('/api/groups/hue/1%2Faction/name', { name: 'Desk' });
 
   assert.deepEqual(device.requests, [
+    'GET /api/config',
     'POST /api',
     'PUT /api/some-key/lights/..%2F..%2Fconfig/state',
     'PUT /api/some-key/groups/1%3Fx%3D%23/action',
@@ -279,8 +295,7 @@ test('a key as long as a real bridge gives, and one at the length limit, are acc
   for (key of ['k'.repeat(40), 'k'.repeat(128)]) {
     const res = await app.post(PAIR, { ip: device.address });
     assert.equal(res.status, 200, `${key.length} characters: ${JSON.stringify(res.body)}`);
-    const saved = JSON.parse(fs.readFileSync(path.join(app.dataDir, 'config.json'), 'utf8'));
-    assert.equal(saved.hue.username, key);
+    assert.equal(savedPairing().username, key);
   }
 });
 
@@ -294,14 +309,15 @@ test('pairing rejects things that are not an address, without contacting anythin
 
 test('pairing rejects an address longer than any host name, and repeats back only its start', async () => {
   bridge.linkButtonPressed = true;
-  // Each of these is still the fake bridge's own address: a number that starts with a zero is read
-  // as octal, and 177 in octal is 127. So one that is accepted contacts nothing but the fake bridge.
+  // Each of these is still the fake bridge's own address: the zeros are one part of 127.0.0.1, which
+  // is 0 however it is read. (Zeros in front of 177 would not do: one reading takes that as octal 127,
+  // another as 177, an address on the internet.) So one that is accepted contacts only the fake bridge.
   const port = bridge.address.split(':')[1];
-  const withHostOf = (chars) => `${'177.0.0.1'.padStart(chars, '0')}:${port}`;
+  const withHostOf = (chars) => `127.${'0'.repeat(chars - '127..0.1'.length)}.0.1:${port}`;
 
   const res = await app.post(PAIR, { ip: withHostOf(50_000) });
   assert.equal(res.status, 400);
-  assert.match(res.body.error, /^"0{200}" is not a valid address/);
+  assert.match(res.body.error, /^"127\.0{196}" is not a valid address/);
   const longest = Math.max(...app.logs.map((line) => line.length));
   assert.ok(longest < 500, `longest log line is ${longest} characters`);
 
@@ -332,7 +348,7 @@ test('pairing does not follow a redirect, and keeps the pairing it had', async (
   const res = await app.post(PAIR, { ip: redirecting.address });
   assert.equal(res.status, 502);
   assert.match(res.body.error, /Couldn't reach a Hue bridge at /);
-  assert.deepEqual(redirecting.requests, ['POST /api']);
+  assert.deepEqual(redirecting.requests, ['GET /api/config', 'POST /api']);
   assert.deepEqual(elsewhere.requests, [], 'the address it was sent on to is never contacted');
 
   const { body } = await app.get('/api/state');
@@ -364,9 +380,60 @@ test('pairing succeeds after the link button, is saved to disk, and is logged', 
   assert.equal(body.drivers[0].configured, true);
   assert.equal(body.drivers[0].ip, bridge.address);
 
-  const saved = JSON.parse(fs.readFileSync(path.join(app.dataDir, 'config.json'), 'utf8'));
-  assert.deepEqual(saved.hue, { ip: bridge.address, username: bridge.username });
+  assert.deepEqual(savedPairing(), {
+    ip: bridge.address,
+    username: bridge.username,
+    bridgeId: TEST_BRIDGE_ID,
+  });
   assert.equal(logged(/INFO {2}\[hue\] Paired with bridge/).length, 1);
+  assert.equal(logged(new RegExp(bridge.username)).length, 0, 'the key is never logged');
+});
+
+test('pairing first asks the address which bridge it is, and only then asks for a key', async () => {
+  await pair();
+  assert.deepEqual(bridge.received.slice(0, 2), ['GET /api/config', 'POST /api']);
+});
+
+test('a device that does not say which bridge it is is not asked for a key', async (t) => {
+  let config;
+  const device = await startOtherDevice(t, () => ({ json: config }), { reportsId: false });
+  for (config of [{}, { bridgeid: 5 }, { bridgeid: '' }, [], null]) {
+    const res = await app.post(PAIR, { ip: device.address });
+    assert.equal(res.status, 502, JSON.stringify(config));
+    assert.equal(res.body.error, `The device at ${device.address} did not respond like a Hue bridge`);
+  }
+  assert.ok(device.requests.every((request) => request === 'GET /api/config'));
+  assert.equal((await app.get('/api/state')).body.drivers[0].configured, false);
+});
+
+test('a pairing saved without the bridge id learns it on first use, once, and keeps it', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(app.dataDir, 'older-'));
+  new ConfigStore(dataDir).set('hue', { ip: bridge.address, username: bridge.username });
+  const older = await startTestApp({ dataDir });
+  t.after(() => older.stop());
+
+  for (let i = 0; i < 3; i++) {
+    const { body } = await older.get('/api/state');
+    assert.equal(body.drivers[0].error, null);
+    assert.equal(body.devices.length, 3);
+  }
+  assert.deepEqual(savedPairing(dataDir), {
+    ip: bridge.address,
+    username: bridge.username,
+    bridgeId: TEST_BRIDGE_ID,
+  });
+  const learned = older.logs.filter((line) => /INFO {2}\[hue\] Learned the bridge id/.test(line));
+  assert.equal(learned.length, 1);
+  assert.match(learned[0], new RegExp(`bridgeId=${TEST_BRIDGE_ID}`));
+  assert.ok(
+    older.logs.every((line) => !line.includes(bridge.username)),
+    'the key is never logged',
+  );
+
+  const restarted = await startTestApp({ dataDir });
+  t.after(() => restarted.stop());
+  await restarted.get('/api/state');
+  assert.equal(bridge.received.filter((request) => request === 'GET /api/config').length, 1);
 });
 
 test('pairing with no address finds the bridge automatically', async () => {

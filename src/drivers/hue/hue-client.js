@@ -20,7 +20,7 @@ const MAX_SOCKETS = 2;
 /** A request to a bridge that failed. `reason` says how, in words that fit after "Couldn't reach … (". */
 export class BridgeRequestError extends Error {
   /**
-   * @param {'timeout' | 'connection' | 'identity' | 'redirect' | 'not-json' | 'too-large' | 'busy'} kind
+   * @param {'timeout' | 'connection' | 'identity' | 'not-a-bridge' | 'redirect' | 'not-json' | 'too-large' | 'busy'} kind
    * @param {string} reason
    * @param {object} [options]
    * @param {unknown} [options.cause]
@@ -83,10 +83,10 @@ export class HueClient {
         presented = cert.subject?.CN;
       },
     });
-    const bridgeId = typeof config?.bridgeid === 'string' ? config.bridgeid : undefined;
+    const bridgeId = typeof config?.bridgeid === 'string' ? config.bridgeid : '';
+    if (!bridgeId) throw new BridgeRequestError('not-a-bridge', 'it did not answer like a Hue bridge');
     // Over plain HTTP (demo and tests) there is no certificate, so the reported id stands alone.
-    const matches = presented === undefined || presented.toLowerCase() === bridgeId?.toLowerCase();
-    if (!bridgeId || !matches) {
+    if (presented !== undefined && presented.toLowerCase() !== bridgeId.toLowerCase()) {
       throw new BridgeRequestError('identity', 'it did not prove it is a Hue bridge');
     }
     return bridgeId;

@@ -41,7 +41,7 @@ on its own; type the bridge's IP address instead to keep everything on your netw
 
 There is no login. By default the server listens on every network interface, so anyone on your home
 network or tailnet can open the page and do everything it offers: control, rename and add lights, forget
-the bridge pairing and pair again. Pairing sends one request to whatever address is given, so they can
+the bridge pairing and pair again. Pairing sends requests to whatever address is given, so they can
 also make this computer contact any address it can reach. Set `HOST` to this computer's Tailscale IP to
 limit it to the tailnet. Traffic is plain HTTP: do not forward the port to the internet.
 

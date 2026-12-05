@@ -13,12 +13,13 @@ export class HueDriver extends Driver {
    * @param {object} deps
    * @param {import('../../config-store.js').ConfigStore} deps.store
    * @param {import('../../logger.js').Logger} deps.logger
-   * @param {typeof fetch} [deps.fetch]
+   * @param {import('./hue-client.js').HueClient} deps.client
+   * @param {typeof fetch} [deps.fetch] only for the discovery lookup
    * @param {string} [deps.discoveryUrl]
    */
-  constructor({ store, logger, fetch, discoveryUrl }) {
+  constructor({ store, logger, client, fetch, discoveryUrl }) {
     super({ id: 'hue', name: 'Philips Hue' });
-    this.#bridge = new BridgeConnection({ store, logger, fetch, discoveryUrl });
+    this.#bridge = new BridgeConnection({ store, logger, client, fetch, discoveryUrl });
     this.#log = logger;
   }
 

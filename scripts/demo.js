@@ -8,10 +8,12 @@
 // PORT works as usual (default 8788, so it can run next to the real server).
 
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { ConfigStore } from '../src/config-store.js';
 import { DeviceHub } from '../src/device-hub.js';
+import { HueClient } from '../src/drivers/hue/hue-client.js';
 import { HueDriver } from '../src/drivers/hue/hue-driver.js';
 import { loadConfig } from '../src/config.js';
 import { createHttpServer } from '../src/http-server.js';
@@ -69,10 +71,18 @@ process.on('exit', () => fs.rmSync(dataDir, { recursive: true, force: true }));
 const logger = new Logger({ level: config.logLevel });
 const store = new ConfigStore(dataDir);
 
-if (mode === 'paired') store.set('hue', { ip: bridge.address, username: bridge.username });
-if (mode === 'broken') store.set('hue', { ip: '127.0.0.1:1', username: bridge.username });
+const pairing = { username: bridge.username, bridgeId: bridge.bridgeId };
+if (mode === 'paired') store.set('hue', { ip: bridge.address, ...pairing });
+if (mode === 'broken') store.set('hue', { ip: '127.0.0.1:1', ...pairing });
 
-const driver = new HueDriver({ store, logger: logger.child('hue'), discoveryUrl: bridge.discoveryUrl });
+// node:http, because the fake bridge speaks plain HTTP.
+const client = new HueClient({ transport: http });
+const driver = new HueDriver({
+  store,
+  logger: logger.child('hue'),
+  client,
+  discoveryUrl: bridge.discoveryUrl,
+});
 const hub = new DeviceHub({ drivers: [driver], logger: logger.child('hub') });
 const server = createHttpServer({ hub, logger: logger.child('http'), publicDir: config.publicDir });
 

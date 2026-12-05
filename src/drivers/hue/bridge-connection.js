@@ -1,4 +1,5 @@
 import { DeviceError, ValidationError } from '../../errors.js';
+import { BridgeRequestError } from './hue-client.js';
 
 const REQUEST_TIMEOUT_MS = 5000;
 const DISCOVERY_URL = 'https://discovery.meethue.com';
@@ -6,7 +7,7 @@ const ERROR_LINK_BUTTON_NOT_PRESSED = 101;
 const STORE_KEY = 'hue';
 /**
  * Host or IP with an optional port. No scheme, path or credentials fit, so the only URL pairing
- * can ask for is http://<address>/api. No host name is longer than 253 characters, and the address
+ * can ask for is <address>/api. No host name is longer than 253 characters, and the address
  * is saved, sent with every poll and written to the log.
  */
 const BRIDGE_ADDRESS = /^[a-z0-9.-]{1,253}(:\d{1,5})?$/i;
@@ -22,23 +23,31 @@ const MAX_KEY_CHARS = 128;
 /** As a key these would be read as "this folder" and "the one above", moving requests out of /api/<key>. */
 const DOT_SEGMENTS = ['.', '..'];
 
-/** The paired Hue bridge: pairing with it, remembering it, and the one way to send it a request. */
+/**
+ * The paired Hue bridge: pairing with it, remembering it, and the one way to send it a request.
+ * A bridge is known by its id as well as its address, and every request must reach that bridge.
+ */
 export class BridgeConnection {
   #store;
   #log;
+  #client;
   #fetch;
   #discoveryUrl;
+  /** While an older pairing's bridge id is being learned, so requests side by side share one lookup. */
+  #learning;
 
   /**
    * @param {object} deps
    * @param {import('../../config-store.js').ConfigStore} deps.store
    * @param {import('../../logger.js').Logger} deps.logger
-   * @param {typeof fetch} [deps.fetch]
+   * @param {import('./hue-client.js').HueClient} deps.client
+   * @param {typeof fetch} [deps.fetch] only for the discovery lookup
    * @param {string} [deps.discoveryUrl]
    */
-  constructor({ store, logger, fetch = globalThis.fetch, discoveryUrl = DISCOVERY_URL }) {
+  constructor({ store, logger, client, fetch = globalThis.fetch, discoveryUrl = DISCOVERY_URL }) {
     this.#store = store;
     this.#log = logger;
+    this.#client = client;
     this.#fetch = fetch;
     this.#discoveryUrl = discoveryUrl;
   }
@@ -61,11 +70,15 @@ export class BridgeConnection {
       throw new ValidationError(`"${shown}" is not a valid address. Use something like 192.168.1.20`);
     }
 
-    const reply = await this.#requestJson(`http://${address}/api`, {
-      method: 'POST',
-      body: JSON.stringify({ devicetype: 'hueathome#server' }),
-      unreachable: `Couldn't reach a Hue bridge at ${address}`,
-    });
+    const reach = (send) => this.#reach(send, address, 'a');
+    const bridgeId = await reach(() => this.#client.identify(address));
+    const reply = await reach(() =>
+      this.#client.request(address, bridgeId, {
+        path: '/api',
+        method: 'POST',
+        body: { devicetype: 'hueathome#server' },
+      }),
+    );
     // A bridge answers with a one-item list; anything else is some other device.
     const result = Array.isArray(reply) ? reply[0] : undefined;
     if (result?.error?.type === ERROR_LINK_BUTTON_NOT_PRESSED) {
@@ -79,8 +92,8 @@ export class BridgeConnection {
       );
     }
 
-    this.#store.set(STORE_KEY, { ip: address, username });
-    this.#log.info('Paired with bridge', { ip: address });
+    this.#store.set(STORE_KEY, { ip: address, username, bridgeId });
+    this.#log.info('Paired with bridge', { ip: address, bridgeId });
   }
 
   forget() {
@@ -92,16 +105,63 @@ export class BridgeConnection {
     const { ip, username } = this.pairing;
     if (!ip || !username) throw new DeviceError('The Hue bridge is not paired yet');
 
-    const data = await this.#requestJson(`http://${ip}/api/${encodeURIComponent(username)}${path}`, {
-      method,
-      body: body && JSON.stringify(body),
-      unreachable: `Couldn't reach the Hue bridge at ${ip}`,
-    });
+    const data = await this.#reach(
+      async () => {
+        const bridgeId = await this.#bridgeId();
+        return this.#client.request(ip, bridgeId, {
+          path: `/api/${encodeURIComponent(username)}${path}`,
+          method,
+          body,
+        });
+      },
+      ip,
+      'the',
+    );
     // The bridge answers 200 with a list of per-field results; none succeeding means the command failed.
     if (Array.isArray(data) && data.length > 0 && !data.some((item) => item?.success)) {
       throw new DeviceError(`The bridge refused: ${errorText(data[0]?.error) ?? 'no reason given'}`);
     }
     return data;
+  }
+
+  /**
+   * The paired bridge's id. A pairing saved before ids were kept learns it from the bridge on first
+   * use, through the same check a new pairing makes, and keeps it from then on.
+   */
+  #bridgeId() {
+    const { ip, username, bridgeId } = this.pairing;
+    if (bridgeId) return bridgeId;
+    this.#learning ??= this.#client
+      .identify(ip)
+      .then((learned) => {
+        const now = this.pairing;
+        // Unpaired or paired anew while the bridge was being asked: that pairing is not this one.
+        if (now.ip === ip && now.username === username && !now.bridgeId) {
+          this.#store.set(STORE_KEY, { ...now, bridgeId: learned });
+          this.#log.info('Learned the bridge id', { ip, bridgeId: learned });
+        }
+        return learned;
+      })
+      .finally(() => (this.#learning = undefined));
+    return this.#learning;
+  }
+
+  /**
+   * Runs a request to the bridge at this address, turning how it failed into words for a person.
+   * @param {'the' | 'a'} which "the" paired bridge or "a" bridge that is being paired with
+   */
+  async #reach(send, address, which) {
+    try {
+      return await send();
+    } catch (err) {
+      if (!(err instanceof BridgeRequestError)) throw err;
+      if (err.kind === 'not-a-bridge') {
+        throw new DeviceError(`The device at ${address} did not respond like a Hue bridge`, { cause: err });
+      }
+      throw new DeviceError(`Couldn't reach ${which} Hue bridge at ${address} (${err.reason})`, {
+        cause: err,
+      });
+    }
   }
 
   async #discover() {
