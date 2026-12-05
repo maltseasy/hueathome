@@ -2,7 +2,7 @@ import { Driver } from '../driver.js';
 import { certificateFields } from './bridge-connection.js';
 import { fromHueState, toHueState } from './hue-state.js';
 
-/** Philips Hue, through the bridge's local HTTP API (v1) on the home network. */
+/** Philips Hue, through the bridge's local HTTPS API (v1), with the bridge's certificate verified. */
 export class HueDriver extends Driver {
   #bridge;
   #log;

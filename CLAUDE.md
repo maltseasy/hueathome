@@ -31,7 +31,10 @@ src/                     server (Node, ES modules)
   device-hub.js          DeviceHub: the only thing that knows all drivers
   http-server.js         routes + static files; talks only to DeviceHub
   drivers/driver.js      Driver base class and the Device/Group shapes
-  drivers/hue/           HueDriver + Hue <-> neutral state mapping
+  drivers/hue/           HueDriver + Hue <-> neutral state mapping (hue-state.js)
+    hue-client.js        HueClient: verified HTTPS requests to a bridge
+    bridge-connection.js pairing, the stored bridge, request failures turned into AppErrors
+    bridge-certificate.js certificate checks: Signify roots (signify-roots.pem), CN == bridge id
 public/                  the web page (plain ES modules, no build step)
   js/dashboard.js        Dashboard: polls and updates the page
   js/*-card.js, *-tile.js, *-panel.js   one class per visible component
@@ -46,7 +49,7 @@ scripts/service.js       install/remove the macOS login service (the launchd log
 - **Dependencies point one way:** `http-server → device-hub → drivers`. Drivers never import from the
   HTTP layer; the HTTP layer never imports a specific driver. In `src/`, only `main.js` constructs
   things.
-- **Constructor injection.** Classes receive their collaborators (`logger`, `store`, `fetch`) as
+- **Constructor injection.** Classes receive their collaborators (`logger`, `store`, `client`) as
   constructor arguments. No module-level state, no singletons, no reading `process.env` outside `config.js`.
   Two exceptions: the scripts in `scripts/` are entry points of their own and read the environment they are
   started with, and `light-tile.js` keeps one counter because the panel a tile opens for colour or
