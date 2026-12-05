@@ -62,7 +62,7 @@ test('every example in docs/api.md gives the answer it shows', async (t) => {
     });
     assert.equal(res.status, status, `${where}: ${JSON.stringify(res.body)}`);
     if (answer !== undefined) assertShows(res.body, answer, where);
-    if (status === 201) assert.equal(res.headers.location, `/api/v1/groups/${res.body.id}`);
+    if (status === 201) assert.equal(res.headers.location, `${url}/${res.body.id}`);
   }
 });
 

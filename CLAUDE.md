@@ -27,13 +27,16 @@ src/                     server (Node, ES modules)
   clock.js               the only way src/ reads the time or waits (tests use a fake clock)
   errors.js              AppError and subclasses; each carries its error code and HTTP status
   change.js              validates untrusted Change input against capability descriptors
-  documents.js           validates names, device and group patches, home settings
+  documents.js           validates names, device, group and scene patches, home settings
   color.js               colour maths shared by drivers
   json-file.js           JsonFile: atomic JSON file (data/config.json, data/home.json)
   store.js               Store: everything the server owns, in home.json; emits a change per document
   device-registry.js     server device ids, matched to what drivers report
   device-hub.js          DeviceHub: the only thing that knows all drivers
-  engine.js              Engine: runs actions (devices, groups, "all") through the hub
+  engine.js              Engine: runs actions (devices, groups, "all", scenes) through the hub
+  scenes.js              pure: a scene's lights, capturing their states, the order a recall sends them in
+  animate.js             pure: loop and fade frames, how long a step may be
+  animator.js            Animator: runs loops and long fades on the clock within each driver's budget
   collections.js         reads and writes the served collections; snapshot for the event stream
   routes.js              the /api/v1 route table
   event-stream.js        Server-Sent Events: a state snapshot, then change events
@@ -55,6 +58,8 @@ public/                  the web page (plain ES modules, no build step)
   js/light-sheet.js      a device, room or `all` in the sheet; color-panel.js (Colour/White, gradient stops),
                          color-wheel.js, color-row.js (chips), parts-list.js, name-field.js
   js/group-sheet.js      a room or zone's name, type and lights
+  js/scene-chips.js      a row of scene chips with Stop and "Save scene"; scene-list.js renames, updates, deletes
+  js/loop-editor.js      the sheet's Loop section: starter palettes, colours, speed, Play/Stop
   js/controls.js         a control from any descriptor; the union of a group's descriptors
   js/targets.js          pure: what a device, group or `all` shows, from a snapshot
   js/*-card.js, *-tile.js, *-panel.js   one class per visible component

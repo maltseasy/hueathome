@@ -16,6 +16,15 @@ the home's location, time zone and away delay. New bulbs are found from there to
 lights** on the Philips Hue card, with the new bulb switched on and near the bridge for 40 seconds. When a command covers every light of one of
 the bridge's own rooms, it goes to the bridge as one room command, so the room switches as one.
 
+**Scenes** save how a room's lights look (or the whole home's): tap **Save scene** under a room or
+under Home's summary, give it a name, and tap the scene's chip later to bring the lights back. A room's
+sheet lists its scenes under **Scenes** to rename, update to the lights as they are now, or delete. The
+**Loop** section of a sheet moves a light or a room slowly through 2 to 9 colours: pick a starter
+palette or your own colours, set the speed and tap **Play**. A ▶ marks what is looping, and the **Stop**
+chip ends it; so does choosing another colour. The server runs loops and fades longer than 10 seconds
+itself, at a pace that leaves the bridge room for everything else, and picks them up again after a
+restart.
+
 Built to grow beyond Hue: on the server each brand is a self-contained driver, and the page builds a
 light's controls, and its brand's setup card, from what the driver reports. Scripts can use the same
 HTTP API the page uses: see [docs/api.md](docs/api.md).

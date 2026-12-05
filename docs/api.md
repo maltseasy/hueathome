@@ -55,6 +55,7 @@ carry `"access": "r"` (read only) and `"assumed": true` (the device cannot repor
 | `gradient`      | list of color, 2 to the lamp's points                               | From the plug end. `null` in state while no gradient shows                        |
 | `gradientStyle` | enum: `blend`, `mirror`, `scatter`, `segments` (those the lamp has) | How a gradient is spread along the lamp                                           |
 | `effect`        | enum: the lamp's effects and `none`                                 | An effect that runs in the lamp (`candle`, `fire`...) until something else is set |
+| `loop`          | loop                                                                | Colours the server moves through. Any light with a writable colour has it         |
 
 Devices leave only by `DELETE`. One that its integration stops listing, or whose integration is away,
 stays listed with `reachable: false`.
@@ -90,7 +91,16 @@ lamp cannot be deleted by itself (409).
 
 A **Change** is an object of writable capability values plus an optional `transitionMs` (0 to 3600000).
 
-- It names at most one colour source: `color`, `kelvin`, `gradient`, or an `effect` other than `none`.
+- It names at most one colour source: `color`, `kelvin`, `gradient`, `loop`, or an `effect` other than
+  `none`.
+- A **loop** is `{"colors": [2 to 9 colours], "periodMs": 5000 to 3600000}`, plus an optional `phase`
+  (0 to 1, where in the turn to start). The server sends the frames itself, paced so a bridge keeps
+  room for commands sent by hand, and the loop keeps going until the light is set to another colour,
+  switched off, or sent `"loop": null`. A brightness alone leaves it running. A group loop starts each
+  member at a different place in the turn. State shows the running loop, or `null`.
+- A `transitionMs` over 10 s is a **long fade**: the server steps the light there itself, so it
+  survives a restart. With `"on": false` the light fades down and then switches off; the next
+  `"on": true` without a brightness brings back the brightness it had.
 - **`on` is never implied.** A brightness or colour sent to a light that is off does nothing; send
   `"on": true` with it. `{"on": false}` is always sent, so switching off can be repeated.
 
@@ -104,6 +114,7 @@ checked first, so a 400 or 404 means nothing was sent.
   clamped to its range. Members that are off are skipped when the Change does not name `on`, and
   unreachable ones are reported as `device_unreachable` without being sent anything.
 - The group `all` is every light without a parent: never a plug.
+- `{"scene": id}`, with an optional `transitionMs` (400 ms if left out), recalls a scene.
 
 The answer has one entry per device a command was meant for; `action` is the index of its action, and
 `ok` means the integration accepted the command. If every entry failed, the status and the top-level
@@ -183,6 +194,71 @@ DELETE /api/v1/groups/000000000005
 204
 ```
 
+## Scenes
+
+`{"id", "name", "groupId", "states"}`: how the lights of a room, a zone or `all` looked when the
+scene was saved. `states` maps device ids to a Change without `transitionMs`. Created without
+`states`, a scene captures its lights as they are now; `{"states": null}` captures them again. A light
+that is off is saved as `{"on": false}`, a running loop as that loop.
+
+```http
+POST /api/v1/scenes
+{"name":"Evening","groupId":"all"}
+
+201
+{"id":"000000000006","name":"Evening","groupId":"all"}
+```
+
+```http
+POST /api/v1/actions
+{"actions":[{"scene":"000000000006","transitionMs":1000}]}
+
+200
+{"results":[{"action":0,"device":"000000000001","ok":true},{"action":0,"device":"000000000002","ok":true}]}
+```
+
+```http
+PATCH /api/v1/scenes/000000000006
+{"name":"Late evening"}
+
+200
+{"id":"000000000006","name":"Late evening","groupId":"all"}
+```
+
+```http
+PATCH /api/v1/scenes/000000000006
+{"states":null}
+
+200
+{"id":"000000000006","name":"Late evening"}
+```
+
+```http
+DELETE /api/v1/scenes/000000000006
+
+204
+```
+
+Deleting a group deletes its scenes; deleting a device takes it out of every scene.
+
+A light can loop through colours on its own:
+
+```http
+POST /api/v1/actions
+{"actions":[{"device":"000000000001","set":{"on":true,"loop":{"colors":["#ff7a1a","#ff4d6d","#7b2cbf"],"periodMs":60000}}}]}
+
+200
+{"results":[{"action":0,"device":"000000000001","ok":true}]}
+```
+
+```http
+POST /api/v1/actions
+{"actions":[{"device":"000000000001","set":{"loop":null}}]}
+
+200
+{"results":[{"action":0,"device":"000000000001","ok":true}]}
+```
+
 ## Integrations
 
 An integration is one driver: `{"id", "name", "status", "message", "actions"}`. `status` is `setup`
@@ -244,7 +320,7 @@ server's Tailscale address, or `null`) and `version`.
 | GET    | `/home`                                                                      | home                                                                 |
 | GET    | `/events`                                                                    | the live stream                                                      |
 
-Scenes, automations and people are listed, empty, until they arrive; they cannot be saved yet.
+Automations and people are listed, empty, until they arrive; they cannot be saved yet.
 
 ## Live updates
 
