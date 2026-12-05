@@ -43,6 +43,8 @@ export function touchSlider(input) {
   wrapper.addEventListener('pointerdown', (event) => {
     if (event.pointerType === 'mouse' || input.disabled) return;
     touch = { id: event.pointerId, startX: event.clientX, dragging: false };
+    // Live updates must not move the bar under a resting finger (see HeldInput.held).
+    input.dataset.touching = '';
   });
 
   wrapper.addEventListener('pointermove', (event) => {
@@ -59,11 +61,13 @@ export function touchSlider(input) {
     if (event.pointerId !== touch?.id) return;
     moveTo(event.clientX);
     touch = null;
+    delete input.dataset.touching;
   });
 
   // The browser took over the touch, usually to scroll the page.
   wrapper.addEventListener('pointercancel', () => {
     touch = null;
+    delete input.dataset.touching;
   });
 
   return wrapper;

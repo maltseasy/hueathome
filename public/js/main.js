@@ -1,4 +1,4 @@
 import { ApiClient } from './api-client.js';
-import { Dashboard } from './dashboard.js';
+import { App } from './app.js';
 
-new Dashboard({ root: document, api: new ApiClient() }).start();
+new App({ root: document, api: new ApiClient(), EventSource }).start();

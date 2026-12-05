@@ -2,17 +2,16 @@ import { h } from './dom.js';
 import { HeldInput } from './held-input.js';
 import { touchSlider } from './touch-slider.js';
 
-export const MIN_KELVIN = 2000;
-export const MAX_KELVIN = 6500;
-
-function rangeInput(className, min, max, step) {
+function rangeInput(className, { min, max }, step) {
   return h('input', { type: 'range', class: `slider ${className}`, min, max, step });
 }
 
+/** True when a capability exists and a client may set it. */
+export const writable = (descriptor) => Boolean(descriptor) && descriptor.access !== 'r';
+
 /**
- * Shared behaviour for anything with a power switch and optional brightness,
- * temperature and colour controls. LightTile and RoomPanel extend this and
- * decide how it looks.
+ * Shared behaviour for anything with a power switch, brightness and optional temperature and
+ * colour controls. LightTile and RoomPanel extend this and decide how it looks.
  */
 export class ControlCard {
   /** @type {{on: HeldInput, brightness?: HeldInput, kelvin?: HeldInput, color?: HeldInput}} */
@@ -26,9 +25,9 @@ export class ControlCard {
 
   /**
    * @param {object} options
-   * @param {string[]} options.capabilities which optional controls to create
+   * @param {object} options.capabilities descriptors by name, as in a Device; only writable ones get a control
    * @param {number} options.holdMs see HeldInput
-   * @param {(change: object) => void} options.onChange called when the person changes something
+   * @param {(change: object) => void} options.onChange called with what the person changed
    */
   constructor({ capabilities, holdMs, onChange }) {
     this.#onChange = onChange;
@@ -39,15 +38,18 @@ export class ControlCard {
       'on',
       h('input', { type: 'checkbox', class: 'switch-input', attrs: { role: 'switch' } }),
     );
-    if (capabilities.includes('brightness')) {
-      this.inputs.brightness = bind('brightness', rangeInput('slider-brightness', 1, 100, 1));
+    if (writable(capabilities.brightness)) {
+      this.inputs.brightness = bind(
+        'brightness',
+        rangeInput('slider-brightness', capabilities.brightness, 1),
+      );
       this.sliders.brightness = touchSlider(this.inputs.brightness.element);
     }
-    if (capabilities.includes('kelvin')) {
-      this.inputs.kelvin = bind('kelvin', rangeInput('slider-temperature', MIN_KELVIN, MAX_KELVIN, 100));
+    if (writable(capabilities.kelvin)) {
+      this.inputs.kelvin = bind('kelvin', rangeInput('slider-temperature', capabilities.kelvin, 50));
       this.sliders.kelvin = touchSlider(this.inputs.kelvin.element);
     }
-    if (capabilities.includes('color')) {
+    if (writable(capabilities.color)) {
       this.inputs.color = bind('color', h('input', { type: 'color', class: 'color-input' }));
     }
   }
@@ -56,27 +58,25 @@ export class ControlCard {
     return this.inputs.on.value;
   }
 
-  /** A change made by the person: show it immediately and send it. */
+  /**
+   * A change made by the person: show it at once and send it. The server never implies `on`, so
+   * touching something that is off sends `"on": true` with it.
+   */
   commit(change) {
-    this.applyChange(change);
-    this.#onChange(change);
+    const full = this.isOn || 'on' in change ? change : { on: true, ...change };
+    this.applyChange(full);
+    this.#onChange(full);
   }
 
   /** Shows a change we expect to become true, without sending anything. */
   applyChange(change) {
-    for (const [prop, value] of Object.entries(change)) {
-      this.inputs[prop]?.force(value);
-    }
-    // Changing brightness, temperature or colour turns a light on.
-    if (!('on' in change)) this.inputs.on.force(true);
+    for (const [prop, value] of Object.entries(change)) this.inputs[prop]?.force(value);
     this.paint();
   }
 
   /** Applies the latest server values (controls the person just touched keep theirs). */
-  syncInputs(item) {
-    for (const [prop, input] of Object.entries(this.inputs)) {
-      input.sync(item[prop]);
-    }
+  syncInputs(state) {
+    for (const [prop, input] of Object.entries(this.inputs)) input.sync(state[prop]);
   }
 
   /** Stops protecting recent changes, e.g. after a command failed. */

@@ -1,4 +1,16 @@
-/** Thin wrapper over the server's JSON API (see src/http-server.js). Errors carry a message fit to show. */
+const BASE = '/api/v1';
+
+/** A failed request. `code` and `field` come from the server's error shape when it sent one. */
+export class ApiError extends Error {
+  constructor(message, { status = 0, code = 'network', field } = {}) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.field = field;
+  }
+}
+
+/** Thin wrapper over /api/v1 (see docs in the design). Errors carry a message fit to show. */
 export class ApiClient {
   #fetch;
 
@@ -7,51 +19,48 @@ export class ApiClient {
     this.#fetch = fetch;
   }
 
-  getState() {
-    return this.#request('/api/state');
+  /**
+   * Sends Actions, e.g. `[{device: id, set: {on: true}}]`.
+   * @returns {Promise<{results: {action: number, device: string, ok: boolean, error?: {code: string, message: string}}[]}>}
+   */
+  act(actions) {
+    return this.#request('POST', '/actions', { actions });
   }
 
-  setDevice(driver, id, change) {
-    return this.#request(`/api/devices/${encodeURIComponent(driver)}/${encodeURIComponent(id)}`, change);
+  /** Replaces the named fields of a document, e.g. `update('devices', id, {name})`. */
+  update(collection, id, fields) {
+    return this.#request('PATCH', `/${collection}/${encodeURIComponent(id)}`, fields);
   }
 
-  setGroup(driver, id, change) {
-    return this.#request(`/api/groups/${encodeURIComponent(driver)}/${encodeURIComponent(id)}`, change);
-  }
-
-  renameDevice(driver, id, name) {
-    return this.#request(`/api/devices/${encodeURIComponent(driver)}/${encodeURIComponent(id)}/name`, {
-      name,
-    });
-  }
-
-  renameGroup(driver, id, name) {
-    return this.#request(`/api/groups/${encodeURIComponent(driver)}/${encodeURIComponent(id)}/name`, {
-      name,
-    });
-  }
-
-  runAction(driver, action, body = {}) {
+  /** Runs one of the actions an integration offers right now, with that action's fields. */
+  runIntegrationAction(integration, action, fields = {}) {
     return this.#request(
-      `/api/drivers/${encodeURIComponent(driver)}/actions/${encodeURIComponent(action)}`,
-      body,
+      'POST',
+      `/integrations/${encodeURIComponent(integration)}/${encodeURIComponent(action)}`,
+      fields,
     );
   }
 
-  /** GET when `body` is undefined, otherwise POST with a JSON body. */
-  async #request(path, body) {
-    const options =
-      body === undefined
-        ? {}
-        : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+  async #request(method, path, body) {
     let response;
     try {
-      response = await this.#fetch(path, options);
+      response = await this.#fetch(BASE + path, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
     } catch {
-      throw new Error("Can't reach the server");
+      throw new ApiError("Can't reach the server. Check this device is online.");
     }
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+    if (!response.ok) {
+      const { message, code, field } = data.error ?? {};
+      throw new ApiError(message || `Request failed (${response.status})`, {
+        status: response.status,
+        code,
+        field,
+      });
+    }
     return data;
   }
 }

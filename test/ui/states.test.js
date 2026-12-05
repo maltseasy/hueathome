@@ -4,15 +4,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { afterEach, test } from 'node:test';
 import {
-  FakeApi,
   bridgeDown,
+  cardParts,
   closePages,
   controls,
+  device,
   home,
+  hueOk,
+  hueSetup,
   mount,
-  tick,
   unpaired,
-  until,
 } from '../support/page.js';
 
 const stylesheet = fs.readFileSync(new URL('../../public/styles.css', import.meta.url), 'utf8');
@@ -21,285 +22,276 @@ afterEach(closePages);
 
 // ---- connection ---------------------------------------------------------------
 
-test('before the first response: shows "Connecting…" and nothing else', async () => {
-  const p = await mount(home(), { refresh: false });
+test('before the snapshot arrives: shows "Connecting…" and nothing else', async () => {
+  const p = await mount(home(), { connect: false });
   assert.ok(p.visible(p.$('#loading')));
   assert.equal(p.$('#loading').textContent, 'Connecting…');
   assert.equal(p.$('#offline').hidden, true);
   assert.equal(p.$('#summary').textContent, '');
   assert.equal(p.$$('.tile').length, 0);
-  assert.equal(p.visible(p.$('.card-pairing')), false);
+  assert.equal(p.$$('.card-integration').length, 0);
+  assert.equal(p.$('#all-off').hidden, true);
+  assert.equal(p.$('#edit-names').hidden, true);
 });
 
-test('server unreachable on first load: says so', async () => {
-  const api = new FakeApi(home());
-  api.offline = "Can't reach the server";
-  const p = await mount(api);
-  assert.equal(p.$('#offline').hidden, false);
-  assert.equal(p.$('#offline').textContent, "Can't reach server");
-  assert.equal(p.$$('.tile').length, 0);
+test('the page opens the event stream and nothing else to learn the state', async () => {
+  const p = await mount(home());
+  assert.deepEqual(
+    p.server.streams.map((s) => s.url),
+    ['/api/v1/events'],
+  );
+  assert.deepEqual(p.server.requests, []);
+});
+
+test('cannot reach the server on first load: says so and keeps "Connecting…"', async () => {
+  const p = await mount(home(), { connect: false });
+  p.server.fail();
+  assert.ok(p.visible(p.$('#offline')));
+  assert.equal(p.$('#offline').textContent, "Can't reach the server. Retrying…");
+  assert.ok(p.visible(p.$('#loading')));
 });
 
 test('server drops out later: keeps the lights on screen, flags it, and recovers', async () => {
   const p = await mount(home());
-  p.api.offline = 'down';
-  await p.dashboard.refresh();
-  assert.equal(p.$('#offline').hidden, false);
+  p.server.fail();
+  assert.ok(p.visible(p.$('#offline')));
   assert.equal(p.$$('.tile').length, 4);
 
-  p.api.offline = null;
-  await p.dashboard.refresh();
+  p.server.connect();
   assert.equal(p.$('#offline').hidden, true);
 });
 
-test('a slow, older response never overwrites a newer one', async () => {
-  const api = new FakeApi(home());
-  const pending = [];
-  api.getState = () => new Promise((resolve) => pending.push(resolve));
-  const p = await mount(api, { refresh: false });
+// ---- integrations -------------------------------------------------------------------
 
-  const first = p.dashboard.refresh();
-  const second = p.dashboard.refresh();
-  const newer = home();
-  newer.devices[1].name = 'Newer name';
-  pending[1](newer);
-  await second;
-  pending[0](home());
-  await first;
-  assert.ok(p.tile('Newer name'));
-  assert.equal(p.tile('Desk lamp'), undefined);
-});
-
-// ---- not paired -----------------------------------------------------------------
-
-test('not paired: shows only the pairing card', async () => {
+test('first run: the integration card shows its message, fields and buttons from its actions', async () => {
   const p = await mount(unpaired());
-  assert.ok(p.visible(p.$('.card-pairing')));
-  assert.equal(p.$('.card-pairing h2').textContent, 'Connect your Hue Bridge');
-  assert.deepEqual(p.texts('.card-pairing .steps li'), [
-    "Type the bridge's IP address below. The Hue app shows it in its settings, with your bridge's details.",
-    'Press the round link button on top of the bridge.',
-    'Within 30 seconds, tap Pair.',
-  ]);
-  assert.equal(p.$('.card-pairing .field-label').textContent, 'Bridge IP address');
-  assert.equal(p.$('#bridge-ip').placeholder, 'For example 192.168.1.20');
-  assert.doesNotMatch(p.$('.card-pairing').textContent, /optional|automatically|blank/i);
+  const card = p.card('Philips Hue');
+  assert.ok(p.visible(card));
+  const parts = cardParts(card);
+  assert.equal(parts.status, 'Not set up');
+  assert.match(parts.message, /press the round link button on the bridge, then tap Pair/);
+  assert.deepEqual(parts.fields, [{ label: 'Bridge address', placeholder: '192.168.1.20', value: '' }]);
+  assert.deepEqual(parts.buttons, ['Pair']);
   assert.equal(p.$('#loading').hidden, true);
-  assert.equal(p.visible(p.$('.card-problem')), false);
   assert.equal(p.$$('.notice:not([hidden])').length, 0);
   assert.equal(p.$$('.section:not([hidden])').length, 0);
   assert.equal(p.$('#summary').textContent, '');
 });
 
-// ---- bridge problems --------------------------------------------------------------
+test('first run with two integrations: every card shows at the top', async () => {
+  const state = unpaired();
+  state.integrations.push({ ...hueSetup(), id: 'govee', name: 'Govee', actions: [] });
+  const p = await mount(state);
+  assert.deepEqual(p.texts('.home > .integrations .card-integration h2'), ['Philips Hue', 'Govee']);
+});
 
-test('bridge unreachable: explains the problem instead of showing an empty home', async () => {
-  const p = await mount(bridgeDown());
-  const card = p.$('.card-problem');
+test('integration unreachable: its card leads the page with the "Use this address" field', async () => {
+  const state = home();
+  state.integrations = bridgeDown().integrations;
+  const p = await mount(state);
+  const card = p.card('Philips Hue');
+  assert.equal(p.$('.home').firstElementChild.firstElementChild, card);
+  const parts = cardParts(card);
+  assert.equal(parts.status, 'Not responding');
+  assert.match(parts.message, /Can't reach the Hue bridge at 10\.0\.0\.2/);
+  assert.deepEqual(parts.fields, [
+    { label: "The bridge's new address", placeholder: '192.168.1.20', value: '' },
+  ]);
+  assert.deepEqual(parts.buttons, ['Use this address', 'Unpair']);
+});
+
+test('integration ok with lights: its card waits under "Integrations" at the bottom', async () => {
+  const p = await mount(home());
+  const card = p.card('Philips Hue');
   assert.ok(p.visible(card));
-  assert.equal(card.querySelector('h2').textContent, 'Problem with Philips Hue');
-  assert.match(
-    card.querySelector('.problem-detail').textContent,
-    /Couldn't reach the Hue bridge at 10\.0\.0\.2/,
-  );
-  assert.equal(p.visible(p.$('.card-pairing')), false);
+  assert.equal(card.closest('.section').querySelector('.section-title').textContent, 'Integrations');
+  assert.equal(p.$('.home').lastElementChild, card.closest('.section'));
+  assert.equal(cardParts(card).status, 'Connected');
+  assert.deepEqual(cardParts(card).buttons, ['Search for new lights', 'Unpair']);
+  assert.deepEqual(cardParts(card).fields, []);
+});
+
+test('integration ok with a warning: the warning shows on its card', async () => {
+  const state = home();
+  state.integrations = [hueOk({ message: 'The bridge has a software update waiting.' })];
+  const p = await mount(state);
+  assert.equal(cardParts(p.card('Philips Hue')).message, 'The bridge has a software update waiting.');
+});
+
+test('paired but no lights yet: says so, with the card offering a search', async () => {
+  const state = home();
+  state.devices = [];
+  state.groups = [];
+  const p = await mount(state);
+  assert.ok(p.visible(p.$('.home > .notice')));
+  assert.equal(p.$('.notice:not([hidden])').textContent, 'No lights yet.');
+  const card = p.card('Philips Hue');
+  assert.equal(card.closest('.section'), null, 'shown at the top, not in the bottom section');
+  assert.deepEqual(cardParts(card).buttons, ['Search for new lights', 'Unpair']);
+  assert.equal(p.$('#all-off').hidden, true);
+});
+
+test('"No lights yet" is not claimed while an integration needs a person', async () => {
+  const p = await mount(bridgeDown());
   assert.equal(p.$$('.notice:not([hidden])').length, 0);
 });
 
-test('bridge problem: offers to use a new address for the bridge, or to unpair', async () => {
-  const card = (await mount(bridgeDown())).$('.card-problem');
-  assert.equal(card.querySelector('.field-label').textContent, "The bridge's new IP address");
-  assert.equal(card.querySelector('#bridge-new-ip').value, '');
-  assert.equal(card.querySelector('#bridge-new-ip').placeholder, 'For example 192.168.1.20');
-  assert.equal(card.querySelector('button[type=submit]').textContent, 'Use this address');
-  assert.equal(card.querySelector('.button-secondary').textContent, 'Unpair');
-  assert.match(card.textContent, /If its address has changed, enter the new one/);
-});
-
-test('bridge answers but refuses, or the server hit a bug: the card never says the bridge is out of reach', async () => {
-  for (const error of [
-    'The bridge refused: unauthorized user',
-    'Something went wrong on the server. Its log has the details',
-  ]) {
-    const state = bridgeDown();
-    state.drivers[0].error = error;
-    const p = await mount(state);
-    const card = p.$('.card-problem');
-    assert.ok(p.visible(card));
-    assert.equal(card.querySelector('h2').textContent, 'Problem with Philips Hue');
-    assert.equal(card.querySelector('.problem-detail').textContent, error);
-    assert.doesNotMatch(card.textContent, /can't reach|usually fixes itself/i);
-    assert.match(card.textContent, /If it no longer accepts this server, or it is another bridge, unpair/);
-  }
-});
-
-test('bridge comes back: the problem card goes away and lights appear', async () => {
-  const p = await mount(bridgeDown());
-  p.api.state = home();
-  await p.dashboard.refresh();
-  assert.equal(p.visible(p.$('.card-problem')), false);
-  assert.equal(p.$$('.tile').length, 4);
-});
-
-// ---- paired, nothing to show --------------------------------------------------------
-
-test('paired but the bridge has no lights: says so', async () => {
-  const state = home();
-  state.devices = [];
-  state.groups = [];
-  const p = await mount(state);
-  const notices = p.$$('.notice:not([hidden])');
-  assert.equal(notices.length, 1);
-  assert.equal(notices[0].textContent, 'No lights found on the bridge yet.');
-  assert.equal(p.visible(p.$('.card-pairing')), false);
-});
-
-// ---- adding lights ------------------------------------------------------------------
-
-test('a paired home offers "Add a light" below the lights, idle until asked', async () => {
-  const p = await mount(home());
-  const card = p.$('.card-add');
-  assert.ok(p.visible(card));
-  assert.equal(card.querySelector('h2').textContent, 'Add a light');
-  assert.equal(card.querySelectorAll('.steps li').length, 3);
-  const button = card.querySelector('.button');
-  assert.equal(button.textContent, 'Search for new lights');
-  assert.equal(button.disabled, false);
-  assert.equal(card.querySelector('.progress').textContent, '');
-  assert.equal(card.querySelector('.message').textContent, '');
-  assert.equal(p.$('#content').lastElementChild, card);
-});
-
-test('a bridge with no lights yet still offers "Add a light"', async () => {
-  const state = home();
-  state.devices = [];
-  state.groups = [];
-  const p = await mount(state);
-  assert.ok(p.visible(p.$('.card-add')));
-});
-
-test('"Add a light" is not offered before connecting, when unpaired, or with the bridge down', async () => {
-  for (const p of [
-    await mount(home(), { refresh: false }),
-    await mount(unpaired()),
-    await mount(bridgeDown()),
-  ]) {
-    assert.equal(p.visible(p.$('.card-add')), false);
-  }
-});
-
-// ---- paired home --------------------------------------------------------------------
+// ---- the home ----------------------------------------------------------------
 
 test('home: rooms in name order, each with its lights in name order', async () => {
   const p = await mount(home());
-  assert.equal(p.$('#loading').hidden, true);
-  assert.deepEqual(p.texts('.rooms .room-name'), ['Bedroom', 'Office']);
-  assert.deepEqual(
-    [...p.room('Bedroom').querySelectorAll('.tile-name')].map((n) => n.textContent),
-    ['Ceiling', 'Desk lamp'],
-  );
-  assert.deepEqual(
-    [...p.room('Office').querySelectorAll('.tile-name')].map((n) => n.textContent),
-    ['Plug'],
-  );
+  assert.deepEqual(p.texts('.rooms > .room > .room-head .room-name'), ['Bedroom', 'Office']);
+  assert.deepEqual(p.texts('.rooms .room:first-child .tile-name'), ['Ceiling', 'Desk lamp']);
 });
 
-test('home: lights outside every room are listed under "Other lights"', async () => {
+test('home: lights in no room are listed under "Other lights"', async () => {
   const p = await mount(home());
-  const section = p
-    .$$('.section:not([hidden])')
-    .find((s) => s.querySelector('.section-title').textContent === 'Other lights');
-  assert.ok(section);
-  assert.deepEqual(
-    [...section.querySelectorAll('.tile-name')].map((n) => n.textContent),
-    ['Hallway'],
-  );
+  const section = p.tile('Hallway').closest('.section');
+  assert.equal(section.querySelector('.section-title').textContent, 'Other lights');
 });
 
 test('home with no rooms at all: lights are listed under "Lights"', async () => {
   const state = home();
   state.groups = [];
   const p = await mount(state);
-  assert.deepEqual(p.texts('.section:not([hidden]) .section-title'), ['Lights']);
+  assert.equal(p.tile('Hallway').closest('.section').querySelector('.section-title').textContent, 'Lights');
   assert.equal(p.$$('.tile').length, 4);
 });
 
-test('home: each light appears exactly once', async () => {
-  const p = await mount(home());
+test('home: each light appears exactly once, and parts of a lamp are not listed', async () => {
+  const state = home();
+  state.devices.push(device('ring', 'Floor lamp ring', { parent: 'desk' }));
+  const p = await mount(state);
   assert.deepEqual(p.texts('.tile-name').sort(), ['Ceiling', 'Desk lamp', 'Hallway', 'Plug']);
 });
 
-test('home: zones get a switch and slider but no duplicate light tiles', async () => {
+test('zone: a switch and slider, no duplicate tiles, its status counts lights', async () => {
   const p = await mount(home());
-  const zone = p.$('.zones .room');
-  assert.equal(zone.querySelector('.room-name').textContent, 'Upstairs');
+  const zone = p.room('Upstairs');
+  assert.ok(zone.closest('.zones'));
   assert.equal(zone.querySelectorAll('.tile').length, 0);
+  assert.ok(controls(zone).power.checked);
   assert.equal(controls(zone).status.textContent, 'On · 2 lights');
-  assert.ok(controls(zone).power);
-  assert.equal(controls(zone).brightness.value, '50');
+  assert.equal(controls(zone).brightness.value, '40');
 });
 
 test('home without zones: the Zones heading is hidden', async () => {
   const state = home();
   state.groups = state.groups.filter((g) => g.type === 'room');
   const p = await mount(state);
-  assert.equal(p.texts('.section:not([hidden]) .section-title').includes('Zones'), false);
+  assert.equal(p.texts('.section:not([hidden]) > .section-title').includes('Zones'), false);
 });
 
-test('summary line counts lights that are on and reachable', async () => {
-  const state = home();
-  const p = await mount(state);
-  assert.equal(p.$('#summary').textContent, '2 of 4 lights on'); // Hallway is "on" but unreachable
-
-  for (const device of state.devices) device.on = false;
-  await p.dashboard.refresh();
+test('summary counts lights that are on and reachable, not plugs', async () => {
+  const p = await mount(home());
+  assert.equal(p.$('#summary').textContent, '1 of 3 lights on');
+  assert.ok(p.visible(p.$('#all-off')));
+  p.server.updateDevice('desk', { on: false });
   assert.equal(p.$('#summary').textContent, 'All lights off');
-
-  p.api.state.devices = [{ ...state.devices[1], on: true }];
-  p.api.state.groups = [];
-  await p.dashboard.refresh();
-  assert.equal(p.$('#summary').textContent, '1 of 1 light on');
 });
 
-// ---- a light tile ----------------------------------------------------------------------
+// ---- rooms ---------------------------------------------------------------------
 
-test('colour light that is on: shows its values and colour', async () => {
+test('room some on: switch on, status counts, slider shows the mean of the lit lights', async () => {
+  const p = await mount(home());
+  const room = controls(p.room('Bedroom'));
+  assert.equal(room.power.checked, true);
+  assert.equal(room.status.textContent, '1 of 2 on');
+  assert.equal(room.brightness.value, '40', 'only Desk lamp is on, at 40%');
+});
+
+test('room all on: brightness is the mean of every member', async () => {
+  const state = home();
+  state.devices[0].state.on = true;
+  const p = await mount(state);
+  const room = controls(p.room('Bedroom'));
+  assert.equal(room.status.textContent, 'All 2 on');
+  assert.equal(room.brightness.value, '60', 'mean of 80 and 40');
+});
+
+test('room all off: switch off, "All off", and its bar is dimmed like a light that is off', async () => {
+  const state = home();
+  state.devices[1].state.on = false;
+  const p = await mount(state);
+  p.doc.head.append(Object.assign(p.doc.createElement('style'), { textContent: stylesheet }));
+  const room = p.room('Bedroom');
+  assert.equal(controls(room).power.checked, false);
+  assert.equal(controls(room).status.textContent, 'All off');
+  assert.equal(room.classList.contains('is-on'), false);
+  assert.match(stylesheet, /\.room:not\(\.is-on\) > \.slider-touch > \.slider-brightness/);
+});
+
+test('empty room: says it has no lights and its controls are disabled', async () => {
+  const state = home();
+  state.groups.push({ id: 'attic', name: 'Attic', type: 'room', deviceIds: [] });
+  const p = await mount(state);
+  const room = controls(p.room('Attic'));
+  assert.equal(room.status.textContent, 'No lights');
+  assert.equal(room.power.disabled, true);
+});
+
+test('a room naming a light the page does not have is drawn without it', async () => {
+  const state = home();
+  state.groups[0].deviceIds.push('gone');
+  const p = await mount(state);
+  assert.deepEqual(p.texts('.rooms .room:first-child .tile-name'), ['Ceiling', 'Desk lamp']);
+  assert.equal(controls(p.room('Bedroom')).status.textContent, '1 of 2 on');
+});
+
+test('room of plain plugs has a switch but no brightness slider', async () => {
+  const p = await mount(home());
+  const office = p.room('Office');
+  assert.ok(controls(office).power);
+  assert.equal(p.visible(controls(office).brightness), false);
+});
+
+// ---- tiles ----------------------------------------------------------------------
+
+test('tile on: shows its brightness and colour', async () => {
   const p = await mount(home());
   const tile = p.tile('Desk lamp');
   const c = controls(tile);
   assert.ok(tile.classList.contains('is-on'));
   assert.equal(c.power.checked, true);
-  assert.equal(c.status.textContent, '40%');
   assert.equal(c.brightness.value, '40');
-  assert.equal(c.temperature.value, '3000');
-  assert.equal(c.customColor.value, '#ff0000');
+  assert.equal(c.status.textContent, '40%');
   assert.equal(tile.style.getPropertyValue('--light'), '#ff0000');
 });
 
-test('light that is off: looks off but keeps its brightness setting', async () => {
+test('tile off: looks off but keeps its brightness setting', async () => {
   const p = await mount(home());
   const tile = p.tile('Ceiling');
   assert.equal(tile.classList.contains('is-on'), false);
-  assert.equal(controls(tile).power.checked, false);
   assert.equal(controls(tile).status.textContent, 'Off');
   assert.equal(controls(tile).brightness.value, '80');
 });
 
-test('plain on/off plug: just a switch, status "On"', async () => {
+test('tile unreachable: marked, not counted as on, and every control but its name disabled', async () => {
   const p = await mount(home());
-  const tile = p.tile('Plug');
-  const c = controls(tile);
-  assert.equal(c.status.textContent, 'On');
-  assert.equal(c.brightness, null);
-  assert.equal(c.moreToggle, null);
-  assert.equal(tile.querySelectorAll('input:not(.name-input)').length, 1);
+  const tile = p.tile('Hallway');
+  assert.ok(tile.classList.contains('is-unreachable'));
+  assert.equal(tile.classList.contains('is-on'), false);
+  assert.equal(controls(tile).status.textContent, 'Unreachable');
+  assert.equal(controls(tile).power.disabled, true);
+  assert.equal(controls(tile).brightness.disabled, true);
 });
 
-test('white light with adjustable temperature: "Temperature" section without colour swatches', async () => {
+test('tile plug: just a switch, status "On"', async () => {
+  const p = await mount(home());
+  const tile = p.tile('Plug');
+  assert.ok(tile.classList.contains('is-plug'));
+  assert.equal(controls(tile).brightness, null);
+  assert.equal(controls(tile).moreToggle, null);
+  assert.equal(controls(tile).status.textContent, 'On');
+});
+
+test('white-only light: "Temperature" section in its own range, without colour swatches', async () => {
   const p = await mount(home());
   const c = controls(p.tile('Ceiling'));
   assert.equal(c.moreToggle.textContent, 'Temperature');
-  assert.ok(c.temperature);
+  assert.equal(c.temperature.min, '2200');
+  assert.equal(c.temperature.max, '6500');
+  assert.equal(c.temperature.value, '2700');
   assert.equal(c.presets.length, 0);
   assert.equal(c.customColor, null);
 });
@@ -308,288 +300,142 @@ test('colour light: "Colour" section has temperature, eight presets and a custom
   const p = await mount(home());
   const c = controls(p.tile('Desk lamp'));
   assert.equal(c.moreToggle.textContent, 'Colour');
-  assert.ok(c.temperature);
+  assert.equal(c.temperature.max, '6535');
   assert.equal(c.presets.length, 8);
-  assert.ok(c.customColor);
+  assert.equal(c.customColor.value, '#ff0000');
+  assert.equal(c.more.hidden, true);
 });
 
-test('unreachable light: marked, not counted as on, and every control but its name is disabled', async () => {
-  const p = await mount(home());
-  const tile = p.tile('Hallway');
-  assert.ok(tile.classList.contains('is-unreachable'));
-  assert.equal(tile.classList.contains('is-on'), false);
-  assert.equal(controls(tile).status.textContent, 'Unreachable');
-  const name = [...tile.querySelectorAll('.name-button, .name-input')];
-  assert.ok([...tile.querySelectorAll('input, button')].every((el) => el.disabled || name.includes(el)));
-  p.startRenaming();
-  assert.ok(
-    name.every((el) => !el.disabled),
-    'the name lives on the bridge, so it can still be changed',
+test('tile gradient: the swatch shows the gradient, the tint is its first colour', async () => {
+  const state = home();
+  state.devices[1].state.gradient = ['#ff7a3d', '#b04cff', '#2f6bff'];
+  const p = await mount(state);
+  const tile = p.tile('Desk lamp');
+  assert.equal(tile.style.getPropertyValue('--light'), '#ff7a3d');
+  assert.equal(
+    tile.style.getPropertyValue('--light-fill'),
+    'linear-gradient(135deg, #ff7a3d, #b04cff, #2f6bff)',
   );
 });
 
-test('unreachable light with colour controls: the section toggle and swatches are disabled too', async () => {
+test('tile of a lamp whose parts differ: painted from its lit parts', async () => {
   const state = home();
-  state.devices[1].reachable = false;
+  state.devices.push(
+    device('lamp', 'Floor lamp', { state: { color: null } }),
+    device('ring', 'Ring', { parent: 'lamp', state: { color: '#2f6bff' } }),
+    device('lower', 'Lower', { parent: 'lamp', state: { color: '#ff4d6d' } }),
+    device('ripple', 'Ripple', { parent: 'lamp', state: { on: false, color: '#00ff00' } }),
+  );
   const p = await mount(state);
-  const c = controls(p.tile('Desk lamp'));
-  assert.equal(c.moreToggle.disabled, true);
-  assert.ok(c.presets.every((button) => button.disabled));
+  const tile = p.tile('Floor lamp');
+  assert.equal(tile.style.getPropertyValue('--light-fill'), 'linear-gradient(135deg, #2f6bff, #ff4d6d)');
 });
 
-test('light becomes reachable again: controls are enabled and the mark is gone', async () => {
-  const p = await mount(home());
-  p.api.state.devices[2].reachable = true;
-  await p.dashboard.refresh();
-  const tile = p.tile('Hallway');
-  assert.equal(tile.classList.contains('is-unreachable'), false);
-  assert.ok(tile.classList.contains('is-on'));
-  assert.ok([...tile.querySelectorAll('input')].every((el) => !el.disabled));
+test('tile playing a loop or running an effect says so in its status', async () => {
+  const state = home();
+  state.devices[1].state.loop = { colors: ['#ff0000', '#0000ff'], periodMs: 5000, phase: 0 };
+  state.devices.push(device('strip', 'TV strip', { state: { brightness: 70, effect: 'candle' } }));
+  const p = await mount(state);
+  assert.equal(controls(p.tile('Desk lamp')).status.textContent, '40% · Loop');
+  assert.equal(controls(p.tile('TV strip')).status.textContent, '70% · Candle');
+});
+
+test('a light reported before its first state has an empty state and still renders', async () => {
+  const state = home();
+  state.devices.push({ ...device('new', 'New bulb'), state: {} });
+  const p = await mount(state);
+  assert.equal(controls(p.tile('New bulb')).status.textContent, 'Off');
 });
 
 test('sliders expose how full they are, so the filled part can be drawn', async () => {
   const p = await mount(home());
-  const ratio = (el) => Number(el.style.getPropertyValue('--ratio'));
-  assert.ok(Math.abs(ratio(controls(p.tile('Desk lamp')).brightness) - 39 / 99) < 1e-9);
-  assert.ok(Math.abs(ratio(controls(p.tile('Desk lamp')).temperature) - 1000 / 4500) < 1e-9);
+  assert.equal(controls(p.tile('Desk lamp')).brightness.style.getPropertyValue('--ratio'), String(39 / 99));
 });
 
 test('every control has a spoken label that names its light or room', async () => {
   const p = await mount(home());
   const c = controls(p.tile('Desk lamp'));
   assert.equal(c.power.getAttribute('aria-label'), 'Desk lamp power');
-  assert.equal(c.power.getAttribute('role'), 'switch');
   assert.equal(c.brightness.getAttribute('aria-label'), 'Desk lamp brightness');
   assert.equal(c.temperature.getAttribute('aria-label'), 'Desk lamp colour temperature');
-  assert.equal(c.customColor.getAttribute('aria-label'), 'Desk lamp custom colour');
-  assert.deepEqual(
-    c.presets.map((b) => b.getAttribute('aria-label')),
-    ['Red', 'Orange', 'Yellow', 'Green', 'Cyan', 'Blue', 'Purple', 'Pink'],
-  );
   assert.equal(controls(p.room('Bedroom')).power.getAttribute('aria-label'), 'Bedroom power');
-  for (const input of p.$$('.tile input, .room input')) assert.ok(input.getAttribute('aria-label'));
-});
-
-test('names that get cut off are available in full as a tooltip', async () => {
-  const p = await mount(home());
-  assert.equal(p.tile('Desk lamp').querySelector('.tile-name').title, 'Desk lamp');
-  assert.equal(p.room('Bedroom').querySelector('.room-name').title, 'Bedroom');
-});
-
-test('normally names are plain text: they cannot be tapped, and the header offers "Rename"', async () => {
-  const p = await mount(home());
-  const edit = p.$('#edit-names');
-  assert.equal(p.visible(edit), true);
-  assert.equal(edit.textContent.trim(), 'Rename');
-  assert.equal(edit.getAttribute('aria-pressed'), 'false');
-  assert.equal(p.doc.body.classList.contains('is-editing'), false);
-  assert.ok(p.$$('.name-button').every((button) => button.disabled));
-});
-
-test('with nothing to rename (unpaired, bridge down) there is no Rename button', async () => {
-  assert.equal((await mount(unpaired())).$('#edit-names').hidden, true);
-  assert.equal((await mount(bridgeDown())).$('#edit-names').hidden, true);
-});
-
-test('rename mode: every name is a button that says what it does; boxes stay hidden until used', async () => {
-  const p = await mount(home());
-  p.startRenaming();
-  assert.equal(p.$('#edit-names').textContent, 'Done');
-  assert.equal(p.$('#edit-names').getAttribute('aria-pressed'), 'true');
-  assert.equal(p.doc.body.classList.contains('is-editing'), true);
-  const buttons = p.$$('.name-button');
-  assert.equal(buttons.length, 7, 'four lights, two rooms and a zone');
-  for (const button of buttons) {
-    assert.equal(button.disabled, false);
-    assert.equal(button.getAttribute('aria-label'), `Rename ${button.textContent}`);
-    assert.equal(p.visible(button), true);
-  }
-  for (const box of p.$$('.name-input')) assert.equal(p.visible(box), false);
-});
-
-test('rename box: holds the current name, limited to 32 characters, and is labelled', async () => {
-  const p = await mount(home());
-  const tile = p.tile('Desk lamp');
-  p.startRenaming();
-  tile.querySelector('.name-button').click();
-  const box = tile.querySelector('.name-input');
-  assert.equal(p.visible(box), true);
-  assert.equal(p.visible(tile.querySelector('.name-button')), false);
-  assert.equal(box.value, 'Desk lamp');
-  assert.equal(box.maxLength, 32);
-  assert.equal(box.getAttribute('aria-label'), 'New name for Desk lamp');
-  assert.equal(p.doc.activeElement, box);
 });
 
 test('names are shown as text, never interpreted as HTML', async () => {
   const state = home();
-  state.devices[3].name = '<img src=x onerror=alert(1)>';
-  state.groups[0].name = '<b>Bedroom</b>';
+  state.devices[0].name = '<img src=x onerror=alert(1)>';
   const p = await mount(state);
-  assert.equal(p.$('.tile img'), null);
-  assert.equal(p.$('.room-name b'), null);
+  assert.equal(p.$$('img').length, 0);
   assert.ok(p.tile('<img src=x onerror=alert(1)>'));
-  assert.ok(p.room('<b>Bedroom</b>'));
 });
 
-// ---- a room panel ------------------------------------------------------------------------
-
-test('room status reflects how many of its lights are on', async () => {
-  const state = home();
-  const p = await mount(state);
-  const status = () => controls(p.room('Bedroom')).status.textContent;
-  assert.equal(status(), '1 of 2 on');
-
-  state.devices[0].on = true;
-  await p.dashboard.refresh();
-  assert.equal(status(), 'All 2 on');
-
-  state.devices[0].on = false;
-  state.devices[1].on = false;
-  state.groups[0].on = false;
-  await p.dashboard.refresh();
-  assert.equal(status(), 'All off');
-  assert.equal(p.room('Bedroom').classList.contains('is-on'), false);
-});
-
-test('room shows its switch and brightness from the server', async () => {
+test('normally names are plain text and the header offers "Rename"', async () => {
   const p = await mount(home());
-  const c = controls(p.room('Bedroom'));
-  assert.equal(c.power.checked, true);
-  assert.equal(c.brightness.value, '60');
-  assert.ok(p.room('Bedroom').classList.contains('is-on'));
+  assert.ok(p.visible(p.$('#edit-names')));
+  assert.ok(p.$$('.name-button').every((button) => button.disabled));
 });
 
-test('a room or zone that is off has its brightness bar dimmed, like a light that is off', async () => {
-  const state = home();
-  state.devices[1].on = false; // the other Bedroom light is off already
-  state.groups[0].on = false;
-  state.groups[2].on = false;
-  const p = await mount(state);
-  // The dimming is done by the stylesheet alone, which the test page does not load by itself.
-  p.doc.head.append(Object.assign(p.doc.createElement('style'), { textContent: stylesheet }));
-  const bar = (node) => {
-    const style = p.window.getComputedStyle(controls(node).brightness);
-    return { opacity: style.opacity, fill: style.getPropertyValue('--fill') };
-  };
-
-  const dimmed = bar(p.tile('Desk lamp'));
-  assert.ok(Number(dimmed.opacity) < 1);
-  assert.deepEqual(bar(p.room('Bedroom')), dimmed);
-  assert.deepEqual(bar(p.room('Upstairs')), dimmed);
-
-  state.devices[1].on = true;
-  state.groups[0].on = true;
-  state.groups[2].on = true;
-  await p.dashboard.refresh();
-  assert.equal(bar(p.room('Bedroom')).opacity, '1');
-  assert.equal(bar(p.room('Upstairs')).opacity, '1');
+test('with nothing to rename there is no Rename button', async () => {
+  const p = await mount(unpaired());
+  assert.equal(p.$('#edit-names').hidden, true);
 });
 
-test('room of plain plugs has a switch but no brightness slider', async () => {
+// ---- live updates -----------------------------------------------------------------
+
+test('a change event updates one tile in place and reuses every element', async () => {
   const p = await mount(home());
-  assert.equal(controls(p.room('Office')).brightness, null);
-  assert.ok(controls(p.room('Office')).power);
+  const before = p.$$('*');
+  const tile = p.tile('Ceiling');
+  p.server.updateDevice('ceiling', { on: true, brightness: 25 });
+  assert.equal(p.tile('Ceiling'), tile);
+  assert.equal(controls(tile).status.textContent, '25%');
+  assert.equal(controls(p.room('Bedroom')).status.textContent, 'All 2 on');
+  assert.deepEqual(p.$$('*'), before);
 });
 
-test('room that lists a light the bridge no longer reports: still renders', async () => {
-  const state = home();
-  state.groups[0].deviceIds.push('999');
-  const p = await mount(state);
-  assert.equal(p.room('Bedroom').querySelectorAll('.tile').length, 2);
-  assert.equal(controls(p.room('Bedroom')).status.textContent, '1 of 3 on');
-});
-
-test('empty room: says it has no lights', async () => {
-  const state = home();
-  state.groups[1].deviceIds = [];
-  state.groups[1].on = false;
-  const p = await mount(state);
-  assert.equal(controls(p.room('Office')).status.textContent, 'No lights');
-});
-
-// ---- staying in step with the server ---------------------------------------------------------
-
-test('refresh updates values in place and reuses every element', async () => {
+test('added, renamed and removed lights and rooms are picked up from change events', async () => {
   const p = await mount(home());
-  const tile = p.tile('Desk lamp');
-  const slider = controls(tile).brightness;
-  const room = p.room('Bedroom');
-
-  p.api.state.devices[1].brightness = 75;
-  p.api.state.devices[1].on = false;
-  p.api.state.devices[1].color = '#00ff00';
-  await p.dashboard.refresh();
-
-  assert.equal(p.tile('Desk lamp'), tile);
-  assert.equal(controls(tile).brightness, slider);
-  assert.equal(p.room('Bedroom'), room);
-  assert.equal(slider.value, '75');
-  assert.equal(controls(tile).power.checked, false);
-  assert.equal(controls(tile).status.textContent, 'Off');
-  assert.equal(tile.style.getPropertyValue('--light'), '#00ff00');
-});
-
-test('renamed, added and removed lights and rooms are picked up', async () => {
-  const p = await mount(home());
-  const state = p.api.state;
-  state.devices = state.devices.filter((d) => d.name !== 'Plug');
-  state.devices[1].name = 'Reading lamp';
-  state.devices.unshift({ ...state.devices[0], id: '7', name: 'Attic' });
-  state.groups[0].deviceIds.push('7');
-  state.groups = state.groups.filter((g) => g.name !== 'Office');
-  await p.dashboard.refresh();
-
-  assert.deepEqual(p.texts('.rooms .room-name'), ['Bedroom']);
-  assert.deepEqual(
-    [...p.room('Bedroom').querySelectorAll('.tile-name')].map((n) => n.textContent),
-    ['Attic', 'Ceiling', 'Reading lamp'],
-  );
-  assert.equal(p.tile('Plug'), undefined);
-  assert.equal(controls(p.tile('Reading lamp')).power.getAttribute('aria-label'), 'Reading lamp power');
+  p.server.change('devices', 'lamp', device('lamp', 'Lamp'));
+  p.server.change('devices', 'hall', null);
+  p.server.change('groups', 'office', { ...p.server.state.groups[1], name: 'Study' });
+  p.server.change('groups', 'upstairs', null);
+  assert.ok(p.tile('Lamp'));
+  assert.equal(p.tile('Hallway'), undefined);
+  assert.deepEqual(p.texts('.rooms > .room > .room-head .room-name'), ['Bedroom', 'Study']);
+  assert.equal(p.room('Upstairs'), undefined);
 });
 
 test('a light moved into a room leaves "Other lights", and the heading hides when empty', async () => {
   const p = await mount(home());
-  p.api.state.groups[1].deviceIds.push('4');
-  await p.dashboard.refresh();
-  assert.ok(p.room('Office').contains(p.tile('Hallway')));
-  assert.equal(p.texts('.section:not([hidden]) .section-title').includes('Other lights'), false);
+  p.server.change('groups', 'office', {
+    id: 'office',
+    name: 'Office',
+    type: 'room',
+    deviceIds: ['plug', 'hall'],
+  });
+  assert.ok(p.tile('Hallway').closest('.room'));
+  assert.equal(
+    p
+      .$$('.section:not([hidden]) > .section-title')
+      .map((n) => n.textContent)
+      .includes('Other lights'),
+    false,
+  );
 });
 
-test('unpairing elsewhere: lights disappear and the pairing card returns', async () => {
+test('an integration changing status moves its card without rebuilding it', async () => {
   const p = await mount(home());
-  p.api.state = unpaired();
-  await p.dashboard.refresh();
-  assert.equal(p.$$('.tile').length, 0);
-  assert.equal(p.$$('.room').length, 0);
-  assert.ok(p.visible(p.$('.card-pairing')));
-  assert.equal(p.$('#summary').textContent, '');
+  const card = p.card('Philips Hue');
+  p.server.updateIntegration(bridgeDown().integrations[0]);
+  assert.equal(p.card('Philips Hue'), card);
+  assert.equal(card.closest('.section'), null);
+  assert.equal(p.texts('.section:not([hidden]) > .section-title').includes('Integrations'), false);
 });
 
-// ---- polling -------------------------------------------------------------------------------
-
-test('start() polls on a timer, skips while the tab is hidden, and stop() ends it', async () => {
-  const p = await mount(home(), { refresh: false, pollMs: 10 });
-  p.dashboard.start();
-  await until(() => p.api.stateRequests >= 3);
-  const whileVisible = p.api.stateRequests;
-  assert.ok(whileVisible >= 3, `expected several polls, got ${whileVisible}`);
-
-  Object.defineProperty(p.doc, 'hidden', { value: true, configurable: true });
-  await tick(15); // let any in-flight poll finish
-  const whenHidden = p.api.stateRequests;
-  await tick(40);
-  assert.equal(p.api.stateRequests, whenHidden);
-
-  Object.defineProperty(p.doc, 'hidden', { value: false, configurable: true });
-  p.doc.dispatchEvent(new p.window.Event('visibilitychange'));
-  await tick(5);
-  assert.ok(p.api.stateRequests > whenHidden, 'refreshes as soon as the tab is shown again');
-
-  p.dashboard.stop();
-  await tick(15);
-  const afterStop = p.api.stateRequests;
-  await tick(40);
-  assert.equal(p.api.stateRequests, afterStop);
+test('unpairing elsewhere: lights disappear and the setup card returns', async () => {
+  const p = await mount(home());
+  p.server.state = unpaired();
+  p.server.connect();
+  assert.equal(p.$$('.tile').length, 0);
+  assert.equal(cardParts(p.card('Philips Hue')).status, 'Not set up');
 });

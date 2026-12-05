@@ -48,5 +48,5 @@ export function reconcile(container, components, items, { keyOf, create, update 
   }
 }
 
-/** Stable key for a device or group across drivers. */
-export const keyOf = (item) => `${item.driver}/${item.id}`;
+/** Sorts documents by name, as a person reads them. */
+export const byName = (a, b) => a.name.localeCompare(b.name);
