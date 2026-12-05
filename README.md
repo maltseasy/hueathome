@@ -54,6 +54,10 @@ It also tells browsers never to show the page inside another site's page, where 
 That check is only about browsers. A person or program on your network can still send commands directly,
 for example `curl` with the header `Content-Type: application/json`.
 
+The pairing is saved as `config.json` in the data folder: the bridge's address and the key the bridge gave
+this server, in plain text, in a file only your account can read. That key controls the lights without
+this server, so treat the file like a password.
+
 ## Keep it running
 
 On a Mac, install it as a background service that starts at login and restarts if it stops:
@@ -66,6 +70,12 @@ npm run service:uninstall
 
 Logs go to `~/Library/Logs/hueathome.log`. The service runs while you are logged in, so on a
 headless Mac turn on automatic login.
+
+Nothing trims that log. At the default `LOG_LEVEL` it gets a line, with the time, for every change made
+from the page, and it names the bridge's address, the full path of the data folder and, with the default
+`HOST`, this computer's name and Tailscale address, so read it through before you share it.
+`LOG_LEVEL=warn` keeps only problems: those still name the bridge's address, and the addresses to open
+are no longer printed at startup.
 
 The service runs with the `PORT`, `HOST`, `DATA_DIR` and `LOG_LEVEL` given to the install command, e.g.
 `HOST=100.x.y.z npm run service:install`. Every install starts afresh, so give them again each time you
