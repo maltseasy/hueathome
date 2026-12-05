@@ -1326,6 +1326,161 @@ input {
   margin-bottom: 12px;
 }
 
+/* ---- Scenes: chips on Home and in rooms, the Scenes list -------------------------------- */
+
+.scenes {
+  margin-top: 12px;
+}
+
+/* On Home the row runs to the screen's edges and scrolls sideways under the finger. */
+.scene-row {
+  margin-inline: -16px;
+  padding-inline: 16px;
+}
+
+.zones .scene-row {
+  margin-inline: -16px;
+  padding-inline: 16px;
+}
+
+.home-scenes {
+  margin-top: 4px;
+}
+
+/* No scenes yet: no gap before "Save scene". */
+.scene-row > .chip-list:empty {
+  display: none;
+}
+
+.scene-chip {
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: var(--shadow);
+}
+
+.zones .scene-chip {
+  background: var(--bg);
+}
+
+.chip-save {
+  background: transparent;
+  border: 2px dashed var(--track);
+  color: var(--muted);
+}
+
+.chip-stop {
+  gap: 8px;
+  background: var(--text);
+  color: var(--bg);
+}
+
+.stop-mark {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+/* A small triangle: these colours move. Same in both themes, because it takes the accent. */
+.play-mark {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-block: 5px solid transparent;
+  border-left: 8px solid var(--accent);
+}
+
+.play-mark[hidden] {
+  display: none;
+}
+
+.tile-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.scene-save {
+  max-width: 420px;
+  margin-top: 10px;
+  padding: 14px 16px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow);
+}
+
+.scene-save .confirm-buttons {
+  margin-top: 12px;
+}
+
+.scene-item {
+  padding-block: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.scene-item:first-child {
+  padding-top: 4px;
+}
+
+.scene-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.scene-message {
+  color: var(--muted);
+}
+
+/* ---- Loop editor ------------------------------------------------------------------- */
+
+.loop-editor > .chip-row,
+.loop-editor > .wheel,
+.loop-editor > .sheet-field {
+  margin-top: 14px;
+}
+
+.palettes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.palette {
+  display: grid;
+  gap: 6px;
+  min-height: var(--touch-target);
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.palette-swatch {
+  height: 12px;
+  border-radius: 999px;
+}
+
+.slider-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.play-button {
+  margin-top: 16px;
+}
+
 /* ---- Toast ------------------------------------------------------------------ */
 
 .toast {

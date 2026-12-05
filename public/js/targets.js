@@ -12,8 +12,8 @@ const mean = (numbers) =>
 
 /**
  * What a group shows, since groups have no state of their own: on when any member is on, the mean
- * brightness of the members that are on (of every member while none is), and the colour or white
- * of the first member that is on.
+ * brightness of the members that are on (of every member while none is), the colour or white
+ * of the first member that is on, and the loop of the first that plays one.
  */
 function groupState(members) {
   const lit = members.filter(isLit);
@@ -25,6 +25,8 @@ function groupState(members) {
     brightness: mean(levels),
     color: first?.state.color ?? null,
     kelvin: first?.state.kelvin ?? null,
+    // The loop the room plays: that of the first member playing one.
+    loop: source.find((device) => device.state.loop)?.state.loop ?? null,
   };
 }
 

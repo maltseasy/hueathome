@@ -15,6 +15,8 @@ import {
   hueSetup,
   mount,
   unpaired,
+  LOOP,
+  sceneHome,
 } from '../support/page.js';
 
 const stylesheet = fs.readFileSync(new URL('../../public/styles.css', import.meta.url), 'utf8');
@@ -369,7 +371,9 @@ test('names are shown as text, never interpreted as HTML', async () => {
 test('names on Home are plain headings: renaming lives in the sheet, not in a mode', async () => {
   const p = await mount(home());
   assert.equal(p.$('#edit-names'), null);
-  assert.equal(p.$$('#content button.name-button, #content input[type=text]').length, 0);
+  // The only text box on Home is the name of a new scene, shown after "Save scene".
+  const boxes = p.$$('#content button.name-button, #content input[type=text]').filter(p.visible);
+  assert.equal(boxes.length, 0);
 });
 
 // ---- the sheet --------------------------------------------------------------------
@@ -395,11 +399,11 @@ test('sheet for a colour light: brightness, Colour and White tabs, the wheel, ei
   assert.ok(p.visible(handle));
   assert.equal(handle.getAttribute('role'), 'slider');
   assert.equal(handle.getAttribute('aria-valuetext'), 'Hue 0°, saturation 100%');
-  assert.equal(visibleIn(p, '.swatch-button').length, 8);
+  assert.equal(visibleIn(p, '.color-panel .swatch-button').length, 8);
   assert.equal(p.visible(p.sheetField('Temperature')), false);
   assert.equal(sheet.querySelector('.sheet-section input[type=text]').value, 'Desk lamp');
   assert.ok(p.sheetButton('Remove this light'));
-  assert.equal(sheet.querySelector('.chip-row'), null);
+  assert.deepEqual(p.chips(), [], 'no stops or lights to pick from');
 });
 
 test('sheet for a light showing white opens on the White tab', async () => {
@@ -499,8 +503,15 @@ test('the summary\'s "…" opens every light\'s sheet: brightness, colour and wh
   assert.equal(p.sheet.querySelector('.sheet-title').textContent, 'All lights');
   assert.ok(p.sheetField('Brightness'));
   assert.ok(p.sheetButton('White'));
-  assert.equal(p.sheet.querySelector('.chip-row'), null);
+  const rows = [...p.sheet.querySelectorAll('.chip-row')].filter((row) => !row.closest('.loop-editor'));
+  assert.deepEqual(rows, [], 'no chip per light');
   assert.equal(p.sheetField('Effect'), undefined);
+  assert.ok(p.sheet.querySelector('.loop-editor'), 'every light can loop together');
+  assert.deepEqual(
+    [...p.sheet.querySelectorAll('.row-button')].map((row) => row.textContent),
+    ['Scenes'],
+    "under Details only the home's scenes",
+  );
   assert.equal(p.sheet.querySelector('input[type=text]'), null);
 });
 
@@ -509,6 +520,114 @@ test("an unreachable light's sheet: its controls are disabled, its name can stil
   p.openSheet(p.tile('Hallway'));
   assert.equal(p.sheetField('Brightness').querySelector('input').disabled, true);
   assert.equal(p.sheet.querySelector('input[type=text]').disabled, false);
+});
+
+// ---- scenes and loops -------------------------------------------------------------
+
+test('scene chips: none yet is just "Save scene"; several are in name order, a dynamic one with the play mark', async () => {
+  const empty = await mount(home());
+  assert.deepEqual(empty.sceneChips(empty.room('Bedroom')), ['Save scene']);
+  const p = await mount(sceneHome());
+  assert.deepEqual(p.sceneChips(p.room('Bedroom')), ['Reading', 'Sunset ▶', 'Save scene']);
+  const sunset = [...p.room('Bedroom').querySelectorAll('.scene-chip')][1];
+  assert.equal(sunset.getAttribute('aria-label'), 'Sunset, moving colours');
+  assert.deepEqual(p.sceneChips(p.room('Office')), ['Save scene']);
+  const row = p.$('.home-scenes');
+  assert.equal(row.querySelector('.scene-row').getAttribute('aria-label'), 'Scenes for the whole home');
+  assert.deepEqual(p.sceneChips(row), ['Night', 'Save scene'], "the home's own row, under the summary");
+});
+
+test('a room without lights offers no "Save scene"', async () => {
+  const state = fancyHome();
+  state.groups.push({ id: 'garage', name: 'Garage', type: 'room', deviceIds: [] });
+  const p = await mount(state);
+  assert.equal(p.visible(p.room('Garage').querySelector('.scenes')), false);
+  assert.ok(p.visible(p.room('Bedroom').querySelector('.scenes')));
+});
+
+test('while a light of the room loops, its row starts with Stop, and so does the home row', async () => {
+  const state = sceneHome();
+  state.devices.find((d) => d.id === 'desk').state.loop = LOOP;
+  const p = await mount(state);
+  assert.deepEqual(p.sceneChips(p.room('Bedroom')), ['Stop', 'Reading', 'Sunset ▶', 'Save scene']);
+  assert.deepEqual(p.sceneChips(p.$('.home-scenes')), ['Stop', 'Night', 'Save scene']);
+  assert.deepEqual(p.sceneChips(p.room('Office')), ['Save scene']);
+});
+
+test('a tile playing a loop shows the play mark; one that is off does not', async () => {
+  const state = fancyHome();
+  state.devices.find((d) => d.id === 'desk').state.loop = LOOP;
+  const p = await mount(state);
+  const mark = (name) => p.visible(p.tile(name).querySelector('.play-mark'));
+  assert.equal(mark('Desk lamp'), true);
+  assert.equal(controls(p.tile('Desk lamp')).status.textContent, '40% · Loop');
+  assert.equal(mark('TV strip'), false);
+  p.server.updateDevice('desk', { on: false });
+  assert.equal(mark('Desk lamp'), false);
+});
+
+test('the loop editor of a light that is not looping: Sunset to start from, six palettes, Play', async () => {
+  const p = await mount(home());
+  p.openSheet(p.tile('Desk lamp'));
+  const editor = p.sheet.querySelector('.loop-editor');
+  assert.equal(editor.querySelector('.sheet-section-title').textContent, 'Loop');
+  assert.deepEqual(
+    [...editor.querySelectorAll('.palette-name')].map((n) => n.textContent),
+    ['Sunset', 'Ocean', 'Forest', 'Candy', 'Fire', 'Rainbow'],
+  );
+  assert.deepEqual(p.loopChips(), [
+    'rgb(255, 122, 26)*',
+    'rgb(255, 77, 109)',
+    'rgb(123, 44, 191)',
+    'rgb(255, 209, 102)',
+  ]);
+  assert.ok(p.sheetButton('Play'));
+  assert.equal(editor.querySelector('.slider-speed').value, '39', 'a minute a turn');
+  assert.deepEqual(
+    [...editor.querySelectorAll('.slider-ends span')].map((n) => n.textContent),
+    ['Slow', 'Fast'],
+  );
+});
+
+test('the loop editor of a playing light shows its colours and speed, and offers Stop', async () => {
+  const state = home();
+  state.devices[1].state.loop = { ...LOOP, periodMs: 5000 };
+  const p = await mount(state);
+  p.openSheet(p.tile('Desk lamp'));
+  assert.deepEqual(p.loopChips(), ['rgb(255, 0, 0)*', 'rgb(0, 255, 0)', 'rgb(0, 0, 255)']);
+  assert.equal(p.sheet.querySelector('.slider-speed').value, '100', 'as fast as it goes');
+  assert.ok(p.sheetButton('Stop'));
+});
+
+test("a room's sheet has a loop for the whole room, and a white-only member's chip hides it", async () => {
+  const p = await mount(fancyHome());
+  p.openSheet(p.room('Bedroom'));
+  assert.ok(p.visible(p.sheet.querySelector('.loop-editor')));
+  p.chip('Ceiling').click();
+  assert.equal(p.visible(p.sheet.querySelector('.loop-editor')), false);
+});
+
+test("a room's Scenes list: a row per scene with its name, Update and Delete; none says how to make one", async () => {
+  const p = await mount(sceneHome());
+  p.openSheet(p.room('Bedroom'));
+  p.sheetButton('Scenes').click();
+  assert.equal(p.sheet.querySelector('.sheet-title').textContent, 'Bedroom scenes');
+  assert.deepEqual(
+    [...p.sheet.querySelectorAll('.scene-item input[type=text]')].map((input) => input.value),
+    ['Reading', 'Sunset'],
+  );
+  const updates = [...p.sheet.querySelectorAll('.scene-item button')].filter(
+    (button) => button.textContent === 'Update to current lights',
+  );
+  assert.equal(updates.length, 2);
+  assert.ok(p.sheetButton('Update to current lights'));
+  assert.ok(p.sheetButton('Delete'));
+  assert.equal(p.visible(p.sheet.querySelector('.scene-list-view > .field-hint')), false);
+
+  const q = await mount(home());
+  q.openSheet(q.room('Office'));
+  q.sheetButton('Scenes').click();
+  assert.match(q.sheet.querySelector('.scene-list-view > .field-hint').textContent, /No scenes yet/);
 });
 
 // ---- tabs and settings ------------------------------------------------------------

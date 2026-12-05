@@ -1,6 +1,7 @@
 import { ControlCard } from './control-card.js';
 import { writable } from './controls.js';
 import { h } from './dom.js';
+import { SceneChips } from './scene-chips.js';
 import { TileGrid } from './tile-grid.js';
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -9,14 +10,15 @@ const BRIGHTNESS = { type: 'number', min: 1, max: 100, unit: '%' };
 /**
  * A room or zone: one switch and brightness slider for all its lights. Groups have no state of
  * their own: the switch is on when any member is on, and the slider shows the mean brightness of
- * the members that are on. Rooms also show a tile for each light; zones are controls only (their
- * lights already appear under their rooms).
+ * the members that are on. Under them, the group's scenes. Rooms also show a tile for each light;
+ * zones are controls only (their lights already appear under their rooms).
  */
 export class RoomPanel extends ControlCard {
   #members = [];
   #name = h('h2', { class: 'room-name' });
   #status = h('p', { class: 'room-status' });
   #grid = null;
+  #scenes;
 
   /**
    * @param {object} group a Group document
@@ -26,8 +28,9 @@ export class RoomPanel extends ControlCard {
    * @param {(device: object, change: object) => void} options.onDeviceChange the person changed one light
    * @param {() => void} options.onOpen the person asked for the group's sheet
    * @param {(device: object) => void} options.onDeviceOpen the person asked for one light's sheet
+   * @param {{onRecall: (id: string) => void, onSave: (name: string) => Promise<void>}} options.scenes
    */
-  constructor(group, { holdMs, onChange, onDeviceChange, onOpen, onDeviceOpen }) {
+  constructor(group, { holdMs, onChange, onDeviceChange, onOpen, onDeviceOpen, scenes }) {
     super({
       // Always built, and hidden while no member can dim, so a light joining later needs no rebuild.
       capabilities: { brightness: BRIGHTNESS },
@@ -47,6 +50,13 @@ export class RoomPanel extends ControlCard {
       ]),
       this.sliders.brightness,
     ]);
+    this.#scenes = new SceneChips({
+      label: `${group.name} scenes`,
+      onRecall: scenes.onRecall,
+      onSave: scenes.onSave,
+      onStop: () => onChange({ loop: null }),
+    });
+    this.element.append(this.#scenes.element);
 
     if (group.type === 'room') {
       this.#grid = new TileGrid({
@@ -66,13 +76,20 @@ export class RoomPanel extends ControlCard {
    * @param {object} group
    * @param {object[]} members its member devices the page has, in display order
    * @param {(id: string) => object[]} partsOf
+   * @param {object[]} [scenes] the group's scenes, in display order
    */
-  update(group, members, partsOf) {
+  update(group, members, partsOf, scenes = []) {
     this.#members = members;
     this.#name.textContent = group.name;
     this.#name.title = group.name;
     this.setLabels(group.name);
     this.#grid?.update(members, partsOf);
+    this.#scenes.update(
+      scenes,
+      members.some((device) => device.state.loop),
+    );
+    // A room without lights has nothing to save, unless scenes are left from before.
+    this.#scenes.element.hidden = members.length === 0 && scenes.length === 0;
     this.sliders.brightness.hidden = !members.some((device) => writable(device.capabilities.brightness));
     this.setDisabled(!members.some((device) => device.reachable));
     this.#syncFromMembers();

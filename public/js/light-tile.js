@@ -1,6 +1,7 @@
 import { ControlCard } from './control-card.js';
 import { capitalise } from './controls.js';
 import { h } from './dom.js';
+import { playMark } from './scene-chips.js';
 
 /**
  * What a light shows, from its state alone: its gradient, else its colour, else (a lamp whose
@@ -25,6 +26,7 @@ export class LightTile extends ControlCard {
   #name = h('h3', { class: 'tile-name' });
   #status = h('p', { class: 'tile-status' });
   #swatch = h('span', { class: 'swatch', attrs: { 'aria-hidden': 'true' } });
+  #playing = playMark();
 
   /**
    * @param {object} device a Device document
@@ -39,7 +41,10 @@ export class LightTile extends ControlCard {
       this.#swatch,
       // "…" sits beside the name, so the brightness bar keeps the tile's whole width.
       h('div', { class: 'tile-text' }, [
-        h('div', { class: 'tile-label' }, [this.#name, this.#status]),
+        h('div', { class: 'tile-label' }, [
+          h('div', { class: 'tile-title' }, [this.#name, this.#playing]),
+          this.#status,
+        ]),
         this.moreButton,
       ]),
       this.switchElement(),
@@ -95,6 +100,8 @@ export class LightTile extends ControlCard {
     if (fill) this.element.style.setProperty('--light-fill', fill);
     else this.element.style.removeProperty('--light-fill');
     this.#status.textContent = this.#statusText();
+    // The play mark shows while the light's colours move.
+    this.#playing.hidden = !(this.isLit && this.#device.state.loop);
   }
 
   #statusText() {

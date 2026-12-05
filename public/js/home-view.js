@@ -1,12 +1,13 @@
 import { byName, h, reconcile } from './dom.js';
 import { IntegrationCard } from './integration-card.js';
 import { RoomPanel } from './room-panel.js';
+import { SceneChips } from './scene-chips.js';
 import { ALL, isLit } from './targets.js';
 import { TileGrid } from './tile-grid.js';
 
 /**
- * The Home screen: the summary line with "All off" and "…" (every light's sheet), integration
- * cards while one needs a person, room panels, zones and lights in no room. Everything is built
+ * The Home screen: the summary line with "All off" and "…" (every light's sheet), the home's
+ * scenes, integration cards while one needs a person, room panels, zones and lights in no room. Everything is built
  * once and updated in place from each new state. Integrations that are fine live in Settings.
  */
 export class HomeView {
@@ -16,6 +17,7 @@ export class HomeView {
   #holdMs;
   #handlers;
 
+  #homeScenes;
   #attention = h('div', { class: 'integrations' });
   #empty = h('p', { class: 'notice', hidden: true, textContent: 'No lights yet.' });
   #rooms = h('div', { class: 'rooms' });
@@ -35,10 +37,19 @@ export class HomeView {
    * @param {(target: {kind: 'device'|'group', id: string}, change: object) => void} options.onChange
    * @param {(target: {kind: 'device'|'group', id: string}) => void} options.onOpen opens the sheet
    * @param {(integration: string, action: string, values: object) => Promise<void>} options.onIntegrationAction
+   * @param {(sceneId: string) => void} options.onRecall
+   * @param {(groupId: string, name: string) => Promise<void>} options.onSaveScene
    */
-  constructor({ root, holdMs, onChange, onOpen, onIntegrationAction }) {
+  constructor({ root, holdMs, onChange, onOpen, onIntegrationAction, onRecall, onSaveScene }) {
     this.#holdMs = holdMs;
-    this.#handlers = { onChange, onOpen, onIntegrationAction };
+    this.#handlers = { onChange, onOpen, onIntegrationAction, onRecall, onSaveScene };
+    this.#homeScenes = new SceneChips({
+      label: 'Scenes for the whole home',
+      onRecall,
+      onSave: (name) => onSaveScene(ALL, name),
+      onStop: () => onChange({ kind: 'group', id: ALL }, { loop: null }),
+    });
+    this.#homeScenes.element.classList.add('home-scenes');
     this.#summary = root.getElementById('summary');
     this.#allOff = root.getElementById('all-off');
     this.#allOff.addEventListener('click', () => this.#switchAllOff());
@@ -60,6 +71,7 @@ export class HomeView {
     ]);
     this.element = h('div', { class: 'home' }, [
       this.#attention,
+      this.#homeScenes.element,
       this.#empty,
       this.#rooms,
       this.#looseSection,
@@ -81,8 +93,10 @@ export class HomeView {
     const inRoom = new Set(rooms.flatMap((room) => room.deviceIds));
     const loose = top.filter((device) => !inRoom.has(device.id));
 
-    this.#renderPanels(this.#rooms, this.#roomPanels, rooms, membersOf, partsOf);
-    this.#renderPanels(this.#zones, this.#zonePanels, zones, membersOf, partsOf);
+    const scenes = [...(state.scenes ?? [])].sort(byName);
+    const scenesOf = (groupId) => scenes.filter((scene) => scene.groupId === groupId);
+    this.#renderPanels(this.#rooms, this.#roomPanels, rooms, membersOf, partsOf, scenesOf);
+    this.#renderPanels(this.#zones, this.#zonePanels, zones, membersOf, partsOf, scenesOf);
     this.#zoneSection.hidden = zones.length === 0;
     this.#looseGrid.update(loose, partsOf);
     this.#looseSection.hidden = loose.length === 0;
@@ -93,6 +107,11 @@ export class HomeView {
     this.#empty.hidden = top.length > 0 || integrations.some((integration) => integration.status !== 'ok');
 
     const lights = top.filter((device) => device.kind === 'light');
+    this.#homeScenes.update(
+      scenesOf(ALL),
+      lights.some((light) => light.state.loop),
+    );
+    this.#homeScenes.element.hidden = lights.length === 0;
     this.#summary.textContent = summarize(lights);
     this.#allOff.hidden = lights.length === 0;
     this.#allMore.hidden = !lights.some((light) => Object.keys(light.capabilities).length > 1);
@@ -107,8 +126,8 @@ export class HomeView {
     return [...this.#roomPanels.values(), ...this.#zonePanels.values(), this.#looseGrid];
   }
 
-  #renderPanels(container, panels, groups, membersOf, partsOf) {
-    const { onChange, onOpen } = this.#handlers;
+  #renderPanels(container, panels, groups, membersOf, partsOf, scenesOf) {
+    const { onChange, onOpen, onRecall, onSaveScene } = this.#handlers;
     reconcile(container, panels, groups, {
       keyOf: (group) => group.id,
       create: (group) => {
@@ -118,11 +137,12 @@ export class HomeView {
           onDeviceChange: (device, change) => onChange({ kind: 'device', id: device.id }, change),
           onOpen: () => onOpen({ kind: 'group', id: group.id }),
           onDeviceOpen: (device) => onOpen({ kind: 'device', id: device.id }),
+          scenes: { onRecall, onSave: (name) => onSaveScene(group.id, name) },
         });
-        panel.update(group, membersOf(group), partsOf);
+        panel.update(group, membersOf(group), partsOf, scenesOf(group.id));
         return panel;
       },
-      update: (panel, group) => panel.update(group, membersOf(group), partsOf),
+      update: (panel, group) => panel.update(group, membersOf(group), partsOf, scenesOf(group.id)),
     });
   }
 

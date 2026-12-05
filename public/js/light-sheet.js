@@ -4,17 +4,19 @@ import { buildControl, writable } from './controls.js';
 import { h } from './dom.js';
 import { Form } from './form.js';
 import { GroupSheet } from './group-sheet.js';
+import { LoopEditor } from './loop-editor.js';
 import { NameField } from './name-field.js';
 import { PartsList } from './parts-list.js';
+import { SceneList } from './scene-list.js';
 import { ALL, isLit, resolveTarget } from './targets.js';
 
 /**
- * Capabilities with a component of their own (or none here): `on` is the tile's top, and `loop`
- * gets its editor in a later phase. Everything else is built by controls.js from its descriptor.
+ * Capabilities with a component of their own (or none here): `on` is the tile's top, and `loop` has
+ * the loop editor. Everything else is built by controls.js from its descriptor.
  */
 const OWN_COMPONENTS = new Set(['on', 'brightness', 'kelvin', 'color', 'gradient', 'loop']);
 /** The sheet for every light offers what every light shares, not one lamp's effects or gradient. */
-const FOR_ALL = ['brightness', 'kelvin', 'color'];
+const FOR_ALL = ['brightness', 'kelvin', 'color', 'loop'];
 
 const only = (capabilities, names) =>
   Object.fromEntries(names.filter((name) => capabilities[name]).map((name) => [name, capabilities[name]]));
@@ -45,6 +47,7 @@ export class LightSheet {
   #brightness = null;
   #colors = null;
   #controls = [];
+  #loop = null;
   #parts = null;
   #name = null;
   #remove = null;
@@ -93,8 +96,12 @@ export class LightSheet {
           this.#controls.map((c) => c.element),
         ),
       );
+    if (writable(caps.loop)) {
+      this.#loop = new LoopEditor(options);
+      sections.push(this.#loop.element);
+    }
     if (model.parts.length > 0) sections.push(this.#buildParts());
-    if (target.id !== ALL) sections.push(this.#buildDetails(model));
+    sections.push(this.#buildDetails(model));
 
     this.element = h('div', { class: 'light-sheet' }, sections);
     this.update(state);
@@ -132,6 +139,7 @@ export class LightSheet {
     for (const control of this.#controls) control.input.release();
     this.#brightness?.input.release();
     this.#colors?.release();
+    this.#loop?.release();
     this.#parts?.release();
   }
 
@@ -154,6 +162,12 @@ export class LightSheet {
     }
     if (reset) this.#colors?.reset(model);
     else this.#colors?.sync(model);
+    if (this.#loop) {
+      this.#loop.element.hidden = !writable(caps.loop);
+      this.#loop.setDisabled(!model.reachable);
+      if (reset) this.#loop.reset(model.state.loop ?? null);
+      else this.#loop.sync(model.state.loop ?? null);
+    }
   }
 
   #editingModel() {
@@ -192,6 +206,11 @@ export class LightSheet {
     ]);
     const { api } = this.#ctx;
     if (model.kind === 'group') {
+      const scenes = h('button', { type: 'button', class: 'row-button', textContent: 'Scenes' });
+      scenes.addEventListener('click', () => this.#ctx.push(new SceneList(model.id, this.#state, this.#ctx)));
+      section.append(scenes);
+      // Every light at once has no name or members of its own to edit.
+      if (model.id === ALL) return section;
       const open = h('button', {
         type: 'button',
         class: 'row-button',

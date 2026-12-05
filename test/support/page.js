@@ -164,6 +164,20 @@ export const fancyHome = ({ lampOn = true } = {}) => {
   return state;
 };
 
+/** A loop as the server holds one. */
+export const LOOP = { colors: ['#ff0000', '#00ff00', '#0000ff'], periodMs: 60000, phase: 0 };
+
+/** fancyHome() with scenes: two for the bedroom (one dynamic) and one for the whole home. */
+export const sceneHome = () => {
+  const state = fancyHome();
+  state.scenes = [
+    { id: 'sunset', name: 'Sunset', groupId: 'bedroom', states: { desk: { on: true, loop: LOOP } } },
+    { id: 'reading', name: 'Reading', groupId: 'bedroom', states: { desk: { on: true, kelvin: 3000 } } },
+    { id: 'night', name: 'Night', groupId: 'all', states: { desk: { on: false } } },
+  ];
+  return state;
+};
+
 export const unpaired = () => snapshot({ integrations: [hueSetup()] });
 export const bridgeDown = () => snapshot({ integrations: [hueUnreachable()] });
 
@@ -281,7 +295,9 @@ export class FakeServer {
       const item = this.state[collection].find((each) => each.id === id);
       return { body: { ...item, ...body } };
     }
-    if (method === 'POST' && collection === 'groups') return { status: 201, body: { id: 'new', ...body } };
+    if (method === 'POST' && ['groups', 'scenes'].includes(collection)) {
+      return { status: 201, body: { id: 'new', ...body } };
+    }
     if (method === 'DELETE') return { status: 204, body: undefined };
     return { body: { ok: true } };
   }
@@ -404,11 +420,28 @@ export async function mount(state, { connect = true, ...options } = {}) {
       this.type(element, value);
       element.dispatchEvent(new window.Event('change', { bubbles: true }));
     },
-    /** The text of every chip in the open sheet's chip rows, the selected one marked with "*". */
+    /**
+     * The text of every chip in the open sheet's chip rows (a room's lights, a gradient's stops), the
+     * selected one marked with "*". The loop editor's palette is read with loopChips().
+     */
     chips() {
       return [...this.sheet.querySelectorAll('.chip-row .chip:not(.chip-action)')]
-        .filter((chip) => !chip.closest('[hidden]'))
+        .filter((chip) => !chip.closest('[hidden]') && !chip.closest('.loop-editor'))
         .map((chip) => chip.textContent + (chip.getAttribute('aria-pressed') === 'true' ? '*' : ''));
+    },
+    /** The loop editor's colour chips in the open sheet, as their colours; the selected one marked with "*". */
+    loopChips() {
+      return [...this.sheet.querySelectorAll('.loop-editor .chip-row .chip:not(.chip-action)')].map(
+        (chip) =>
+          chip.querySelector('.chip-dot').style.background +
+          (chip.getAttribute('aria-pressed') === 'true' ? '*' : ''),
+      );
+    },
+    /** A room's or the home's scene row on Home: the row's chips as text, Stop and Save scene included. */
+    sceneChips(row) {
+      return [...row.querySelectorAll('.scene-row .chip')]
+        .filter((chip) => !chip.hidden)
+        .map((chip) => chip.textContent + (chip.querySelector('.play-mark:not([hidden])') ? ' ▶' : ''));
     },
     /** A chip in the open sheet by its text. */
     chip(label) {

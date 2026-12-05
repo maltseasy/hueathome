@@ -68,6 +68,10 @@ export class App {
       onChange: (target, change) => this.#queue.push(target, change),
       onOpen: (target) => this.#sheet.open(new LightSheet(target, this.#live.state, ctx)),
       onIntegrationAction: integrationAction,
+      onRecall: (id) => this.#recall(api, id),
+      onSaveScene: async (groupId, name) => {
+        await api.create('scenes', { name, groupId });
+      },
     });
     root.getElementById('content').append(this.#home.element);
     this.#settings = new SettingsView({
@@ -127,6 +131,17 @@ export class App {
     const { results = [] } = await api.act([{ [kind]: id, set: change }]);
     const failed = results.find((result) => !result.ok);
     if (failed) throw new Error(failed.error?.message ?? 'A light did not take the change.');
+  }
+
+  /** Recalls a scene; a light that did not take it is a failure the person should hear about. */
+  async #recall(api, id) {
+    try {
+      const { results = [] } = await api.act([{ scene: id }]);
+      const failed = results.find((result) => !result.ok);
+      if (failed) this.#toast.show(failed.error?.message ?? 'A light did not take the scene.');
+    } catch (err) {
+      this.#toast.show(err.message);
+    }
   }
 
   /** Show the error, stop pretending the change happened, and show the last known real state. */

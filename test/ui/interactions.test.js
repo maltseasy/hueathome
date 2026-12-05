@@ -14,6 +14,8 @@ import {
   tick,
   unpaired,
   until,
+  LOOP,
+  sceneHome,
 } from '../support/page.js';
 
 afterEach(closePages);
@@ -691,6 +693,238 @@ test('"Remove this light" asks first; confirming deletes it and closes the sheet
   question.querySelector('.button-danger').click();
   await until(() => p.sheet === undefined);
   assert.deepEqual(p.server.requests, [{ method: 'DELETE', path: '/api/v1/devices/desk', body: undefined }]);
+});
+
+// ---- scenes ---------------------------------------------------------------------
+
+test('tapping a scene chip recalls it, and a light that did not take it says so', async () => {
+  const p = await mount(sceneHome());
+  [...p.room('Bedroom').querySelectorAll('.scene-chip')][0].click();
+  await settle();
+  assert.deepEqual(p.server.actions, [[{ scene: 'reading' }]]);
+  p.server.handler = ({ path }) =>
+    path === '/api/v1/actions'
+      ? {
+          body: {
+            results: [
+              {
+                action: 0,
+                device: 'desk',
+                ok: false,
+                error: {
+                  code: 'device_unreachable',
+                  message: 'Desk lamp did not respond. Check that it has power.',
+                },
+              },
+            ],
+          },
+        }
+      : undefined;
+  p.$('.home-scenes .scene-chip').click();
+  await settle();
+  assert.deepEqual(p.server.actions.at(-1), [{ scene: 'night' }]);
+  assert.equal(p.$('#toast').textContent, 'Desk lamp did not respond. Check that it has power.');
+});
+
+test('"Save scene" asks for a name, refuses none, and saves the room as it is', async () => {
+  const p = await mount(sceneHome());
+  const room = p.room('Bedroom');
+  room.querySelector('.chip-save').click();
+  const form = room.querySelector('.scene-save');
+  assert.ok(p.visible(form));
+  assert.equal(p.doc.activeElement, form.querySelector('input'));
+  p.submit(form);
+  await settle();
+  assert.equal(form.querySelector('.field-error').textContent, 'Give the scene a name, such as Reading.');
+  assert.equal(p.server.requests.filter((r) => r.method === 'POST').length, 0);
+
+  p.type(form.querySelector('input'), '  Movie   night ');
+  p.server.change('devices', 'desk', { ...p.server.state.devices[1], name: 'Desk' });
+  assert.equal(form.querySelector('input').value, '  Movie   night ', 'a live update keeps what is typed');
+  p.submit(form);
+  await settle();
+  assert.deepEqual(p.server.requests.at(-1), {
+    method: 'POST',
+    path: '/api/v1/scenes',
+    body: { name: 'Movie night', groupId: 'bedroom' },
+  });
+  assert.equal(p.visible(form), false, 'closed once saved');
+});
+
+test('"Save scene" on Home saves every light as the home\'s scene; a refused name stays with the reason', async () => {
+  const p = await mount(sceneHome());
+  const row = p.$('.home-scenes');
+  row.querySelector('.chip-save').click();
+  p.server.handler = ({ method }) =>
+    method === 'POST'
+      ? errorAnswer(400, 'bad_request', '"name" must be 32 characters or fewer', 'name')
+      : undefined;
+  p.type(row.querySelector('input'), 'Evening');
+  p.submit(row.querySelector('form'));
+  await settle();
+  assert.deepEqual(p.server.requests.at(-1).body, { name: 'Evening', groupId: 'all' });
+  assert.equal(row.querySelector('.field-error').textContent, '"name" must be 32 characters or fewer');
+  assert.equal(row.querySelector('input').value, 'Evening');
+  [...row.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click();
+  assert.equal(p.visible(row.querySelector('form')), false);
+  assert.equal(row.querySelector('input').value, '');
+});
+
+test('Stop sends "loop": null to the room, and the home row\'s Stop to every light', async () => {
+  const state = sceneHome();
+  state.devices.find((d) => d.id === 'desk').state.loop = LOOP;
+  const p = await mount(state);
+  p.room('Bedroom').querySelector('.chip-stop').click();
+  p.$('.home-scenes .chip-stop').click();
+  await settle();
+  assert.deepEqual(p.server.actions, [
+    [{ group: 'bedroom', set: { loop: null } }],
+    [{ group: 'all', set: { loop: null } }],
+  ]);
+  p.server.updateDevice('desk', { loop: null });
+  assert.equal(p.visible(p.room('Bedroom').querySelector('.chip-stop')), false);
+});
+
+/** Opens the Bedroom's Scenes list and returns the row of the scene named `name`. */
+function sceneRow(p, name) {
+  p.openSheet(p.room('Bedroom'));
+  p.sheetButton('Scenes').click();
+  return [...p.sheet.querySelectorAll('.scene-item')].find(
+    (row) => row.querySelector('input').value === name,
+  );
+}
+
+test('renaming a scene in its list sends the name alone', async () => {
+  const p = await mount(sceneHome());
+  const row = sceneRow(p, 'Reading');
+  p.typeAndLeave(row.querySelector('input'), ' Study ');
+  await settle();
+  assert.deepEqual(p.server.requests.at(-1), {
+    method: 'PATCH',
+    path: '/api/v1/scenes/reading',
+    body: { name: 'Study' },
+  });
+});
+
+test('"Update to current lights" sends "states": null and says it is done', async () => {
+  const p = await mount(sceneHome());
+  const row = sceneRow(p, 'Sunset');
+  [...row.querySelectorAll('button')].find((b) => b.textContent === 'Update to current lights').click();
+  await settle();
+  assert.deepEqual(p.server.requests.at(-1), {
+    method: 'PATCH',
+    path: '/api/v1/scenes/sunset',
+    body: { states: null },
+  });
+  assert.equal(row.querySelector('.scene-message').textContent, 'Saved the lights as they are now.');
+});
+
+test('deleting a scene asks first, then deletes it, and its row goes', async () => {
+  const p = await mount(sceneHome());
+  const row = sceneRow(p, 'Reading');
+  p.submit(row.querySelector('form'));
+  assert.match(row.querySelector('.confirm-question').textContent, /Delete Reading\?/);
+  assert.equal(p.server.requests.filter((r) => r.method === 'DELETE').length, 0);
+  [...row.querySelectorAll('.button-danger')][0].click();
+  await settle();
+  assert.deepEqual(p.server.requests.at(-1), {
+    method: 'DELETE',
+    path: '/api/v1/scenes/reading',
+    body: undefined,
+  });
+  p.server.change('scenes', 'reading', null);
+  assert.equal(row.isConnected, false);
+  assert.equal(p.sheet.querySelectorAll('.scene-item').length, 1);
+});
+
+test('live updates while the Scenes list is open keep its rows and what is typed in them', async () => {
+  const p = await mount(sceneHome());
+  const row = sceneRow(p, 'Reading');
+  const input = row.querySelector('input');
+  p.type(input, 'Rea');
+  p.server.change('scenes', 'sunset', { ...p.server.state.scenes[0], name: 'Dusk' });
+  p.server.updateDevice('desk', { brightness: 10 });
+  assert.equal(row.querySelector('input'), input);
+  assert.equal(input.value, 'Rea');
+  assert.deepEqual(
+    [...p.sheet.querySelectorAll('.scene-item input')].map((each) => each.value),
+    ['Dusk', 'Rea'],
+  );
+});
+
+// ---- the sheet: loop ------------------------------------------------------------
+
+test('a starter palette and Play send that loop; a light that is off is switched on with it', async () => {
+  const state = home();
+  state.devices[1].state.on = false;
+  const p = await mount(state);
+  p.openSheet(p.tile('Desk lamp'));
+  [...p.sheet.querySelectorAll('.palette')].find((b) => b.textContent === 'Fire').click();
+  await settle();
+  assert.deepEqual(p.server.actions, [], 'picking a palette alone sends nothing');
+  p.sheetButton('Play').click();
+  await settle();
+  assert.deepEqual(p.server.actions, [
+    [
+      {
+        device: 'desk',
+        set: { on: true, loop: { colors: ['#ff2a00', '#ff7b00', '#ffb800'], periodMs: 60000 } },
+      },
+    ],
+  ]);
+  assert.ok(p.sheetButton('Stop'), 'Play becomes Stop');
+});
+
+test('while playing, the speed, a colour and another palette are sent at once; Stop ends it', async () => {
+  const state = home();
+  state.devices[1].state.loop = LOOP;
+  const p = await mount(state);
+  p.openSheet(p.tile('Desk lamp'));
+  const speed = p.sheet.querySelector('.slider-speed');
+  p.input(speed, 100);
+  await settle();
+  p.loopChip = [...p.sheet.querySelectorAll('.loop-editor .chip:not(.chip-action)')];
+  p.loopChip[1].click();
+  p.key(p.sheet.querySelectorAll('.wheel-handle')[1], 'ArrowRight');
+  await settle();
+  p.sheetButton('Stop').click();
+  await settle();
+  const sent = p.server.actions.map(([action]) => action.set);
+  assert.deepEqual(sent[0], { loop: { colors: LOOP.colors, periodMs: 5000 } });
+  assert.equal(sent[1].loop.periodMs, 5000);
+  assert.equal(sent[1].loop.colors[0], '#ff0000');
+  assert.notEqual(sent[1].loop.colors[1], '#00ff00', 'the second colour moved round the wheel');
+  assert.deepEqual(sent.at(-1), { loop: null });
+  assert.ok(p.sheetButton('Play'));
+});
+
+test('a colour can be added to the loop up to nine and removed down to two', async () => {
+  const p = await mount(home());
+  p.openSheet(p.tile('Desk lamp'));
+  const add = p.sheetButton('Add a colour to the loop');
+  const remove = p.sheetButton('Remove this colour from the loop');
+  for (let i = 0; i < 8; i++) add.click();
+  assert.equal(p.loopChips().length, 9);
+  assert.equal(add.disabled, true);
+  assert.ok(p.loopChips()[8].endsWith('*'), 'the new colour is selected for the wheel');
+  for (let i = 0; i < 9; i++) remove.click();
+  assert.equal(p.loopChips().length, 2);
+  assert.equal(remove.disabled, true);
+  await settle();
+  assert.deepEqual(p.server.actions, [], 'nothing is sent while the loop is not playing');
+});
+
+test("Play in a room's sheet sends the loop to the room; live updates do not rebuild the editor", async () => {
+  const p = await mount(fancyHome());
+  p.openSheet(p.room('Bedroom'));
+  const editor = p.sheet.querySelector('.loop-editor');
+  p.sheetButton('Play').click();
+  await settle();
+  assert.deepEqual(p.server.actions[0][0].group, 'bedroom');
+  assert.ok(p.server.actions[0][0].set.loop);
+  p.server.updateDevice('desk', { loop: { ...LOOP, colors: ['#ff7a1a', '#ff4d6d'] } });
+  assert.equal(p.sheet.querySelector('.loop-editor'), editor);
+  assert.ok(p.sheetButton('Stop'));
 });
 
 // ---- settings: rooms and zones ---------------------------------------------------------
