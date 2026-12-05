@@ -8,6 +8,7 @@ import { text } from 'node:stream/consumers';
 import { loadConfig } from '../../src/config.js';
 import { ConfigStore } from '../../src/config-store.js';
 import { DeviceHub } from '../../src/device-hub.js';
+import { BridgeConnection } from '../../src/drivers/hue/bridge-connection.js';
 import { HueClient } from '../../src/drivers/hue/hue-client.js';
 import { HueDriver } from '../../src/drivers/hue/hue-driver.js';
 import { createHttpServer } from '../../src/http-server.js';
@@ -30,7 +31,9 @@ export async function startTestApp({ dataDir, ca } = {}) {
 
   const store = new ConfigStore(dataDir);
   const client = ca ? new HueClient({ ca }) : new HueClient({ transport: http });
-  const drivers = [new HueDriver({ store, logger: logger.child('hue'), client })];
+  const hueLogger = logger.child('hue');
+  const hueBridge = new BridgeConnection({ store, logger: hueLogger, client });
+  const drivers = [new HueDriver({ bridge: hueBridge, logger: hueLogger })];
   const hub = new DeviceHub({ drivers, logger: logger.child('hub') });
   const server = createHttpServer({ hub, logger: logger.child('http'), publicDir: loadConfig({}).publicDir });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

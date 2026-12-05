@@ -1,5 +1,5 @@
 import { Driver } from '../driver.js';
-import { BridgeConnection, certificateFields } from './bridge-connection.js';
+import { certificateFields } from './bridge-connection.js';
 import { fromHueState, toHueState } from './hue-state.js';
 
 /** Philips Hue, through the bridge's local HTTP API (v1) on the home network. */
@@ -11,13 +11,12 @@ export class HueDriver extends Driver {
 
   /**
    * @param {object} deps
-   * @param {import('../../config-store.js').ConfigStore} deps.store
+   * @param {import('./bridge-connection.js').BridgeConnection} deps.bridge
    * @param {import('../../logger.js').Logger} deps.logger
-   * @param {import('./hue-client.js').HueClient} deps.client
    */
-  constructor({ store, logger, client }) {
+  constructor({ bridge, logger }) {
     super({ id: 'hue', name: 'Philips Hue' });
-    this.#bridge = new BridgeConnection({ store, logger, client });
+    this.#bridge = bridge;
     this.#log = logger;
   }
 

@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ConfigStore } from '../src/config-store.js';
 import { DeviceHub } from '../src/device-hub.js';
+import { BridgeConnection } from '../src/drivers/hue/bridge-connection.js';
 import { HueClient } from '../src/drivers/hue/hue-client.js';
 import { HueDriver } from '../src/drivers/hue/hue-driver.js';
 import { loadConfig } from '../src/config.js';
@@ -77,7 +78,9 @@ if (mode === 'broken') store.set('hue', { ip: '127.0.0.1:1', ...pairing });
 
 // node:http, because the fake bridge speaks plain HTTP.
 const client = new HueClient({ transport: http });
-const driver = new HueDriver({ store, logger: logger.child('hue'), client });
+const hueLogger = logger.child('hue');
+const hueBridge = new BridgeConnection({ store, logger: hueLogger, client });
+const driver = new HueDriver({ bridge: hueBridge, logger: hueLogger });
 const hub = new DeviceHub({ drivers: [driver], logger: logger.child('hub') });
 const server = createHttpServer({ hub, logger: logger.child('http'), publicDir: config.publicDir });
 

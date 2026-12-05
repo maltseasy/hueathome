@@ -4,6 +4,7 @@ import os from 'node:os';
 import { loadConfig } from './config.js';
 import { ConfigStore } from './config-store.js';
 import { DeviceHub } from './device-hub.js';
+import { BridgeConnection } from './drivers/hue/bridge-connection.js';
 import { HueClient } from './drivers/hue/hue-client.js';
 import { HueDriver } from './drivers/hue/hue-driver.js';
 import { createHttpServer } from './http-server.js';
@@ -16,7 +17,9 @@ const store = new ConfigStore(config.dataDir);
 
 // Register new device brands here.
 const hueClient = new HueClient();
-const drivers = [new HueDriver({ store, logger: logger.child('hue'), client: hueClient })];
+const hueLogger = logger.child('hue');
+const hueBridge = new BridgeConnection({ store, logger: hueLogger, client: hueClient });
+const drivers = [new HueDriver({ bridge: hueBridge, logger: hueLogger })];
 
 const hub = new DeviceHub({ drivers, logger: logger.child('hub') });
 const server = createHttpServer({ hub, logger: logger.child('http'), publicDir: config.publicDir });
