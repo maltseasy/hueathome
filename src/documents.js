@@ -1,3 +1,4 @@
+import { parseChange } from './change.js';
 import { ValidationError } from './errors.js';
 
 /** Longest name a Hue bridge stores; short enough to suit other brands and fit on a tile. */
@@ -90,6 +91,44 @@ export function parseGroup(doc, findDevice) {
 /** Checks a group posted or patched by a client: the server owns `id`. */
 export function checkGroupInput(input) {
   checkFields(input, ['name', 'type', 'deviceIds']);
+}
+
+/** Checks a scene posted or patched by a client: the server owns `id`. */
+export function checkSceneInput(input) {
+  checkFields(input, ['name', 'groupId', 'states']);
+}
+
+/**
+ * A whole scene, after a PATCH has been merged in and any capture done: a name, the group it
+ * belongs to ("all" included), and a Change per device. States carry no `transitionMs`: the fade
+ * is given when the scene is recalled.
+ * @param {object} doc
+ * @param {(id: string) => object | undefined} findDevice
+ * @param {(id: string) => boolean} groupExists
+ */
+export function parseScene(doc, findDevice, groupExists) {
+  checkFields(doc, ['id', 'name', 'groupId', 'states'], []);
+  const name = parseName(doc.name);
+  if (typeof doc.groupId !== 'string' || !groupExists(doc.groupId)) {
+    throw new ValidationError(`There is no group "${doc.groupId}"`, { field: 'groupId' });
+  }
+  const { states } = doc;
+  if (states === null || typeof states !== 'object' || Array.isArray(states)) {
+    throw new ValidationError('"states" must map device ids to changes', { field: 'states' });
+  }
+  const parsed = {};
+  for (const [id, change] of Object.entries(states)) {
+    const field = `states.${id}`;
+    const device = findDevice(id);
+    if (!device) throw new ValidationError(`There is no device "${id}"`, { field });
+    if (change && typeof change === 'object' && 'transitionMs' in change) {
+      throw new ValidationError('A scene stores no "transitionMs": give it when recalling the scene', {
+        field: `${field}.transitionMs`,
+      });
+    }
+    parsed[id] = parseChange(change, device.capabilities, field);
+  }
+  return { id: doc.id, name, groupId: doc.groupId, states: parsed };
 }
 
 /** The home fields a client may write; the rest of `home` is computed. */

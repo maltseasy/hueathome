@@ -1,5 +1,14 @@
-import { checkGroupInput, parseDevicePatch, parseGroup, parseHomePatch, tidyName } from './documents.js';
+import {
+  checkGroupInput,
+  checkSceneInput,
+  parseDevicePatch,
+  parseGroup,
+  parseHomePatch,
+  parseScene,
+  tidyName,
+} from './documents.js';
 import { NotFoundError } from './errors.js';
+import { ALL, captureStates, groupMembers } from './scenes.js';
 import { COLLECTIONS } from './store.js';
 
 /** Every collection a client can read. */
@@ -17,8 +26,9 @@ const SINGULAR = {
 
 /**
  * What reading, saving or deleting a document means, including what it also does: a room taking its
- * lights from other rooms, a deleted device leaving its groups, the bridge's rooms imported once.
- * Scenes, automations and people are listed (empty) but cannot be saved until their phase lands.
+ * lights from other rooms, a deleted device leaving its groups and scenes, a deleted group taking
+ * its scenes, a scene captured from the lights, the bridge's rooms imported once. Automations and
+ * people are listed (empty) but cannot be saved until their phase lands.
  */
 export class Collections {
   #store;
@@ -93,6 +103,12 @@ export class Collections {
   }
 
   create(collection, input) {
+    if (collection === 'scenes') {
+      checkSceneInput(input);
+      const scene = this.#saveScene({ ...input, id: this.#newId() });
+      this.#log.info('Created scene', { scene: scene.id, name: scene.name, group: scene.groupId });
+      return scene;
+    }
     if (collection !== 'groups') throw new NotFoundError(`${collection} cannot be created here`);
     checkGroupInput(input);
     const group = this.#saveGroup({ ...input, id: this.#newId() });
@@ -105,6 +121,13 @@ export class Collections {
       this.get('devices', id);
       this.#hub.rename(id, parseDevicePatch(input).name);
       return this.#hub.device(id);
+    }
+    if (collection === 'scenes') {
+      const scene = this.get('scenes', id);
+      checkSceneInput(input);
+      const saved = this.#saveScene({ ...scene, ...input }, scene.states);
+      this.#log.info('Changed scene', { scene: id, fields: Object.keys(input).join(',') });
+      return saved;
     }
     if (collection !== 'groups') throw this.#missing(collection, id);
     const group = this.get('groups', id);
@@ -126,12 +149,45 @@ export class Collections {
           });
         }
       }
+      for (const scene of this.#store.list('scenes')) {
+        if (!Object.keys(scene.states).some((member) => gone.includes(member))) continue;
+        const states = Object.fromEntries(Object.entries(scene.states).filter(([m]) => !gone.includes(m)));
+        this.#store.put('scenes', { ...scene, states });
+      }
+      return;
+    }
+    if (collection === 'scenes') {
+      const scene = this.get('scenes', id);
+      this.#store.remove('scenes', id);
+      this.#log.info('Deleted scene', { scene: id, name: scene.name });
       return;
     }
     if (collection !== 'groups') throw this.#missing(collection, id);
     const group = this.get('groups', id);
+    for (const scene of this.#store.list('scenes')) {
+      if (scene.groupId === id) this.#store.remove('scenes', scene.id);
+    }
     this.#store.remove('groups', id);
     this.#log.info('Deleted group', { group: id, name: group.name });
+  }
+
+  /**
+   * Validates and saves a scene. `"states": null`, or no states on a new scene, captures the group
+   * as it is now; a light that does not answer keeps what `previous` held for it.
+   */
+  #saveScene(doc, previous = {}) {
+    const groupExists = (groupId) => groupId === ALL || Boolean(this.#store.get('groups', groupId));
+    let states = doc.states;
+    if (states === undefined || states === null) {
+      const members = groupExists(doc.groupId)
+        ? groupMembers(doc.groupId, { store: this.#store, hub: this.#hub })
+        : [];
+      const partsOf = (id) => this.#hub.devices().filter((device) => device.parent === id);
+      states = captureStates(members, partsOf, previous);
+    }
+    const scene = parseScene({ ...doc, states }, (id) => this.#hub.device(id), groupExists);
+    this.#store.put('scenes', scene);
+    return scene;
   }
 
   /** Copies an integration's own rooms and zones in, the first time it reports. Never again after. */

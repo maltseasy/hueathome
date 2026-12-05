@@ -69,7 +69,10 @@ test('an install paired before this version comes up with its lights, and the br
     nativeId: resourceId('light', 1),
     address: 'zigbee:0017880100000001',
     parent: null,
-    capabilities: devices[0].capabilities,
+    // `loop` is the server's own, added as the device is served, not something the light reported.
+    capabilities: Object.fromEntries(
+      Object.entries(devices[0].capabilities).filter(([key]) => key !== 'loop'),
+    ),
   });
   assert.equal('state' in saved.devices[0], false, 'state lives in memory only');
   assert.equal(fs.statSync(path.join(dataDir, 'home.json')).mode & 0o777, 0o600);
@@ -146,6 +149,7 @@ test('a device action sends one command, answers per device, and the new state i
     brightness: 60,
     kelvin: null,
     color: '#00ff00',
+    loop: null,
   });
   assert.equal(
     app.logs.filter((l) =>
@@ -449,9 +453,9 @@ test('a group is refused when its fields are wrong, and the server owns its id',
   assert.equal((await app.delete(`${API}/groups/nope`)).status, 404);
 });
 
-test('scenes, automations and people cannot be saved yet, and integrations are not written here', async (t) => {
+test('automations and people cannot be saved yet, and integrations are not written here', async (t) => {
   const { app } = await startPaired(t);
-  for (const collection of ['scenes', 'automations', 'people', 'integrations']) {
+  for (const collection of ['automations', 'people', 'integrations']) {
     assert.equal((await app.post(`${API}/${collection}`, { name: 'x' })).status, 404, collection);
   }
   assert.equal((await app.patch(`${API}/integrations/hue`, { name: 'x' })).status, 404);

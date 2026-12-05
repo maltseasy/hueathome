@@ -7,31 +7,36 @@ import {
   ValidationError,
   errorBody,
 } from './errors.js';
+import { groupMembers, recallOrder } from './scenes.js';
 
 /** Enough for any scene or routine; a bound so one request cannot queue thousands of commands. */
 export const MAX_ACTIONS = 20;
-/** The group id that means every light without a parent, never a plug. */
-export const ALL = 'all';
 const TARGETS = ['device', 'group', 'scene'];
+/** A recall without a fade of its own: quick, but softer than a jump. */
+export const RECALL_TRANSITION_MS = 400;
+const MAX_TRANSITION_MS = 3_600_000;
 
 /**
- * The one way anything reaches a light: HTTP now, scenes, automations and the animator later.
+ * The one way anything reaches a light: HTTP, scenes and the animator's frames (automations later).
  * Every decision reads the hub's state, which already holds each earlier success.
  */
 export class Engine {
   #hub;
   #store;
+  #animator;
   #log;
 
   /**
    * @param {object} deps
    * @param {import('./device-hub.js').DeviceHub} deps.hub
    * @param {import('./store.js').Store} deps.store
+   * @param {import('./animator.js').Animator} deps.animator decides what loops and long fades send
    * @param {import('./logger.js').Logger} deps.logger
    */
-  constructor({ hub, store, logger }) {
+  constructor({ hub, store, animator, logger }) {
     this.#hub = hub;
     this.#store = store;
+    this.#animator = animator;
     this.#log = logger;
   }
 
@@ -71,7 +76,19 @@ export class Engine {
     if (typeof id !== 'string')
       throw new ValidationError(`"${target}" must be an id`, { field: `${field}.${target}` });
 
-    if (target === 'scene') throw new NotFoundError(`There is no scene "${id}"`);
+    if (target === 'scene') {
+      if (!this.#store.get('scenes', id)) throw new NotFoundError(`There is no scene "${id}"`);
+      const { transitionMs } = action;
+      if (
+        transitionMs !== undefined &&
+        !(Number.isInteger(transitionMs) && transitionMs >= 0 && transitionMs <= MAX_TRANSITION_MS)
+      ) {
+        throw new ValidationError(`"transitionMs" must be a whole number from 0 to ${MAX_TRANSITION_MS}`, {
+          field: `${field}.transitionMs`,
+        });
+      }
+      return { scene: id, ...(transitionMs !== undefined && { transitionMs }) };
+    }
     if (target === 'device') {
       const device = this.#hub.device(id);
       if (!device) throw new NotFoundError(`There is no device "${id}"`);
@@ -85,28 +102,39 @@ export class Engine {
 
   /** The devices a group reaches now; undefined if there is no such group. */
   #members(groupId) {
-    if (groupId === ALL) return this.#hub.devices().filter((d) => d.kind === 'light' && !d.parent);
-    const group = this.#store.get('groups', groupId);
-    return group?.deviceIds.map((id) => this.#hub.device(id)).filter(Boolean);
+    return groupMembers(groupId, { store: this.#store, hub: this.#hub });
+  }
+
+  /** What each device of one action gets, and where the action is aimed (for the log). */
+  #pairs(action) {
+    if ('device' in action)
+      return { pairs: [{ id: action.device, change: action.set }], target: { device: action.device } };
+    if ('group' in action) {
+      const members = this.#members(action.group) ?? [];
+      // A loop without a place spreads the palette over the room: member i of n starts i/n round.
+      const pairs = members.map((d, i) => ({ id: d.id, change: action.set, phase: i / members.length }));
+      return { pairs, target: { group: action.group } };
+    }
+    const scene = this.#store.get('scenes', action.scene);
+    const transitionMs = action.transitionMs ?? RECALL_TRANSITION_MS;
+    const order = scene ? recallOrder(scene.states, (id) => this.#hub.device(id)) : [];
+    return {
+      pairs: order.map(([id, state]) => ({ id, change: { ...state, transitionMs } })),
+      target: { scene: action.scene },
+    };
   }
 
   /**
    * Runs valid actions in order, each finished before the next starts.
    * @param {ReturnType<Engine['parseActions']>} actions
-   * @param {string} origin who asked: 'api', later 'automation:<id>' or 'animator'
+   * @param {string} origin who asked: 'api', 'animator', later 'automation:<id>'
    * @returns {Promise<Array<{action: number, device: string, ok: boolean, error?: object}>>}
    */
   async run(actions, origin) {
     const results = [];
     for (const [index, action] of actions.entries()) {
-      const strict = 'device' in action;
-      const ids = strict ? [action.device] : (this.#members(action.group) ?? []).map((d) => d.id);
-      const target = strict ? { device: action.device } : { group: action.group };
-      const outcome = await this.#apply(
-        ids.map((id) => ({ id, change: action.set })),
-        strict,
-        { origin, ...target },
-      );
+      const { pairs, target } = this.#pairs(action);
+      const outcome = await this.#apply(pairs, 'device' in action, { origin, ...target });
       results.push(...outcome.map((result) => ({ action: index, ...result })));
     }
     return results;
@@ -120,7 +148,7 @@ export class Engine {
   async #apply(pairs, strict, fields) {
     const results = [];
     const toSend = [];
-    for (const { id, change } of pairs) {
+    for (const { id, change, phase } of pairs) {
       const device = this.#hub.device(id);
       if (!device) continue;
       if (!strict && !device.reachable) {
@@ -141,8 +169,9 @@ export class Engine {
         }
         continue;
       }
+      const claimed = this.#animator.claim(device, fitted, fields.origin, { phase });
       results.push({ device: id });
-      toSend.push({ device: id, change: fitted });
+      if (claimed) toSend.push({ device: id, change: claimed });
     }
     const sent = new Map((await this.#hub.set(toSend)).map((result) => [result.device, result.error]));
     const outcome = results.map(({ device, error = sent.get(device) }) => {

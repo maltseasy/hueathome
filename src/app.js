@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { ANIMATOR, Animator } from './animator.js';
 import { systemClock } from './clock.js';
 import { Collections } from './collections.js';
 import { DeviceHub } from './device-hub.js';
@@ -55,7 +56,9 @@ export function buildApp({
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     },
   });
-  const engine = new Engine({ hub, store, logger: logger.child('engine') });
+  const animator = new Animator({ hub, store, clock, logger: logger.child('animator') });
+  const engine = new Engine({ hub, store, animator, logger: logger.child('engine') });
+  animator.attach((device, change) => engine.run([{ device, set: change }], ANIMATOR));
   hub.on('synced', (integration) => collections.importRooms(integration));
   const events = new EventStream({
     collections,
@@ -72,18 +75,25 @@ export function buildApp({
     publicDir: config.publicDir,
   });
 
+  let stopped = false;
+
   return {
     server,
     store,
     hub,
     engine,
+    animator,
     collections,
     /** Where the server answers, once started. */
     get url() {
       const { address, port } = server.address();
       return `http://${address.includes(':') ? `[${address}]` : address}:${port}`;
     },
-    /** Listens, then connects the integrations. Rejects if the port cannot be had. */
+    /**
+     * Listens, then connects the integrations. Rejects if the port cannot be had. Activities are
+     * taken up once the integrations have reported their lights (hub.ready), so a loop restored at
+     * start does not meet lights whose state is still unknown.
+     */
     async start() {
       await new Promise((resolve, reject) => {
         server.once('error', reject);
@@ -93,8 +103,13 @@ export function buildApp({
         });
       });
       await hub.start();
+      hub.ready().then(() => {
+        if (!stopped) animator.restore();
+      });
     },
     async stop() {
+      stopped = true;
+      animator.stop();
       events.close();
       server.closeAllConnections();
       await Promise.all([new Promise((resolve) => server.close(resolve)), hub.stop()]);

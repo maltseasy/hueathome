@@ -67,3 +67,23 @@ export function kelvinToHex(kelvin) {
   const t = clamp((kelvin - 2000) / (6500 - 2000), 0, 1);
   return rgbToHex(...WARM_WHITE.map((warm, i) => (warm + (COOL_WHITE[i] - warm) * t) / 255));
 }
+
+const toLinear = (c) => {
+  const v = c / 255;
+  return v > 0.04045 ? ((v + 0.055) / 1.055) ** 2.4 : v / 12.92;
+};
+const toGamma = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+
+/**
+ * The colour a fraction `t` of the way from `a` to `b`, mixed in linear light as lamps mix it (so
+ * red to green passes through yellow, not brown). Scaled so its largest channel is 255, as the
+ * server keeps every colour.
+ */
+export function mix(a, b, t) {
+  const channels = (hex) => [1, 3, 5].map((i) => toLinear(parseInt(hex.slice(i, i + 2), 16)));
+  const from = channels(a);
+  const to = channels(b);
+  const linear = from.map((c, i) => c + (to[i] - c) * t);
+  const max = Math.max(...linear, 1e-9);
+  return rgbToHex(...linear.map((c) => toGamma(c / max)));
+}

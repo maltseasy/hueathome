@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fit, foldChange, mergeChange, parseChange, unionDescriptors } from '../../src/change.js';
+import { fit, foldChange, mergeChange, parseChange, unionDescriptors, withLoop } from '../../src/change.js';
 import { ValidationError } from '../../src/errors.js';
 import { MERGE_CASES } from '../support/merge-cases.js';
 
@@ -156,4 +156,59 @@ test('foldChange: a colour source empties the others and moves the swatch to wha
     'color',
     'kelvin',
   ]);
+});
+
+// ---- loop ----------------------------------------------------------------------------
+
+test('the server adds "loop" to every device that can show a colour or a gradient, and to no other', () => {
+  assert.deepEqual(withLoop(BULB).loop, { type: 'loop' });
+  assert.deepEqual(withLoop(STRIP).loop, { type: 'loop' });
+  assert.equal(withLoop(WHITE).loop, undefined, 'a white light cannot loop colours');
+  assert.equal(withLoop(PLUG).loop, undefined);
+});
+
+test('a loop is 2 to 9 colours, a period of 5 s to an hour and an optional phase; null ends one', () => {
+  const LOOPING = withLoop(BULB);
+  assert.deepEqual(
+    parseChange({ loop: { colors: ['#FF0000', '#000080'], periodMs: 60000, phase: 0.5 } }, LOOPING),
+    { loop: { colors: ['#ff0000', '#0000ff'], periodMs: 60000, phase: 0.5 } },
+  );
+  assert.deepEqual(parseChange({ loop: null }, LOOPING), { loop: null });
+  const at = 'actions[0].set.loop';
+  refuses({ loop: 'fast' }, LOOPING, at, /must be/);
+  refuses({ loop: { colors: ['#ff0000'], periodMs: 6000 } }, LOOPING, `${at}.colors`, /2 to 9 colours/);
+  refuses({ loop: { colors: Array(10).fill('#ff0000'), periodMs: 6000 } }, LOOPING, `${at}.colors`, /2 to 9/);
+  refuses({ loop: { colors: ['#ff0000', 'red'], periodMs: 6000 } }, LOOPING, `${at}.colors[1]`, /#rrggbb/);
+  refuses(
+    { loop: { colors: ['#ff0000', '#00ff00'], periodMs: 4999 } },
+    LOOPING,
+    `${at}.periodMs`,
+    /5000 to 3600000/,
+  );
+  refuses(
+    { loop: { colors: ['#ff0000', '#00ff00'], periodMs: 6000, phase: 2 } },
+    LOOPING,
+    `${at}.phase`,
+    /0 to 1/,
+  );
+  refuses(
+    { loop: { colors: ['#ff0000', '#00ff00'], periodMs: 6000, speed: 1 } },
+    LOOPING,
+    `${at}.speed`,
+    /not part/,
+  );
+  refuses({ loop: null, color: '#ff0000', kelvin: 2700 }, LOOPING, 'actions[0].set', /one of/);
+  refuses(
+    { loop: { colors: ['#ff0000', '#00ff00'], periodMs: 6000 }, color: '#ff0000' },
+    LOOPING,
+    'actions[0].set',
+    /one of/,
+  );
+});
+
+test('a loop is not folded into state: the animator says what runs', () => {
+  assert.deepEqual(foldChange({ on: true, loop: null }, { loop: { colors: [], periodMs: 1 } }), {
+    on: true,
+    loop: null,
+  });
 });

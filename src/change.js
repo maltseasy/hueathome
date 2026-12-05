@@ -13,6 +13,21 @@ const COLOUR_KEYS = [...COLOUR_SOURCES, 'gradientStyle'];
 /** An hour: longer than any fade a person would ask for, short enough to catch a unit mistake. */
 const MAX_TRANSITION_MS = 3_600_000;
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+/** A loop's palette: two colours make a pulse; more than nine no longer reads as a palette. */
+export const LOOP_COLORS = { min: 2, max: 9 };
+/** Five seconds a turn is as fast as a bridge's budget can follow; an hour is a drift you barely see. */
+export const LOOP_PERIOD_MS = { min: 5000, max: 3_600_000 };
+const LOOP_KEYS = ['colors', 'periodMs', 'phase'];
+const LOOP_DESCRIPTOR = { type: 'loop' };
+
+/**
+ * A device's capabilities as served: the server adds `loop` to every device that can show a colour
+ * or a gradient, because the server runs loops, not the device.
+ */
+export function withLoop(capabilities) {
+  if (!writable(capabilities.color) && !writable(capabilities.gradient)) return capabilities;
+  return { ...capabilities, loop: LOOP_DESCRIPTOR };
+}
 
 /** Whether this key, with this value, sets a colour source ("effect": "none" and "loop": null end one instead). */
 export function namesColourSource(key, value) {
@@ -74,6 +89,8 @@ function parseValue(value, key, descriptor, field) {
       return value;
     case 'color':
       return parseColor(value, key, field);
+    case 'loop':
+      return parseLoop(value, key, field);
     case 'list': {
       const { min = 0, max = Infinity } = descriptor;
       if (!Array.isArray(value) || value.length < min || value.length > max) {
@@ -84,6 +101,40 @@ function parseValue(value, key, descriptor, field) {
     default:
       throw new ValidationError(`"${key}" cannot be set through the API yet`, { field });
   }
+}
+
+/** `null` ends a loop; otherwise `{colors, periodMs, phase?}`. */
+function parseLoop(value, key, field) {
+  if (value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new ValidationError(`"${key}" must be {"colors", "periodMs"} or null`, { field });
+  }
+  const extra = Object.keys(value).find((name) => !LOOP_KEYS.includes(name));
+  if (extra) throw new ValidationError(`"${extra}" is not part of a loop`, { field: `${field}.${extra}` });
+  const { colors } = value;
+  if (!Array.isArray(colors) || colors.length < LOOP_COLORS.min || colors.length > LOOP_COLORS.max) {
+    throw new ValidationError(`"colors" must be a list of ${LOOP_COLORS.min} to ${LOOP_COLORS.max} colours`, {
+      field: `${field}.colors`,
+    });
+  }
+  const loop = {
+    colors: colors.map((item, i) => parseColor(item, 'colors', `${field}.colors[${i}]`)),
+    periodMs: wholeNumber(
+      value.periodMs,
+      'periodMs',
+      LOOP_PERIOD_MS.min,
+      LOOP_PERIOD_MS.max,
+      'ms',
+      `${field}.periodMs`,
+    ),
+  };
+  if (value.phase !== undefined) {
+    if (typeof value.phase !== 'number' || !(value.phase >= 0 && value.phase <= 1)) {
+      throw new ValidationError('"phase" must be a number from 0 to 1', { field: `${field}.phase` });
+    }
+    loop.phase = value.phase;
+  }
+  return loop;
 }
 
 function wholeNumber(value, key, min, max, unit, field) {

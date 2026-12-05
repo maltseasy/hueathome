@@ -36,6 +36,19 @@ export async function startTestApp({ dataDir, ca, newId = counterIds(), waitForB
   const ownsDataDir = !dataDir;
   dataDir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'hueathome-test-'));
   const logs = [];
+  // Requests to the bridge that have not been answered yet, the event stream aside: settle() waits for them.
+  let inFlight = 0;
+  const counted = {
+    ...http,
+    request(options, callback) {
+      const req = http.request(options, callback);
+      if (!String(options.path).startsWith('/eventstream')) {
+        inFlight++;
+        req.once('close', () => inFlight--);
+      }
+      return req;
+    },
+  };
   const logger = new Logger({ level: 'debug', write: (line) => logs.push(line) });
   let hue;
   const app = buildApp({
@@ -45,7 +58,7 @@ export async function startTestApp({ dataDir, ca, newId = counterIds(), waitForB
     clock,
     interfaces: {},
     drivers: ({ settings, clock, logger: log }) => {
-      const client = ca ? new HueClient({ ca }) : new HueClient({ transport: http });
+      const client = ca ? new HueClient({ ca }) : new HueClient({ transport: counted });
       const hueLogger = log.child('hue');
       const bridge = new BridgeConnection({ store: settings, logger: hueLogger, client });
       hue = new HueDriver({ bridge, logger: hueLogger, clock });
@@ -82,6 +95,16 @@ export async function startTestApp({ dataDir, ca, newId = counterIds(), waitForB
     state: async () => (await request(`${API}/state`)).body,
     /** Reads the bridge in full now, as it does at start and every five minutes. */
     sync: () => hue.read(),
+    /**
+     * Waits until no request to the bridge is in flight, then one more turn of the event loop, so
+     * what was sent has been answered and folded in. For tests that move a FakeClock by hand.
+     */
+    async settle() {
+      const deadline = Date.now() + 2000;
+      await new Promise((resolve) => setImmediate(resolve));
+      while (inFlight > 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 1));
+      await new Promise((resolve) => setImmediate(resolve));
+    },
     /** Writes data files now, so a test can read them. */
     flush: () => app.flush(),
     /**

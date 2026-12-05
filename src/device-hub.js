@@ -13,7 +13,8 @@ export const STARTUP_WAIT_MS = 30_000;
  * registry, and sends Changes out. Nothing a driver says deletes a device.
  *
  * Emits 'change' with `{type: 'devices' | 'integrations', id}` when what a client would be served
- * changes, and 'synced' with an integration id after that integration's first full report.
+ * changes, 'reported' with a device id when its integration said something about it, and 'synced'
+ * with an integration id after that integration's first full report.
  */
 export class DeviceHub extends EventEmitter {
   #drivers;
@@ -47,6 +48,7 @@ export class DeviceHub extends EventEmitter {
       integrationOk: (id) => this.#drivers.get(id)?.status().status === 'ok',
     });
     this.#registry.on('change', (change) => this.emit('change', change));
+    this.#registry.on('reported', (id) => this.emit('reported', id));
     this.#ready = new Promise((resolve) => (this.#markReady = resolve));
   }
 
@@ -138,6 +140,30 @@ export class DeviceHub extends EventEmitter {
     return pairs.map(({ device }) =>
       errors.has(device) ? { device, error: errors.get(device) } : { device },
     );
+  }
+
+  /**
+   * What the animator needs to pace one device's frames: its integration's budget and whether a
+   * send would wait now, what a Change costs, and whether the lamp fades by itself.
+   * @returns {{integration: string, busy: boolean, commandsPerSecond: number,
+   *   cost: (change: object) => number, fades: {color: boolean, gradient: boolean}} | undefined}
+   */
+  pacing(id) {
+    const stored = this.#registry.stored(id);
+    const driver = stored && this.#drivers.get(stored.integration);
+    if (!driver) return undefined;
+    return {
+      integration: stored.integration,
+      busy: driver.busy,
+      commandsPerSecond: driver.commandsPerSecond,
+      cost: (change) => driver.cost(stored.nativeId, change),
+      fades: this.#registry.fades(id),
+    };
+  }
+
+  /** Shows the loop the animator runs on a device in its state (null when none). */
+  setLoop(id, loop) {
+    if (this.#registry.stored(id)) this.#registry.setLoop(id, loop);
   }
 
   /** @param {string} name already valid */

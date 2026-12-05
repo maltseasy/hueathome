@@ -26,9 +26,21 @@ export class FakeDriver extends Driver {
   failing = new Set();
   current = { status: 'ok', message: null, actions: [] };
   roomList = [];
+  /** What `busy` answers: true while the test says a send would have to wait. */
+  waiting = false;
+  /** Sends one Change costs, for every Change. */
+  sends = 1;
 
   constructor({ id = 'fake', clock } = {}) {
     super({ id, name: `Fake ${id}`, clock });
+  }
+
+  get busy() {
+    return this.waiting;
+  }
+
+  cost() {
+    return this.sends;
   }
 
   status() {
