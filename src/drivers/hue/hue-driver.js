@@ -1,15 +1,12 @@
-import { AppError, BUG_MESSAGE } from '../../errors.js';
+import { AppError, BUG_MESSAGE, DeviceError } from '../../errors.js';
 import { Driver } from '../driver.js';
-import { certificateFields } from './bridge-connection.js';
-import { addresses, describeLight, toHueState } from './hue-state.js';
+import { certificateFields } from './bridge-text.js';
+import { HueCache } from './hue-cache.js';
+import { describeLight, describeLights, groups, ofType } from './hue-map.js';
+import { HueWriter, NOT_LISTED } from './hue-writer.js';
 
-/** How often the bridge is read while v1 has no event stream. As often as the page used to poll. */
-const POLL_MS = 3000;
-/**
- * A read that started this soon after a command to a light may hold the light as it was before:
- * it is not passed on for that light, so the hub never puts old values over new ones.
- */
-const SETTLE_MS = 1000;
+/** How long a bridge looks for new lights after a search starts. */
+const SEARCH_MS = 40_000;
 
 const PAIR_FIELDS = [{ name: 'ip', label: 'Bridge IP address', placeholder: 'For example 192.168.1.20' }];
 const UNPAIR = {
@@ -17,25 +14,27 @@ const UNPAIR = {
   label: 'Unpair',
   confirm: 'Unpair the Hue bridge? Its lights stay listed as unreachable until you pair again.',
 };
+const SEARCHING = 'Searching for lights for 40 seconds. Keep the new light switched on and near the bridge.';
 
 /**
- * Philips Hue, through the bridge's local HTTPS API (v1), with the bridge's certificate verified.
- * v1 has no events, so the driver reads the bridge every few seconds and reports what it finds.
+ * Philips Hue, through the bridge's local HTTPS API v2, with the bridge's certificate verified.
+ * State is pushed by the bridge's event stream (see HueCache); commands go out through two pacers,
+ * one for lights and one for bridge rooms.
  */
 export class HueDriver extends Driver {
+  commandsPerSecond = 5;
   #bridge;
   #log;
-  #timer = null;
-  #polling = null;
-  #stopped = false;
+  #cache;
+  #writer;
   /** 'setup' | 'ok' | 'unreachable', and the message that goes with it. */
   #condition;
-  /** Whether the last read hit a bug, so it is logged once instead of on every poll. */
+  /** Whether the last read hit a bug, so it is logged once instead of on every read. */
   #buggy = false;
+  /** Whether failing requests have been logged, so recovery is logged once, and only after them. */
+  #failing = false;
   #listed = new Set();
-  #groups = {};
-  /** Light number -> clock time of the last command sent to it. */
-  #sentAt = new Map();
+  #searchTimer = null;
 
   /**
    * @param {object} deps
@@ -47,9 +46,18 @@ export class HueDriver extends Driver {
     super({ id: 'hue', name: 'Philips Hue', clock });
     this.#bridge = bridge;
     this.#log = logger;
+    this.#cache = new HueCache({ bridge, clock, logger });
+    this.#cache.on('read', ({ fresh }) => this.#read(fresh));
+    this.#cache.on('failed', (err) => this.#failed(err));
+    this.#cache.on('changed', ({ lights, gone }) => this.#changed(lights, gone));
+    this.#writer = new HueWriter({ bridge, cache: this.#cache, clock });
     this.#condition = this.#paired
       ? { status: 'unreachable', message: `Connecting to the Hue bridge at ${bridge.pairing.ip}.` }
       : this.#setup();
+  }
+
+  get busy() {
+    return this.#writer.busy;
   }
 
   get actions() {
@@ -71,63 +79,38 @@ export class HueDriver extends Driver {
     return { status, message, actions };
   }
 
-  /** Starts reading the bridge; the first read is not waited for, so a bridge that is away holds nothing up. */
+  /** Opens the event stream and reads the bridge; neither is waited for, so a bridge that is away holds nothing up. */
   async start() {
-    this.#stopped = false;
-    this.poll();
+    if (this.#paired) this.#cache.start();
   }
 
   async stop() {
-    this.#stopped = true;
-    this.clock.clearTimeout(this.#timer);
-    this.#timer = null;
+    this.#cache.stop();
+    this.clock.clearTimeout(this.#searchTimer);
+    this.#writer.clear(new DeviceError('The server is stopping'));
     this.#bridge.close();
   }
 
-  /** Reads the bridge now (and then on the usual schedule). Reads already under way are shared. */
-  poll() {
-    this.clock.clearTimeout(this.#timer);
-    this.#polling ??= this.#read()
-      .catch((err) =>
-        this.#log.error('Passing on what the bridge said failed', { error: err?.stack ?? String(err) }),
-      )
-      .finally(() => {
-        this.#polling = null;
-        if (!this.#stopped) this.#timer = this.clock.setTimeout(() => this.poll(), POLL_MS);
-      });
-    return this.#polling;
+  /** Reads the bridge in full now. Reads already under way are shared. */
+  async read() {
+    if (this.#paired) await this.#cache.read();
+    else this.#become(this.#setup());
   }
 
-  async set(nativeIds, change) {
-    const body = toHueState(change);
-    const failures = [];
-    await Promise.all(
-      nativeIds.map(async (nativeId) => {
-        this.#sentAt.set(nativeId, this.clock.now());
-        try {
-          await this.#bridge.request(`/lights/${encodeURIComponent(nativeId)}/state`, 'PUT', body);
-        } catch (error) {
-          failures.push({ nativeId, error });
-        }
-      }),
-    );
-    return failures;
+  set(nativeIds, change) {
+    return this.#writer.set(nativeIds, change);
   }
 
-  /** Deletes the light on the bridge, so it also leaves the Hue app. */
+  /** Deletes the light's fitting on the bridge, so it also leaves the Hue app. */
   async remove(nativeId) {
-    await this.#bridge.request(`/lights/${encodeURIComponent(nativeId)}`, 'DELETE');
+    const light = this.#cache.resources.get(nativeId);
+    if (light?.type !== 'light') throw new DeviceError(NOT_LISTED);
+    await this.#bridge.v2(`/device/${encodeURIComponent(light.owner.rid)}`, 'DELETE');
     this.#listed.delete(nativeId);
   }
 
   rooms() {
-    return Object.values(this.#groups)
-      .filter((group) => group.type === 'Room' || group.type === 'Zone')
-      .map((group) => ({
-        name: group.name,
-        type: group.type.toLowerCase(),
-        nativeIds: Array.isArray(group.lights) ? group.lights.map(String) : [],
-      }));
+    return groups(this.#cache.resources).map(({ name, type, nativeIds }) => ({ name, type, nativeIds }));
   }
 
   get #paired() {
@@ -144,50 +127,46 @@ export class HueDriver extends Driver {
     };
   }
 
-  async #read() {
+  /** A full read worked: reports the lights it may, and those the bridge no longer lists. */
+  #read(fresh) {
+    // Unpaired while the bridge was being read: what it said belongs to no pairing now.
     if (!this.#paired) return this.#become(this.#setup());
-    const startedAt = this.clock.now();
-    let sightings, groups;
+    let sightings;
     try {
-      const [lights, groupList] = await Promise.all([
-        this.#bridge.request('/lights'),
-        this.#bridge.request('/groups'),
-      ]);
-      sightings = this.#sightings(lights);
-      groups = groupList ?? {};
+      sightings = describeLights(this.#cache.resources);
     } catch (err) {
       return this.#failed(err);
     }
-    // Unpaired while the bridge was being read: what it said belongs to no pairing now.
-    if (!this.#paired) return this.#become(this.#setup());
-    if (this.#condition.status === 'unreachable') this.#log.info('Bridge requests work again');
+    if (this.#failing) this.#log.info('Bridge requests work again');
+    this.#failing = false;
     this.#buggy = false;
-    this.#groups = groups;
-
-    for (const sighting of sightings) {
-      // A command sent while this read was under way may not be in it yet.
-      if ((this.#sentAt.get(sighting.nativeId) ?? -Infinity) >= startedAt - SETTLE_MS) continue;
-      this.emit('device', sighting);
-    }
+    for (const sighting of sightings) if (fresh.has(sighting.nativeId)) this.emit('device', sighting);
     const listed = new Set(sightings.map((sighting) => sighting.nativeId));
     for (const nativeId of this.#listed) if (!listed.has(nativeId)) this.emit('gone', nativeId);
     this.#listed = listed;
-    this.#become({ status: 'ok', message: null });
+    this.#become({ status: 'ok', message: this.#searchTimer ? SEARCHING : null });
     this.emit('synced');
   }
 
-  /** @returns {import('../driver.js').DriverDevice[]} */
-  #sightings(lights) {
-    const known = addresses(lights);
-    return Object.entries(lights).map(([nativeId, light]) => ({
-      nativeId,
-      address: known.get(nativeId),
-      name: light.name,
-      parent: null,
-      reachable: light.state?.reachable !== false,
-      fades: { color: true, gradient: false },
-      ...describeLight(light),
-    }));
+  /** The event stream changed or removed lights. */
+  #changed(lights, gone) {
+    const resources = this.#cache.resources;
+    for (const nativeId of lights) {
+      const light = resources.get(nativeId);
+      if (light?.type !== 'light') continue;
+      let sighting;
+      try {
+        sighting = describeLight(light, resources);
+      } catch (err) {
+        return this.#failed(err);
+      }
+      this.#listed.add(nativeId);
+      this.emit('device', sighting);
+    }
+    for (const nativeId of gone) {
+      this.#listed.delete(nativeId);
+      this.emit('gone', nativeId);
+    }
   }
 
   #failed(err) {
@@ -197,9 +176,11 @@ export class HueDriver extends Driver {
       this.#buggy = true;
       return this.#become({ status: 'unreachable', message: BUG_MESSAGE });
     }
-    if (this.#condition.status !== 'unreachable') {
+    if (!this.#paired) return this.#become(this.#setup());
+    if (!this.#failing) {
       this.#log.warn('Bridge requests started failing', { error: err.message, ...certificateFields(err) });
     }
+    this.#failing = true;
     this.#become({
       status: 'unreachable',
       message: `${err.message.replace(/\.$/, '')}. If the bridge has a new address, enter it here.`,
@@ -215,28 +196,44 @@ export class HueDriver extends Driver {
   /** @param {unknown} ip bridge address, as a person typed it */
   async #pair(ip) {
     await this.#bridge.pair(ip);
-    await this.poll();
+    // The stream, if any, led to the old address.
+    this.#cache.stop();
+    this.#cache.start();
+    await this.#cache.read();
   }
 
   async #unpair() {
+    this.#cache.stop();
+    this.#cache.clear();
     this.#bridge.forget();
     this.#log.info('Forgot bridge pairing');
     this.#become(this.#setup());
   }
 
   /**
-   * Asks the bridge to look for bulbs that are not paired yet. It keeps looking for about
-   * 40 seconds; whatever it finds appears in a later read.
+   * Asks the bridge to look for lights that are not paired yet. It keeps looking for about
+   * 40 seconds; whatever it finds arrives on the event stream.
    */
   async #search() {
     try {
       // Touchlink pulls in the bulb closest to the bridge. Bulbs from other makers often
       // join no other way; Hue's own bulbs are found by the plain search that follows.
-      await this.#bridge.request('/config', 'PUT', { touchlink: true });
+      await this.#bridge.v1('/config', 'PUT', { touchlink: true });
     } catch (err) {
       this.#log.warn('Touchlink failed', { error: err.message });
     }
-    await this.#bridge.request('/lights', 'POST');
+    const discovery = ofType(this.#cache.resources, 'zigbee_device_discovery')[0];
+    if (!discovery)
+      throw new DeviceError('This Hue bridge cannot search for lights. Update it in the Hue app');
+    await this.#bridge.v2(`/zigbee_device_discovery/${encodeURIComponent(discovery.id)}`, 'PUT', {
+      action: { action_type: 'search' },
+    });
     this.#log.info('Started search for new lights');
+    this.clock.clearTimeout(this.#searchTimer);
+    this.#searchTimer = this.clock.setTimeout(() => {
+      this.#searchTimer = null;
+      if (this.#condition.message === SEARCHING) this.#become({ status: 'ok', message: null });
+    }, SEARCH_MS);
+    if (this.#condition.status === 'ok') this.#become({ status: 'ok', message: SEARCHING });
   }
 }

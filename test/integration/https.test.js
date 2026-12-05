@@ -8,6 +8,7 @@ import { before, test } from 'node:test';
 import { FakeBridge } from '../support/fake-bridge.js';
 import { API, startTestApp } from '../support/test-app.js';
 import { makeTestCertificates, TEST_BRIDGE_ID } from '../support/test-certs.js';
+import { until } from '../support/wait.js';
 
 const PAIR = `${API}/integrations/hue/pair`;
 const ACTIONS = `${API}/actions`;
@@ -73,7 +74,9 @@ test('a bridge whose certificate checks out is paired with and controlled over H
   );
   const command = await app.post(ACTIONS, { actions: [{ device: DESK, set: { on: false } }] });
   assert.equal(command.status, 200);
-  assert.equal(bridge.lights[1].state.on, false);
+  assert.equal(bridge.light(1).on.on, false);
+  await until(() => bridge.streams === 1);
+  assert.equal(bridge.streams, 1, 'the event stream is open over the same verified HTTPS');
 });
 
 test('pairing with a device whose certificate does not check out sends it nothing and says why', async (t) => {

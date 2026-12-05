@@ -10,42 +10,6 @@ export function rgbToHex(r, g, b) {
   return `#${channel(r)}${channel(g)}${channel(b)}`;
 }
 
-/** @param {number} h hue 0-1 @param {number} s saturation 0-1 @param {number} v value 0-1 */
-export function hsvToHex(h, s, v) {
-  const sector = Math.floor(h * 6);
-  const f = h * 6 - sector;
-  const p = v * (1 - s);
-  const q = v * (1 - f * s);
-  const t = v * (1 - (1 - f) * s);
-  const [r, g, b] = [
-    [v, t, p],
-    [q, v, p],
-    [p, v, t],
-    [p, q, v],
-    [t, p, v],
-    [v, p, q],
-  ][sector % 6];
-  return rgbToHex(r, g, b);
-}
-
-/** @returns {{h: number, s: number, v: number}} each 0-1 */
-export function hexToHsv(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  const r = ((n >> 16) & 255) / 255;
-  const g = ((n >> 8) & 255) / 255;
-  const b = (n & 255) / 255;
-  const max = Math.max(r, g, b);
-  const delta = max - Math.min(r, g, b);
-  let h = 0;
-  if (delta !== 0) {
-    if (max === r) h = ((g - b) / delta + 6) % 6;
-    else if (max === g) h = (b - r) / delta + 2;
-    else h = (r - g) / delta + 4;
-    h /= 6;
-  }
-  return { h, s: max === 0 ? 0 : delta / max, v: max };
-}
-
 /** CIE xy chromaticity (as used by Hue and Zigbee lights) to the closest sRGB colour at full brightness. */
 export function xyToHex(x, y) {
   if (!y) return '#ffffff';
@@ -63,6 +27,35 @@ export function xyToHex(x, y) {
   };
   return rgbToHex(...linear.map(gamma));
 }
+
+/** Hue reports xy to four decimals; more would only look like precision. */
+const XY_DECIMALS = 4;
+
+/**
+ * "#rrggbb" to CIE xy, through the same wide-gamut matrix as xyToHex (Signify's), so a colour sent
+ * and read back comes out within a step of itself. The bridge clamps it to what the lamp can show.
+ * @returns {{x: number, y: number}}
+ */
+export function hexToXy(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const linear = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
+    const v = c / 255;
+    return v > 0.04045 ? ((v + 0.055) / 1.055) ** 2.4 : v / 12.92;
+  });
+  const [r, g, b] = linear;
+  const X = r * 0.664511 + g * 0.154324 + b * 0.162028;
+  const Y = r * 0.283881 + g * 0.668433 + b * 0.047685;
+  const Z = r * 0.000088 + g * 0.07231 + b * 0.986039;
+  const sum = X + Y + Z;
+  // Black has no chromaticity; the white point stands in for it.
+  if (sum === 0) return { x: 0.3127, y: 0.329 };
+  const round = (v) => Number(v.toFixed(XY_DECIMALS));
+  return { x: round(X / sum), y: round(Y / sum) };
+}
+
+/** Kelvin and mirek (micro reciprocal degrees, what Hue and Zigbee speak) are each a million over the other. */
+export const kelvinToMirek = (kelvin) => Math.round(1e6 / kelvin);
+export const mirekToKelvin = (mirek) => Math.round(1e6 / mirek);
 
 // The same two whites the page previews with (see kelvinToCss in public/js/light-tile.js), in its
 // 0-255 channels. Keep them in step, or a tile changes colour when this value replaces the preview.

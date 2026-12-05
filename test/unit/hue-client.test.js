@@ -199,3 +199,62 @@ test('an answer that is not JSON, or far too large, is refused', async (t) => {
     kind: 'too-large',
   });
 });
+
+/** Opens the event stream and collects what it reports, until `done` resolves with how it ended. */
+function openStream(client, address) {
+  const events = [];
+  let opened = false;
+  const done = new Promise((resolve) => {
+    const stream = client.stream(
+      address,
+      TEST_BRIDGE_ID,
+      { path: '/eventstream/clip/v2', key: 'some-key' },
+      {
+        onOpen: () => (opened = true),
+        onEvent: (messages) => events.push(messages),
+        onClose: (error) => resolve(error),
+      },
+    );
+    assert.equal(typeof stream.close, 'function');
+  });
+  return { events, done, opened: () => opened };
+}
+
+test('the event stream sends the key only to the paired bridge, and passes on each event whole', async (t) => {
+  const bridge = await startServer(t, certs.bridge, (req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    // A comment, then one event split across two writes, then one with CRLF line ends.
+    res.write(': hi\n\nid: 1:0\ndata: [{"type":"update",');
+    res.write('"data":[{"id":"a"}]}]\n\n');
+    res.end('id: 2:0\r\ndata: [{"type":"delete","data":[]}]\r\n\r\ndata: not json\n\n');
+  });
+  const stream = openStream(newClient(t), bridge.address);
+  const ended = await stream.done;
+  assert.equal(stream.opened(), true);
+  assert.deepEqual(stream.events, [
+    [{ type: 'update', data: [{ id: 'a' }] }],
+    [{ type: 'delete', data: [] }],
+  ]);
+  assert.equal(ended.kind, 'connection');
+  assert.deepEqual(bridge.received[0].key, 'some-key');
+
+  const impostor = await startServer(t, certs.impostor);
+  const refused = openStream(newClient(t), impostor.address);
+  assert.equal((await refused.done).kind, 'identity');
+  assert.deepEqual(impostor.received, [], 'the key never reaches it');
+});
+
+test('an event stream the bridge refuses or redirects is closed at once', async (t) => {
+  for (const [status, kind] of [
+    [403, 'refused'],
+    [307, 'redirect'],
+  ]) {
+    const bridge = await startServer(t, certs.bridge, (req, res) => {
+      res.writeHead(status, { location: 'https://example.invalid/' });
+      res.end('{}');
+    });
+    const stream = openStream(newClient(t), bridge.address);
+    assert.equal((await stream.done).kind, kind);
+    assert.equal(stream.opened(), false);
+  }
+});

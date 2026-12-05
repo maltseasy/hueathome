@@ -1,5 +1,6 @@
 import { ConflictError, DeviceError, UnreachableError, ValidationError } from '../../errors.js';
-import { BridgeRequestError } from './hue-client.js';
+import { BridgeRequestError } from './bridge-request-error.js';
+import { certificateFields, errorText, isUsableKey, START_OF_TEXT } from './bridge-text.js';
 
 const ERROR_LINK_BUTTON_NOT_PRESSED = 101;
 const STORE_KEY = 'hue';
@@ -8,20 +9,9 @@ const UNANSWERED = new Set(['timeout', 'connection', 'busy']);
 /**
  * Host or IP with an optional port. No scheme, path or credentials fit, so the only URL pairing
  * can ask for is <address>/api. No host name is longer than 253 characters, and the address
- * is saved, sent with every poll and written to the log.
+ * is saved, sent with every request and written to the log.
  */
 const BRIDGE_ADDRESS = /^[a-z0-9.-]{1,253}(:\d{1,5})?$/i;
-/**
- * As much of a text from outside as is shown and logged: its first 200 characters. A bridge
- * explains an error in one short sentence, but whatever answers at an address could send megabytes.
- * The "u" flag counts an emoji as one character, so the cut never leaves half of one; "s" lets a
- * line break be one of the characters.
- */
-const START_OF_TEXT = /^.{0,200}/su;
-/** A bridge's key is about 40 characters. The limit stops another device having any amount of text saved. */
-const MAX_KEY_CHARS = 128;
-/** As a key these would be read as "this folder" and "the one above", moving requests out of /api/<key>. */
-const DOT_SEGMENTS = ['.', '..'];
 
 /**
  * The paired Hue bridge: pairing with it, remembering it, and the one way to send it a request.
@@ -119,30 +109,89 @@ export class BridgeConnection {
     this.#client.close();
   }
 
-  /** Calls the paired bridge's API and turns bridge-reported errors into exceptions. */
-  async request(path, method = 'GET', body) {
+  /**
+   * Calls the paired bridge's v1 API (pairing aside, only touchlink still needs it) and turns
+   * bridge-reported errors into exceptions.
+   */
+  v1(path, method = 'GET', body) {
+    const send = (ip, bridgeId, username) =>
+      this.#client.request(ip, bridgeId, {
+        path: `/api/${encodeURIComponent(username)}${path}`,
+        method,
+        body,
+      });
+    return this.#authorised(send, (data) => {
+      // The bridge answers 200 with a list of per-field results; none succeeding means the command failed.
+      if (Array.isArray(data) && data.length > 0 && !data.some((item) => item?.success)) {
+        throw new DeviceError(`The bridge refused: ${errorText(data[0]?.error) ?? 'no reason given'}`);
+      }
+      return data;
+    });
+  }
+
+  /**
+   * Calls the paired bridge's v2 API under /clip/v2/resource, the key in a header.
+   * @returns {Promise<object[]>} the answer's `data`
+   */
+  v2(path, method = 'GET', body) {
+    const send = (ip, bridgeId, key) =>
+      this.#client.request(ip, bridgeId, { path: `/clip/v2/resource${path}`, method, body, key });
+    return this.#authorised(send, (answer, ip) => {
+      const errors = Array.isArray(answer?.errors) ? answer.errors : [];
+      const data = Array.isArray(answer?.data) ? answer.data : undefined;
+      if (errors.length > 0 && !data?.length) {
+        throw new DeviceError(`The bridge refused: ${errorText(errors[0]) ?? 'no reason given'}`);
+      }
+      if (!data) throw new DeviceError(`The device at ${ip} did not respond like a Hue bridge`);
+      return data;
+    });
+  }
+
+  /**
+   * Opens the paired bridge's event stream. Failures, the bridge being away included, end in
+   * `onClose`, never in an exception.
+   * @param {Parameters<import('./hue-client.js').HueClient['stream']>[3]} handlers
+   * @returns {{close: () => void}}
+   */
+  events(handlers) {
+    let stream;
+    let closed = false;
+    const { ip, username } = this.pairing;
+    Promise.resolve(ip && username ? this.#bridgeId() : Promise.reject(new DeviceError('not paired')))
+      .then((bridgeId) => {
+        if (closed) return;
+        stream = this.#client.stream(ip, bridgeId, { path: '/eventstream/clip/v2', key: username }, handlers);
+      })
+      .catch((err) => {
+        if (!closed) handlers.onClose(err);
+      });
+    return {
+      close() {
+        closed = true;
+        stream?.close();
+      },
+    };
+  }
+
+  /**
+   * Runs a request to the paired bridge with its key, and keeps a learned bridge id once `check`
+   * has accepted the answer: a bridge that refuses the key has not proved it is ours.
+   */
+  async #authorised(send, check) {
     const { ip, username } = this.pairing;
     if (!ip || !username) throw new DeviceError('The Hue bridge is not paired yet');
-
     let bridgeId;
     const data = await this.#reach(
       async () => {
         bridgeId = await this.#bridgeId();
-        return this.#client.request(ip, bridgeId, {
-          path: `/api/${encodeURIComponent(username)}${path}`,
-          method,
-          body,
-        });
+        return send(ip, bridgeId, username);
       },
       ip,
       'the',
     );
-    // The bridge answers 200 with a list of per-field results; none succeeding means the command failed.
-    if (Array.isArray(data) && data.length > 0 && !data.some((item) => item?.success)) {
-      throw new DeviceError(`The bridge refused: ${errorText(data[0]?.error) ?? 'no reason given'}`);
-    }
+    const accepted = check(data, ip);
     this.#keepBridgeId(ip, username, bridgeId);
-    return data;
+    return accepted;
   }
 
   /**
@@ -193,36 +242,4 @@ export class BridgeConnection {
       throw new Failure(`Couldn't reach ${which} Hue bridge at ${address} (${err.reason})`, { cause: err });
     }
   }
-}
-
-/**
- * What a refused device presented, for the log: verified HTTPS on this API has little use in the
- * field yet, so a refusal must say enough to find out why. Names are cut like any text from outside.
- * @param {unknown} err a DeviceError from a request, or the BridgeRequestError behind it
- */
-export function certificateFields(err) {
-  const certificate = err?.certificate ?? err?.cause?.certificate;
-  if (!certificate) return {};
-  const name = (parts) =>
-    Object.entries(parts)
-      .map(([key, value]) => `${key}=${value}`)
-      .join(', ')
-      .match(START_OF_TEXT)[0];
-  return {
-    subject: name(certificate.subject),
-    issuer: name(certificate.issuer),
-    fingerprint: certificate.fingerprint,
-  };
-}
-
-/** Whether the key in a pairing reply is text that can be saved and can name one folder in a URL. */
-function isUsableKey(key) {
-  if (typeof key !== 'string' || !key.isWellFormed()) return false;
-  return key.length > 0 && key.length <= MAX_KEY_CHARS && !DOT_SEGMENTS.includes(key);
-}
-
-/** The explanation a device gave for an error, cut to a length fit to show and to log, if it gave one. */
-function errorText(error) {
-  const text = error?.description;
-  return typeof text === 'string' && text ? text.match(START_OF_TEXT)[0] : undefined;
 }

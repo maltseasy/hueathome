@@ -53,7 +53,7 @@ export async function startTestApp({ dataDir, ca, newId = counterIds(), waitForB
     },
   });
   await app.start();
-  if (waitForBridge) await hue.poll();
+  if (waitForBridge) await hue.read();
   const base = app.url;
 
   const request = async (pathname, options) => {
@@ -80,8 +80,8 @@ export async function startTestApp({ dataDir, ca, newId = counterIds(), waitForB
     delete: (pathname) => request(pathname, { method: 'DELETE' }),
     /** The snapshot, as GET /api/v1/state answers it. */
     state: async () => (await request(`${API}/state`)).body,
-    /** Reads the bridge now instead of waiting for the next poll. */
-    sync: () => hue.poll(),
+    /** Reads the bridge in full now, as it does at start and every five minutes. */
+    sync: () => hue.read(),
     /** Writes data files now, so a test can read them. */
     flush: () => app.flush(),
     /**

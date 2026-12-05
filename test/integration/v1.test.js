@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { FakeBridge } from '../support/fake-bridge.js';
+import { resourceId } from '../support/fake-hue-resources.js';
 import { FakeClock } from '../support/fake-clock.js';
 import { readEvents } from '../support/event-reader.js';
 import { API, startTestApp } from '../support/test-app.js';
@@ -17,6 +18,9 @@ const DESK = '000000000001';
 const CEILING = '000000000002';
 const PLUG = '000000000003';
 const BEDROOM = '000000000004';
+/** Where the fake bridge takes commands for light n, and for its Bedroom room. */
+const LIGHT = (n) => `/clip/v2/resource/light/${resourceId('light', n)}`;
+const BEDROOM_LIGHTS = `/clip/v2/resource/grouped_light/${resourceId('grouped_light', '10001')}`;
 
 /**
  * An existing install: data/config.json with the bridge paired and no home.json, as every install
@@ -62,7 +66,7 @@ test('an install paired before this version comes up with its lights, and the br
     name: 'Desk lamp',
     kind: 'light',
     integration: 'hue',
-    nativeId: '1',
+    nativeId: resourceId('light', 1),
     address: 'zigbee:0017880100000001',
     parent: null,
     capabilities: devices[0].capabilities,
@@ -127,7 +131,15 @@ test('a device action sends one command, answers per device, and the new state i
   });
   assert.deepEqual([res.status, res.body], [200, { results: [{ action: 0, device: DESK, ok: true }] }]);
   assert.deepEqual(bridge.puts, [
-    { path: '/lights/1/state', body: { transitiontime: 20, on: true, bri: 152, hue: 21845, sat: 254 } },
+    {
+      path: LIGHT(1),
+      body: {
+        dynamics: { duration: 2000 },
+        on: { on: true },
+        dimming: { brightness: 60 },
+        color: { xy: { x: 0.1724, y: 0.7468 } },
+      },
+    },
   ]);
   assert.deepEqual((await device(app, DESK)).state, {
     on: true,
@@ -156,13 +168,19 @@ test('a brightness or colour does not switch a light on: aimed at one that is of
   assert.deepEqual(bridge.puts, []);
 
   assert.equal((await act(app, { device: CEILING, set: { on: true, brightness: 40 } })).status, 200);
-  assert.deepEqual(bridge.puts[0].body, { transitiontime: 2, on: true, bri: 102 });
+  assert.deepEqual(bridge.puts[0].body, {
+    dynamics: { duration: 200 },
+    on: { on: true },
+    dimming: { brightness: 40 },
+  });
 });
 
 test('off is always sent, even to a light believed off', async (t) => {
   const { app, bridge } = await startPaired(t);
   assert.equal((await act(app, { device: CEILING, set: { on: false } })).status, 200);
-  assert.deepEqual(bridge.puts, [{ path: '/lights/2/state', body: { transitiontime: 2, on: false } }]);
+  assert.deepEqual(bridge.puts, [
+    { path: LIGHT(2), body: { dynamics: { duration: 200 }, on: { on: false } } },
+  ]);
 });
 
 test('a group action skips lights that are off and reports unreachable ones without sending to them', async (t) => {
@@ -183,7 +201,7 @@ test('a group action skips lights that are off and reports unreachable ones with
   ]);
   assert.deepEqual(
     bridge.puts.map((p) => p.path),
-    ['/lights/1/state'],
+    [LIGHT(1)],
     'Ceiling was off; the plug cannot dim and is away',
   );
 });
@@ -197,18 +215,49 @@ test('a group action whose every light is off is an empty success', async (t) =>
 
 test('"all" reaches every light but never a plug, and each takes only what it can', async (t) => {
   const { app, bridge } = await startPaired(t);
-  const res = await act(app, { group: 'all', set: { on: true, kelvin: 2000 } });
+  await app.post(`${API}/groups`, { name: 'Everything', type: 'zone', deviceIds: [DESK, PLUG] });
+  const res = await act(app, { group: 'all', set: { on: true, kelvin: 2000, transitionMs: 0 } });
   assert.deepEqual(
     res.body.results.map((r) => r.device),
     [DESK, CEILING],
   );
+  // Desk lamp and Ceiling are every reachable light of the bridge's Bedroom: one room command.
+  assert.deepEqual(bridge.puts, [
+    {
+      path: BEDROOM_LIGHTS,
+      body: { dynamics: { duration: 0 }, on: { on: true }, color_temperature: { mirek: 500 } },
+    },
+  ]);
+  assert.equal(bridge.light(2).color_temperature.mirek, 500);
+});
+
+test('a Change a room command cannot carry, or lights that are not a whole bridge room, go light by light', async (t) => {
+  const { app, bridge } = await startPaired(t);
+  await act(app, { group: BEDROOM, set: { on: true } });
+  bridge.puts.length = 0;
+  await app.post(`${API}/groups`, { name: 'Desk only', type: 'zone', deviceIds: [DESK] });
+  const zone = (await app.state()).groups.find((g) => g.name === 'Desk only').id;
+  await act(app, { group: zone, set: { brightness: 20 } });
   assert.deepEqual(
-    bridge.puts.map((p) => [p.path, p.body.ct]),
-    [
-      ['/lights/1/state', 500],
-      ['/lights/2/state', 500],
-    ],
+    bridge.puts.map((p) => p.path),
+    [LIGHT(1)],
   );
+});
+
+test('dimming a room goes as one command only while every light in it is on', async (t) => {
+  const { app, bridge } = await startPaired(t);
+  await act(app, { group: BEDROOM, set: { brightness: 30 } });
+  assert.deepEqual(
+    bridge.puts.map((p) => p.path),
+    [LIGHT(1)],
+    'Ceiling is off, so only Desk lamp is sent the brightness',
+  );
+  await act(app, { device: CEILING, set: { on: true } });
+  bridge.puts.length = 0;
+  await act(app, { group: BEDROOM, set: { brightness: 30 } });
+  assert.deepEqual(bridge.puts, [
+    { path: BEDROOM_LIGHTS, body: { dynamics: { duration: 200 }, dimming: { brightness: 30 } } },
+  ]);
 });
 
 test('actions run in order, and a later one sees what an earlier one did', async (t) => {
@@ -226,7 +275,11 @@ test('actions run in order, and a later one sees what an earlier one did', async
       [1, CEILING, true],
     ],
   );
-  assert.equal(bridge.puts.length, 3);
+  // The second action finds both lights on, so the room takes it as one command.
+  assert.deepEqual(
+    bridge.puts.map((p) => p.path),
+    [LIGHT(2), BEDROOM_LIGHTS],
+  );
 });
 
 test('a request with any bad action is refused whole, naming the field, and nothing is sent', async (t) => {
@@ -277,13 +330,13 @@ test('an action naming a device, group or scene that does not exist is 404 and s
 
 test('a light the bridge refuses is reported with its reason; partial failure is still a 200', async (t) => {
   const { app, bridge } = await startPaired(t);
-  delete bridge.lights[2];
+  bridge.forget(2);
   const res = await act(app, { device: CEILING, set: { on: true } });
   assert.equal(res.status, 502);
   assert.equal(res.body.error.code, 'device_refused');
-  assert.match(res.body.error.message, /The bridge refused: .*not available/);
+  assert.equal(res.body.error.message, 'The bridge refused: Not Found');
 
-  const both = await act(app, { group: 'all', set: { on: false } });
+  const both = await act(app, { device: DESK, set: { on: false } }, { device: CEILING, set: { on: false } });
   assert.equal(both.status, 200);
   assert.deepEqual(
     both.body.results.map((r) => r.ok),
@@ -330,7 +383,8 @@ test('deleting a device removes it from the bridge, from its rooms, and from the
   const { app, bridge } = await startPaired(t);
   const res = await app.delete(`${API}/devices/${DESK}`);
   assert.deepEqual([res.status, res.body], [204, '']);
-  assert.ok(bridge.received.includes('DELETE /api/fake-bridge-user/lights/1'));
+  assert.ok(bridge.received.includes(`DELETE /clip/v2/resource/device/${resourceId('device', 1)}`));
+  assert.equal(bridge.light(1), undefined);
   const { devices, groups } = await app.state();
   assert.deepEqual(
     devices.map((d) => d.id),
@@ -348,7 +402,7 @@ test('a device of an integration that is away is forgotten without asking it', a
   await app.sync();
   assert.equal((await app.delete(`${API}/devices/${DESK}`)).status, 204);
   bridge.offline = false;
-  assert.equal(bridge.lights[1].name, 'Desk lamp', 'still on the bridge');
+  assert.ok(bridge.light(1), 'still on the bridge');
 });
 
 // ---- groups ---------------------------------------------------------------------------
@@ -469,8 +523,8 @@ test('the stream tells of a light the bridge changes, of one it loses, and of th
   const stream = readEvents(`${app.base}${API}/events`);
   t.after(() => stream.close());
   await stream.opened;
-  bridge.lights[2].state.on = true;
-  await app.sync();
+  // Pushed by the bridge's event stream: nothing reads the bridge.
+  bridge.update(2, { on: { on: true } });
   await until(() => stream.changes().length >= 1);
   assert.deepEqual(stream.changes()[0].id, CEILING);
   assert.equal(stream.changes()[0].value.state.on, true);

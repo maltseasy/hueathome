@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clamp, hexToHsv, hsvToHex, kelvinToHex, rgbToHex, xyToHex } from '../../src/color.js';
+import {
+  clamp,
+  hexToXy,
+  kelvinToHex,
+  kelvinToMirek,
+  mirekToKelvin,
+  rgbToHex,
+  xyToHex,
+} from '../../src/color.js';
 
 const HEX = /^#[0-9a-f]{6}$/;
 const channels = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -17,33 +25,35 @@ test('rgbToHex pads and clamps', () => {
   assert.equal(rgbToHex(2, -1, 0.01), '#ff0003');
 });
 
-test('hsvToHex: primary colours and white', () => {
-  assert.equal(hsvToHex(0, 1, 1), '#ff0000');
-  assert.equal(hsvToHex(1 / 3, 1, 1), '#00ff00');
-  assert.equal(hsvToHex(2 / 3, 1, 1), '#0000ff');
-  assert.equal(hsvToHex(1, 1, 1), '#ff0000');
-  assert.equal(hsvToHex(0.4, 0, 1), '#ffffff');
-});
-
-test('hexToHsv round-trips through hsvToHex', () => {
+test('hexToXy and back comes out within one step per channel, for colours as the server keeps them', () => {
   for (const hex of [
     '#ff0000',
     '#00ff00',
     '#0000ff',
     '#ffaa00',
-    '#3cc8d8',
+    '#3cc8ff',
     '#9b5cff',
+    '#ff7a3d',
     '#ffffff',
-    '#808080',
   ]) {
-    const { h, s, v } = hexToHsv(hex);
-    assert.equal(hsvToHex(h, s, v), hex);
+    const { x, y } = hexToXy(hex);
+    const back = channels(xyToHex(x, y));
+    channels(hex).forEach((c, i) =>
+      assert.ok(Math.abs(back[i] - c) <= 1, `${hex} came back as ${xyToHex(x, y)}`),
+    );
   }
 });
 
-test('hexToHsv: black and grey have no saturation', () => {
-  assert.deepEqual(hexToHsv('#000000'), { h: 0, s: 0, v: 0 });
-  assert.equal(hexToHsv('#808080').s, 0);
+test('hexToXy: four decimals, as a bridge reports them, and white for black', () => {
+  assert.deepEqual(hexToXy('#ffffff'), { x: 0.3227, y: 0.329 });
+  assert.deepEqual(hexToXy('#000000'), { x: 0.3127, y: 0.329 });
+});
+
+test('kelvin and mirek convert both ways, rounded', () => {
+  assert.equal(kelvinToMirek(2000), 500);
+  assert.equal(kelvinToMirek(6500), 154);
+  assert.equal(mirekToKelvin(153), 6536);
+  assert.equal(mirekToKelvin(366), 2732);
 });
 
 test('xyToHex: gamut corners come out as the expected colour family', () => {

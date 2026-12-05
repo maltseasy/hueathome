@@ -26,41 +26,59 @@ if (!MODES.includes(mode)) {
   process.exit(1);
 }
 
-const colour = (name, on, bri, hue, sat) => ({
+const colour = (name, on, brightness, xy) => ({ name, on, brightness, mirek: null, xy });
+const white = (name, on, brightness, mirek, reachable = true) => ({
   name,
-  state: { on, bri, hue, sat, xy: [0.4, 0.4], ct: 300, colormode: 'hs', reachable: true },
+  kind: 'ambiance',
+  on,
+  brightness,
+  mirek,
+  reachable,
 });
-const white = (name, on, bri, ct, reachable = true) => ({
-  name,
-  state: { on, bri, ct, colormode: 'ct', reachable },
-});
-const plug = (name, on) => ({ name, state: { on, reachable: true } });
+const plug = (name, on) => ({ name, kind: 'plug', on });
+const EFFECTS = ['candle', 'fire', 'prism', 'sparkle', 'opal'];
 
 const bridge = new FakeBridge({
   // Nobody can press a fake link button: fail the first pairing attempt, then allow it.
   autoPressAfter: 1,
   lights: {
-    1: colour('Desk lamp', true, 200, 46000, 200),
-    2: colour('Shelf strip', true, 140, 56000, 220),
-    3: white('Ceiling', false, 254, 370),
-    4: white('Bedside left', true, 90, 450),
-    5: white('Bedside right', true, 90, 450),
-    6: colour('Reading light', false, 180, 8000, 140),
-    7: white('Pendant', true, 230, 250),
+    1: colour('Desk lamp', true, 80, { x: 0.1691, y: 0.0441 }),
+    2: {
+      ...colour('Shelf strip', true, 55, { x: 0.2621, y: 0.1128 }),
+      archetype: 'hue_lightstrip',
+      gradient: {
+        points: [
+          { x: 0.6402, y: 0.3305 },
+          { x: 0.2621, y: 0.1128 },
+          { x: 0.1691, y: 0.0441 },
+        ],
+      },
+      effects: EFFECTS,
+    },
+    3: white('Ceiling', false, 100, 370),
+    4: white('Bedside left', true, 35, 450),
+    5: white('Bedside right', true, 35, 450),
+    6: { ...colour('Reading light', true, 70, { x: 0.5267, y: 0.4133 }), effects: EFFECTS, effect: 'candle' },
+    7: white('Pendant', true, 90, 250),
     8: plug('Coffee machine', false),
-    9: white('Hallway', true, 127, 300, false),
+    9: white('Hallway', true, 50, 300, false),
     10: plug('Fan', true),
+    11: { name: 'Landing', kind: 'white', on: true, brightness: 60 },
   },
-  groups: {
-    1: { name: 'Office', type: 'Room', lights: ['1', '2', '3'], action: { on: true, bri: 200, ct: 300 } },
-    2: { name: 'Bedroom', type: 'Room', lights: ['4', '5', '6'], action: { on: true, bri: 90, ct: 450 } },
-    3: { name: 'Kitchen', type: 'Room', lights: ['7', '8'], action: { on: true, bri: 230, ct: 250 } },
-    4: { name: 'Upstairs', type: 'Zone', lights: ['4', '5', '6'], action: { on: true, bri: 90 } },
-    5: { name: 'Evening lights', type: 'Zone', lights: ['1', '2', '4', '5'], action: { on: true, bri: 120 } },
+  rooms: {
+    1: { name: 'Office', lights: [1, 2, 3] },
+    2: { name: 'Bedroom', lights: [4, 5, 6] },
+    3: { name: 'Kitchen', lights: [7, 8] },
+    4: { name: 'Hallway', lights: [9, 11] },
+    5: { name: 'Garage', lights: [] },
+  },
+  zones: {
+    1: { name: 'Upstairs', lights: [4, 5, 6] },
+    2: { name: 'Evening lights', lights: [1, 2, 4, 5] },
   },
 });
 // Something for "Add a light" to find.
-bridge.unpairedLights = { 11: white('New bulb', true, 254, 366) };
+bridge.unpairedLights = { 12: white('New bulb', true, 100, 366) };
 await bridge.start();
 
 const config = loadConfig({ ...process.env, PORT: process.env.PORT || '8788', HOST: '127.0.0.1' });

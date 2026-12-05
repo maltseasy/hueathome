@@ -5,6 +5,10 @@ import {
   isCertificateProblem,
   signifyRoots,
 } from './bridge-certificate.js';
+import { BridgeRequestError } from './bridge-request-error.js';
+import { openEventStream } from './hue-events.js';
+
+export { BridgeRequestError };
 
 /** A bridge answers in well under a second; one that takes longer than this is treated as away. */
 const REQUEST_TIMEOUT_MS = 5000;
@@ -14,26 +18,8 @@ const BUSY_RETRY_DELAY_MS = 300;
 const BUSY_STATUSES = new Set([429, 503]);
 /** The whole v2 resource list of a large home is about 1 MB. Whatever answers at an address could send without end. */
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
-/** Signify recommends few connections to a bridge; two lets a poll and a command run side by side. */
+/** Signify recommends at most three connections to a bridge: two here (a full read beside a command), and the event stream. */
 const MAX_SOCKETS = 2;
-
-/** A request to a bridge that failed. `reason` says how, in words that fit after "Couldn't reach … (". */
-export class BridgeRequestError extends Error {
-  /**
-   * @param {'timeout' | 'connection' | 'identity' | 'not-a-bridge' | 'redirect' | 'not-json' | 'too-large' | 'busy'} kind
-   * @param {string} reason
-   * @param {object} [options]
-   * @param {unknown} [options.cause]
-   * @param {object} [options.certificate] subject, issuer and fingerprint of what the address presented
-   */
-  constructor(kind, reason, { cause, certificate } = {}) {
-    super(reason, { cause });
-    this.name = 'BridgeRequestError';
-    this.kind = kind;
-    this.reason = reason;
-    this.certificate = certificate;
-  }
-}
 
 /**
  * Talks to Hue bridges over HTTPS and believes an answer only from the bridge it expects: the
@@ -128,6 +114,27 @@ export class HueClient {
         if (!(await this.#shouldRetry(err, attempt))) throw err;
       }
     }
+  }
+
+  /**
+   * Opens the bridge's event stream on a socket of its own, with the same certificate check and key.
+   * @param {string} address
+   * @param {string} bridgeId
+   * @param {{path: string, key: string}} request
+   * @param {Parameters<typeof openEventStream>[2]} handlers
+   */
+  stream(address, bridgeId, { path, key }, handlers) {
+    const { hostname, port } = splitAddress(address);
+    const options = {
+      host: hostname,
+      port,
+      path,
+      ca: this.#ca,
+      headers: { 'hue-application-key': key, accept: 'text/event-stream' },
+      servername: bridgeId.toLowerCase(),
+      checkServerIdentity: identityCheck(bridgeId),
+    };
+    return openEventStream(this.#transport, options, handlers);
   }
 
   /** Closes kept-alive connections so a stopping server does not wait on them. */

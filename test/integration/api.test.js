@@ -13,6 +13,7 @@ import { buildApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config.js';
 import { Logger } from '../../src/logger.js';
 import { FakeBridge } from '../support/fake-bridge.js';
+import { lightResources, resourceId } from '../support/fake-hue-resources.js';
 import { API, startTestApp } from '../support/test-app.js';
 import { TEST_BRIDGE_ID } from '../support/test-certs.js';
 
@@ -71,8 +72,11 @@ function savePairing(dataDir, pairing) {
 
 /** The id a device from startOtherDevice reports at /api/config, so that it gets past the first check. */
 const OTHER_DEVICE_ID = '001788FFFE00AAAA';
-/** What startOtherDevice answers to GET /api/<key>/lights unless told otherwise: one light. */
-const ONE_LIGHT = { 1: { name: 'Lamp', state: { on: true, bri: 100, reachable: true } } };
+/** A v2 resource list with one light, as GET /clip/v2/resource answers it. */
+const listing = (...resources) => ({ errors: [], data: resources });
+const lamp = lightResources(1, { name: 'Lamp', on: true });
+const ONE_LIGHT = listing(lamp.device, lamp.connectivity, lamp.light);
+const EVENT_STREAM = 'GET /eventstream/clip/v2';
 
 /**
  * Starts something on the network that is not the fake bridge, for as long as the test runs.
@@ -84,6 +88,8 @@ async function startOtherDevice(t, answer, { reportsId = true } = {}) {
   const requests = [];
   const server = http.createServer((req, res) => {
     requests.push(`${req.method} ${req.url}`);
+    // An event stream is held open without a word, as a bridge with nothing to tell does.
+    if (`${req.method} ${req.url}` === EVENT_STREAM) return;
     const identifies = reportsId && req.method === 'GET' && req.url === '/api/config';
     const {
       status = 200,
@@ -102,12 +108,11 @@ async function startOtherDevice(t, answer, { reportsId = true } = {}) {
   return { address: `127.0.0.1:${server.address().port}`, requests };
 }
 
-/** A device that pairs with key "some-key", lists ONE_LIGHT and no groups, and answers commands with `command`. */
-function pairsThenAnswers(command) {
+/** A device that pairs with key "some-key", lists ONE_LIGHT, and answers commands with `command`. */
+function pairsThenAnswers(command, lists = () => ONE_LIGHT) {
   return (method, url) => {
     if (method === 'POST' && url === '/api') return { json: [{ success: { username: 'some-key' } }] };
-    if (method === 'GET' && url === '/api/some-key/lights') return { json: ONE_LIGHT };
-    if (method === 'GET' && url === '/api/some-key/groups') return { json: {} };
+    if (method === 'GET' && url === '/clip/v2/resource') return { json: lists() };
     return command(method, url);
   };
 }
@@ -245,15 +250,15 @@ test('pairing with a device that answers but is not a Hue bridge says so', async
 });
 
 test('an error text a device sends is cut short before it is shown or logged', async (t) => {
-  const refusal = { json: [{ error: { type: 7, description: 'x'.repeat(50_000) } }] };
+  const description = 'x'.repeat(50_000);
   let acceptsPairing = false;
   let listsLights = true;
   const device = await startOtherDevice(t, (method, url) => {
     if (acceptsPairing && method === 'POST' && url === '/api')
       return { json: [{ success: { username: 'k' } }] };
-    if (listsLights && method === 'GET' && url === '/api/k/lights') return { json: ONE_LIGHT };
-    if (listsLights && method === 'GET' && url === '/api/k/groups') return { json: {} };
-    return refusal;
+    if (method === 'POST') return { json: [{ error: { type: 7, description } }] };
+    if (listsLights && method === 'GET' && url === '/clip/v2/resource') return { json: ONE_LIGHT };
+    return { status: 400, json: { errors: [{ description }], data: [] } };
   });
 
   const atPairing = await app.post(PAIR, { ip: device.address });
@@ -300,7 +305,7 @@ test('a command refused without a reason says that none was given', async (t) =>
   assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
 
   // The first is a bridge's refusal with the reason left out; the second no bridge sends at all.
-  for (refusal of [[{ error: { type: 7 } }], [null]]) {
+  for (refusal of [{ errors: [{}], data: [] }, { errors: [null] }]) {
     const res = await act({ device: await firstDevice(), set: { on: true } });
     assert.equal(res.status, 502, JSON.stringify(refusal));
     assert.equal(res.body.error.message, 'The bridge refused: no reason given');
@@ -309,39 +314,42 @@ test('a command refused without a reason says that none was given', async (t) =>
   assert.equal(logged(/ERROR/).length, 0, 'an odd reply from a paired device is not a server bug');
 });
 
-test('whatever key a device hands out at pairing, later requests stay under /api/<key>', async (t) => {
-  const device = await startOtherDevice(t, (method, url) =>
-    method === 'POST' && url === '/api'
-      ? { json: [{ success: { username: '../elsewhere/x?y=' } }] }
-      : { json: {} },
-  );
-  assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
-  assert.equal((await hue()).status, 'ok');
-  assert.deepEqual(device.requests.sort(), [
-    'GET /api/..%2Felsewhere%2Fx%3Fy%3D/groups',
-    'GET /api/..%2Felsewhere%2Fx%3Fy%3D/lights',
-    'GET /api/config',
-    'POST /api',
-  ]);
-});
-
-test('whatever native id a device lists, a command stays on that one light of the bridge', async (t) => {
-  const odd = { '../../config': ONE_LIGHT[1], '1?x=#': ONE_LIGHT[1] };
+test('whatever key a device hands out at pairing, later requests stay where they were meant to go', async (t) => {
   const device = await startOtherDevice(t, (method, url) => {
-    if (method === 'POST' && url === '/api') return { json: [{ success: { username: 'some-key' } }] };
-    if (url === '/api/some-key/lights') return { json: odd };
-    if (url === '/api/some-key/groups') return { json: {} };
+    if (method === 'POST' && url === '/api')
+      return { json: [{ success: { username: '../elsewhere/x?y=' } }] };
+    if (url === '/clip/v2/resource') return { json: listing() };
     return { json: [{ success: {} }] };
   });
   assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
-  const ids = (await app.state()).devices.map((d) => d.id);
-  assert.equal(
-    (await app.post(ACTIONS, { actions: ids.map((id) => ({ device: id, set: { on: true } })) })).status,
-    200,
+  assert.equal((await hue()).status, 'ok');
+  assert.equal((await app.post(SEARCH)).status, 502, 'this device lists no way to search');
+  assert.deepEqual(device.requests.sort(), [
+    'GET /api/config',
+    'GET /clip/v2/resource',
+    EVENT_STREAM,
+    'POST /api',
+    'PUT /api/..%2Felsewhere%2Fx%3Fy%3D/config',
+  ]);
+});
+
+test('a light whose id could leave its path is not listed, so no command can carry that id', async (t) => {
+  const withId = (id) => ({ ...lamp.light, id });
+  const odd = listing(lamp.device, withId('..'), withId('../../config'), withId('1?x=#'), lamp.light);
+  const device = await startOtherDevice(
+    t,
+    pairsThenAnswers(
+      () => ({ json: listing({ rid: lamp.light.id, rtype: 'light' }) }),
+      () => odd,
+    ),
   );
+  assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
+  const ids = (await app.state()).devices.map((d) => d.id);
+  assert.equal(ids.length, 1);
+  assert.equal((await act({ device: ids[0], set: { on: true } })).status, 200);
   assert.deepEqual(
     device.requests.filter((r) => r.startsWith('PUT')),
-    ['PUT /api/some-key/lights/..%2F..%2Fconfig/state', 'PUT /api/some-key/lights/1%3Fx%3D%23/state'],
+    [`PUT /clip/v2/resource/light/${lamp.light.id}`],
   );
 });
 
@@ -674,22 +682,28 @@ test('unpairing forgets the bridge but keeps its lights, listed as unreachable',
 
 // ---- adding lights --------------------------------------------------------------------
 
-const newBulb = () => ({ name: 'New bulb', state: { on: true, bri: 254, reachable: true } });
-
-test('searching for new lights starts a bridge search, and what it finds is added', async (t) => {
+test('searching for new lights starts a bridge search, says how to help it, and what it finds is added', async (t) => {
   await pair();
-  bridge.unpairedLights = { 7: newBulb() };
-  t.after(() => delete bridge.lights[7]);
+  bridge.unpairedLights = { 7: { name: 'New bulb', on: true } };
+  t.after(() => bridge.forget(7));
 
   const res = await app.post(SEARCH);
   assert.deepEqual([res.status, res.body], [200, { ok: true }]);
   assert.equal(bridge.searches, 1);
-  assert.deepEqual(bridge.puts, [{ path: '/config', body: { touchlink: true } }]);
+  assert.deepEqual(bridge.puts, [
+    { path: '/config', body: { touchlink: true } },
+    {
+      path: `/clip/v2/resource/zigbee_device_discovery/${resourceId('zigbee_device_discovery', 1)}`,
+      body: { action: { action_type: 'search' } },
+    },
+  ]);
   assert.equal(logged(/INFO {2}\[hue\] Started search for new lights/).length, 1);
+  assert.match((await hue()).message, /Keep the new light switched on and near the bridge/);
 
-  await app.sync();
-  const { devices } = await app.state();
-  assert.ok(devices.some((device) => device.name === 'New bulb' && device.reachable));
+  // Pushed by the event stream as the bridge finds it.
+  const found = async () => (await app.state()).devices.some((d) => d.name === 'New bulb' && d.reachable);
+  for (let tries = 0; tries < 100 && !(await found()); tries++) await pause(10);
+  assert.ok(await found());
 });
 
 test('a bridge that refuses touchlink still searches, and the refusal is logged', async () => {
@@ -1066,17 +1080,16 @@ test('when the bridge comes back, its lights are reachable again and that is log
 });
 
 test('a driver bug is kept off the page and logged once with its stack, not on every poll', async (t) => {
-  let lights = { 1: null };
-  const device = await startOtherDevice(
+  // A gradient point without a colour: no bridge sends that, and the driver does not expect it.
+  const broken = listing(lamp.device, { ...lamp.light, gradient: { points: [null] } });
+  let lights = broken;
+  const odd = await startOtherDevice(
     t,
-    pairsThenAnswers(() => ({ json: {} })),
+    pairsThenAnswers(
+      () => ({ json: {} }),
+      () => lights,
+    ),
   );
-  const odd = await startOtherDevice(t, (method, url) =>
-    url.endsWith('/lights') && method === 'GET'
-      ? { json: lights }
-      : pairsThenAnswers(() => ({ json: {} }))(method, url),
-  );
-  assert.ok(device);
   await app.post(PAIR, { ip: odd.address });
   const bugsLogged = () => logged(/ERROR \[hue\] Reading the bridge failed unexpectedly/);
 
@@ -1092,20 +1105,18 @@ test('a driver bug is kept off the page and logged once with its stack, not on e
   lights = ONE_LIGHT;
   await app.sync();
   assert.equal((await hue()).status, 'ok');
-  lights = { 1: null };
+  lights = broken;
   await app.sync();
   assert.equal(bugsLogged().length, 2, 'logged again when it comes back after working');
 });
 
 test('lights and rooms a bridge lists without a name get one, and state still loads', async (t) => {
-  const state = { on: true, bri: 100, reachable: true };
   const odd = new FakeBridge({
-    lights: { 1: { state }, 2: { state }, 3: { name: 7, state }, 4: { name: '\u001b[2J', state } },
-    groups: {
-      1: { type: 'Room', lights: ['1'], action: { on: true } },
-      2: { type: 'Zone', lights: ['2'], action: { on: true } },
-    },
+    lights: { 1: {}, 2: { name: '' }, 3: { name: 7 }, 4: { name: '\u001b[2J' } },
+    rooms: { 1: { lights: [1] } },
+    zones: { 1: { name: null, lights: [2] } },
   });
+  for (const n of [1, 2]) odd.light(n).metadata = {};
   await odd.start();
   t.after(() => odd.stop());
   odd.linkButtonPressed = true;
@@ -1125,16 +1136,26 @@ test('lights and rooms a bridge lists without a name get one, and state still lo
 });
 
 test('a room a bridge lists without its lights is imported with no lights', async (t) => {
-  const room = { name: 'Den', type: 'Room', action: { on: true } };
-  const groups = {
-    1: room,
-    2: { ...room, lights: null },
-    3: { ...room, lights: 5 },
-    4: { ...room, lights: {} },
-    5: { ...room, lights: [1] },
-  };
-  const device = await startOtherDevice(t, (method, url) =>
-    url === '/api/some-key/groups' ? { json: groups } : pairsThenAnswers(() => ({ json: {} }))(method, url),
+  const room = (n, children) => ({
+    id: resourceId('room', n),
+    metadata: { name: 'Den' },
+    children,
+    type: 'room',
+  });
+  const device = await startOtherDevice(
+    t,
+    pairsThenAnswers(
+      () => ({ json: {} }),
+      () =>
+        listing(
+          ...ONE_LIGHT.data,
+          room(1),
+          room(2, null),
+          room(3, 5),
+          room(4, {}),
+          room(5, [{ rid: lamp.device.id, rtype: 'device' }]),
+        ),
+    ),
   );
   assert.equal((await app.post(PAIR, { ip: device.address })).status, 200);
 
