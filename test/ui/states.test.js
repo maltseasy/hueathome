@@ -76,6 +76,14 @@ test('not paired: shows only the pairing card', async () => {
   const p = await mount(unpaired());
   assert.ok(p.visible(p.$('.card-pairing')));
   assert.equal(p.$('.card-pairing h2').textContent, 'Connect your Hue Bridge');
+  assert.deepEqual(p.texts('.card-pairing .steps li'), [
+    "Type the bridge's IP address below. The Hue app shows it in its settings, with your bridge's details.",
+    'Press the round link button on top of the bridge.',
+    'Within 30 seconds, tap Pair.',
+  ]);
+  assert.equal(p.$('.card-pairing .field-label').textContent, 'Bridge IP address');
+  assert.equal(p.$('#bridge-ip').placeholder, 'For example 192.168.1.20');
+  assert.doesNotMatch(p.$('.card-pairing').textContent, /optional|automatically|blank/i);
   assert.equal(p.$('#loading').hidden, true);
   assert.equal(p.visible(p.$('.card-problem')), false);
   assert.equal(p.$$('.notice:not([hidden])').length, 0);

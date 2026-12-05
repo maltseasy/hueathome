@@ -34,7 +34,7 @@ beforeEach(async () => {
   bridge.searches = 0;
   bridge.refuseTouchlink = false;
   bridge.received.length = 0;
-  app = await startTestApp({ discoveryUrl: bridge.discoveryUrl });
+  app = await startTestApp();
 });
 afterEach(() => app.stop());
 
@@ -327,16 +327,6 @@ test('pairing rejects an address longer than any host name, and repeats back onl
   assert.equal((await app.post(PAIR, { ip: withHostOf(253) })).status, 200);
 });
 
-test('what discovery found is refused like any other bad address when it is not text', async (t) => {
-  const discovery = await startOtherDevice(t, () => ({ json: [{ internalipaddress: { odd: true } }] }));
-  const misled = await startTestApp({ discoveryUrl: `http://${discovery.address}/discovery` });
-  t.after(() => misled.stop());
-
-  const res = await misled.post(PAIR, {});
-  assert.equal(res.status, 400);
-  assert.match(res.body.error, /not a valid address/);
-});
-
 test('pairing does not follow a redirect, and keeps the pairing it had', async (t) => {
   await pair();
   const elsewhere = await startOtherDevice(t, () => ({ json: [{ success: { username: 'someone-else' } }] }));
@@ -436,25 +426,18 @@ test('a pairing saved without the bridge id learns it on first use, once, and ke
   assert.equal(bridge.received.filter((request) => request === 'GET /api/config').length, 1);
 });
 
-test('pairing with no address finds the bridge automatically', async () => {
+test('pairing with no address asks for it, says where to find it, and contacts nothing', async () => {
   bridge.linkButtonPressed = true;
-  for (const body of [{}, { ip: '' }, { ip: '   ' }]) {
+  for (const body of [{}, { ip: '' }, { ip: '   ' }, { ip: null }]) {
     const res = await app.post(PAIR, body);
-    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.status, 400, JSON.stringify(body));
+    assert.equal(
+      res.body.error,
+      "Enter the bridge's IP address. The Hue app shows it in its settings, with your bridge's details",
+    );
   }
-  assert.equal((await app.get('/api/state')).body.drivers[0].ip, bridge.address);
-  assert.ok(logged(/\[hue\] Discovered bridge/).length >= 1);
-});
-
-test('pairing with no address when discovery fails asks for the address', async () => {
-  const lost = await startTestApp({ discoveryUrl: 'http://127.0.0.1:1/discovery' });
-  try {
-    const res = await lost.post(PAIR, {});
-    assert.equal(res.status, 502);
-    assert.match(res.body.error, /Couldn't find a bridge automatically/);
-  } finally {
-    await lost.stop();
-  }
+  assert.deepEqual(bridge.received, []);
+  assert.equal((await app.get('/api/state')).body.drivers[0].configured, false);
 });
 
 test('pairing survives a restart', async () => {

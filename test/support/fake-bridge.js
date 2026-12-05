@@ -32,7 +32,7 @@ const defaultGroups = () => ({
 
 /**
  * Stands in for a real Hue bridge: speaks just enough of its local v1 API for
- * the tests and for `npm run demo`. Also answers bridge discovery at /discovery.
+ * the tests and for `npm run demo`.
  * Plain HTTP unless given a certificate, from test-certs.js, to serve HTTPS as a real bridge does.
  */
 export class FakeBridge {
@@ -84,10 +84,6 @@ export class FakeBridge {
     return `127.0.0.1:${this.#server.address().port}`;
   }
 
-  get discoveryUrl() {
-    return `http://${this.address}/discovery`;
-  }
-
   start(port = 0) {
     return new Promise((resolve) => this.#server.listen(port, '127.0.0.1', resolve));
   }
@@ -116,9 +112,6 @@ export class FakeBridge {
   #respond(method, url, body) {
     const error = (type, description) => [{ error: { type, address: url, description } }];
 
-    if (method === 'GET' && url === '/discovery') {
-      return [{ id: 'fakebridge', internalipaddress: this.address }];
-    }
     // Answered to anyone, as a real bridge does: how a client learns which bridge it reached.
     if (method === 'GET' && url === '/api/config') {
       return { name: 'Hue Bridge', bridgeid: this.bridgeId, modelid: 'BSB002', apiversion: '1.78.0' };

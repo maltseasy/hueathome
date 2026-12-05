@@ -6,7 +6,7 @@ export class PairingCard {
     type: 'text',
     class: 'text-input',
     id: 'bridge-ip',
-    placeholder: 'Found automatically if left blank',
+    placeholder: 'For example 192.168.1.20',
     autocomplete: 'off',
     attrs: { inputmode: 'decimal', autocapitalize: 'off', spellcheck: 'false' },
   });
@@ -23,11 +23,15 @@ export class PairingCard {
     const form = h('form', { class: 'card card-pairing', hidden: true }, [
       h('h2', { textContent: 'Connect your Hue Bridge' }),
       h('ol', { class: 'steps' }, [
+        h('li', {
+          textContent:
+            "Type the bridge's IP address below. The Hue app shows it in its settings, with your bridge's details.",
+        }),
         h('li', { textContent: 'Press the round link button on top of the bridge.' }),
         h('li', { textContent: 'Within 30 seconds, tap Pair.' }),
       ]),
       h('label', { class: 'field' }, [
-        h('span', { class: 'field-label', textContent: 'Bridge IP address (optional)' }),
+        h('span', { class: 'field-label', textContent: 'Bridge IP address' }),
         this.#input,
       ]),
       this.#button,

@@ -23,12 +23,9 @@ npm start
 ```
 
 Then open `http://<this-computer's-tailscale-name>:8787` from any device on your tailnet (the server
-prints the exact addresses when it starts). The first time, press the link button on the bridge and tap
+prints the exact addresses when it starts). The first time, type the bridge's IP address (the Hue app
+shows it in its settings, with your bridge's details), press the link button on the bridge and tap
 **Pair**.
-
-If you leave the "Bridge IP address" box blank when pairing, the server finds the bridge by asking
-Philips' discovery service (`discovery.meethue.com`). That is the only request it sends to the internet
-on its own; type the bridge's IP address instead to keep everything on your network.
 
 | Variable    | Default   | Meaning                                      |
 | ----------- | --------- | -------------------------------------------- |
@@ -42,7 +39,8 @@ on its own; type the bridge's IP address instead to keep everything on your netw
 There is no login. By default the server listens on every network interface, so anyone on your home
 network or tailnet can open the page and do everything it offers: control, rename and add lights, forget
 the bridge pairing and pair again. Pairing sends requests to whatever address is given, so they can
-also make this computer contact any address it can reach. Set `HOST` to this computer's Tailscale IP to
+also make this computer contact any address it can reach. Apart from that address, the server contacts
+nothing: it sends no request to the internet on its own. Set `HOST` to this computer's Tailscale IP to
 limit it to the tailnet. Traffic is plain HTTP: do not forward the port to the internet.
 
 Requests that another website makes through a browser on your network are refused. The server answers
@@ -100,8 +98,9 @@ The dev tools need a newer Node.js than the server does: 22.22.2 or later in the
 later in the 24 line, or 26 and up (the range jsdom supports).
 
 `npm run demo -- unpaired` shows the first-run pairing screen and `npm run demo -- broken` shows an
-unreachable bridge. A fake bridge has no link button to press, so in the unpaired demo the first
-**Pair** answers with the "press the link button" message and the second one pairs.
+unreachable bridge. The demo prints the fake bridge's address (`bridge=127.0.0.1:<port>`) to type in. A
+fake bridge has no link button to press, so in the unpaired demo the first **Pair** answers with the
+"press the link button" message and the second one pairs.
 
 How the code is organised, and the rules it follows, are in [CLAUDE.md](CLAUDE.md).
 

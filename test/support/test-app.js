@@ -18,12 +18,11 @@ import { Logger } from '../../src/logger.js';
  * Log lines are collected in `logs` instead of being printed.
  *
  * @param {object} [options]
- * @param {string} [options.discoveryUrl] where the Hue driver looks for bridges
  * @param {string} [options.dataDir] reuse a folder, e.g. to simulate a restart
  * @param {string[]} [options.ca] talk to bridges over verified HTTPS, trusting these roots,
  *   instead of over the plain HTTP the fake bridge speaks by default
  */
-export async function startTestApp({ discoveryUrl, dataDir, ca } = {}) {
+export async function startTestApp({ dataDir, ca } = {}) {
   const ownsDataDir = !dataDir;
   dataDir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'hueathome-test-'));
   const logs = [];
@@ -31,7 +30,7 @@ export async function startTestApp({ discoveryUrl, dataDir, ca } = {}) {
 
   const store = new ConfigStore(dataDir);
   const client = ca ? new HueClient({ ca }) : new HueClient({ transport: http });
-  const drivers = [new HueDriver({ store, logger: logger.child('hue'), client, discoveryUrl })];
+  const drivers = [new HueDriver({ store, logger: logger.child('hue'), client })];
   const hub = new DeviceHub({ drivers, logger: logger.child('hub') });
   const server = createHttpServer({ hub, logger: logger.child('http'), publicDir: loadConfig({}).publicDir });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

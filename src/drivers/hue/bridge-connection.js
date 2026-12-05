@@ -1,8 +1,6 @@
 import { DeviceError, ValidationError } from '../../errors.js';
 import { BridgeRequestError } from './hue-client.js';
 
-const REQUEST_TIMEOUT_MS = 5000;
-const DISCOVERY_URL = 'https://discovery.meethue.com';
 const ERROR_LINK_BUTTON_NOT_PRESSED = 101;
 const STORE_KEY = 'hue';
 /**
@@ -31,8 +29,6 @@ export class BridgeConnection {
   #store;
   #log;
   #client;
-  #fetch;
-  #discoveryUrl;
   /** While an older pairing's bridge id is being learned, so requests side by side share one lookup. */
   #learning;
 
@@ -41,15 +37,11 @@ export class BridgeConnection {
    * @param {import('../../config-store.js').ConfigStore} deps.store
    * @param {import('../../logger.js').Logger} deps.logger
    * @param {import('./hue-client.js').HueClient} deps.client
-   * @param {typeof fetch} [deps.fetch] only for the discovery lookup
-   * @param {string} [deps.discoveryUrl]
    */
-  constructor({ store, logger, client, fetch = globalThis.fetch, discoveryUrl = DISCOVERY_URL }) {
+  constructor({ store, logger, client }) {
     this.#store = store;
     this.#log = logger;
     this.#client = client;
-    this.#fetch = fetch;
-    this.#discoveryUrl = discoveryUrl;
   }
 
   /** What is saved about the paired bridge; empty when there is none. */
@@ -60,13 +52,19 @@ export class BridgeConnection {
   /**
    * Registers this app with the bridge. The bridge only agrees for 30 seconds
    * after its link button is pressed.
-   * @param {string} [ip] bridge address; found automatically when blank
+   * @param {unknown} ip bridge address, as a person typed it
    */
   async pair(ip) {
-    const address = typeof ip === 'string' && ip.trim() ? ip.trim() : await this.#discover();
+    const address = typeof ip === 'string' ? ip.trim() : '';
+    if (!address) {
+      // Where the app keeps it has moved between versions; "settings" and "details" have stayed.
+      throw new ValidationError(
+        "Enter the bridge's IP address. The Hue app shows it in its settings, with your bridge's details",
+      );
+    }
     if (!BRIDGE_ADDRESS.test(address)) {
-      // What discovery found need not be text, and only the start of a long address is repeated back.
-      const shown = String(address).match(START_OF_TEXT)[0];
+      // Only the start of a long address is repeated back.
+      const shown = address.match(START_OF_TEXT)[0];
       throw new ValidationError(`"${shown}" is not a valid address. Use something like 192.168.1.20`);
     }
 
@@ -170,38 +168,6 @@ export class BridgeConnection {
       throw new DeviceError(`Couldn't reach ${which} Hue bridge at ${address} (${err.reason})`, {
         cause: err,
       });
-    }
-  }
-
-  async #discover() {
-    let bridges = [];
-    try {
-      // Philips' own service, at an address no request can choose, so it may send us on.
-      bridges = await this.#requestJson(this.#discoveryUrl, { redirect: 'follow' });
-    } catch (err) {
-      this.#log.warn('Bridge discovery failed', { error: err.message });
-    }
-    const ip = Array.isArray(bridges) ? bridges[0]?.internalipaddress : undefined;
-    if (!ip) {
-      throw new DeviceError("Couldn't find a bridge automatically. Enter its IP address and try again");
-    }
-    this.#log.info('Discovered bridge', { ip });
-    return ip;
-  }
-
-  async #requestJson(url, { unreachable = 'Request failed', ...options }) {
-    try {
-      const response = await this.#fetch(url, {
-        // A bridge never redirects. Following one would let whatever answers at a pairing
-        // address send this server's requests to any URL it can reach.
-        redirect: 'error',
-        ...options,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      return await response.json();
-    } catch (err) {
-      const reason = err.name === 'TimeoutError' ? 'no response in time' : 'connection failed';
-      throw new DeviceError(`${unreachable} (${reason})`, { cause: err });
     }
   }
 }

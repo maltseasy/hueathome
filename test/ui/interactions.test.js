@@ -32,11 +32,17 @@ test('Pair sends the typed address, trimmed', async () => {
   ]);
 });
 
-test('Pair with the box left empty lets the server find the bridge', async () => {
+test('Pair with the box left empty shows what the server says: where to find the address', async () => {
   const p = await mount(unpaired());
+  const askForIt =
+    "Enter the bridge's IP address. The Hue app shows it in its settings, with your bridge's details";
+  p.api.onAction = () => {
+    throw new Error(askForIt);
+  };
   p.submit(p.$('.card-pairing'));
-  await tick();
+  await tick(5);
   assert.deepEqual(p.api.calls[0].body, { ip: '' });
+  assert.equal(p.$('.card-pairing .message').textContent, askForIt);
 });
 
 test('pressing Enter in the box pairs without reloading the page', async () => {

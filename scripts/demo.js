@@ -77,12 +77,7 @@ if (mode === 'broken') store.set('hue', { ip: '127.0.0.1:1', ...pairing });
 
 // node:http, because the fake bridge speaks plain HTTP.
 const client = new HueClient({ transport: http });
-const driver = new HueDriver({
-  store,
-  logger: logger.child('hue'),
-  client,
-  discoveryUrl: bridge.discoveryUrl,
-});
+const driver = new HueDriver({ store, logger: logger.child('hue'), client });
 const hub = new DeviceHub({ drivers: [driver], logger: logger.child('hub') });
 const server = createHttpServer({ hub, logger: logger.child('http'), publicDir: config.publicDir });
 
@@ -93,7 +88,12 @@ server.on('error', (err) => {
 });
 
 server.listen(config.port, '127.0.0.1', () => {
-  logger.info('Demo is running against a fake bridge', { mode, url: `http://localhost:${config.port}` });
+  // The address to type into the pairing card in the unpaired demo.
+  logger.info('Demo is running against a fake bridge', {
+    mode,
+    url: `http://localhost:${config.port}`,
+    bridge: bridge.address,
+  });
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

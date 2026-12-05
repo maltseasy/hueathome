@@ -14,12 +14,10 @@ export class HueDriver extends Driver {
    * @param {import('../../config-store.js').ConfigStore} deps.store
    * @param {import('../../logger.js').Logger} deps.logger
    * @param {import('./hue-client.js').HueClient} deps.client
-   * @param {typeof fetch} [deps.fetch] only for the discovery lookup
-   * @param {string} [deps.discoveryUrl]
    */
-  constructor({ store, logger, client, fetch, discoveryUrl }) {
+  constructor({ store, logger, client }) {
     super({ id: 'hue', name: 'Philips Hue' });
-    this.#bridge = new BridgeConnection({ store, logger, client, fetch, discoveryUrl });
+    this.#bridge = new BridgeConnection({ store, logger, client });
     this.#log = logger;
   }
 
@@ -36,7 +34,7 @@ export class HueDriver extends Driver {
     return { configured: Boolean(ip && username), ip: ip ?? null };
   }
 
-  /** @param {string} [ip] bridge address; found automatically when blank */
+  /** @param {unknown} ip bridge address, as a person typed it */
   async pair(ip) {
     await this.#bridge.pair(ip);
     this.#working = true;
