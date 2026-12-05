@@ -1,27 +1,32 @@
 import { CommandQueue } from './command-queue.js';
+import { GroupSheet } from './group-sheet.js';
 import { HomeView } from './home-view.js';
+import { LightSheet } from './light-sheet.js';
 import { LiveState } from './live-state.js';
+import { SettingsView } from './settings-view.js';
+import { Sheet } from './sheet.js';
 import { Toast } from './toast.js';
 
 /** How long a control ignores live values after being touched, so a slow echo can't snap it back. */
 const HOLD_MS = 3000;
 
 /**
- * The whole page: learns state from the event stream, shows it on the Home view, and sends
- * what a person does through the command queue. Wiring only; the views do the showing.
+ * The whole page: learns state from the event stream, shows it on the Home and Settings screens
+ * and in the sheet, and sends what a person does through the command queue. Wiring only; the
+ * views do the showing.
  */
 export class App {
-  #api;
   #live;
   #home;
+  #settings;
+  #sheet;
   #queue;
   #toast;
   #holdMs;
   #loading;
   #offline;
-  #editButton;
-  #body;
-  #editing = false;
+  #tabs;
+  #screens;
   #settleTimer = null;
 
   /**
@@ -34,30 +39,47 @@ export class App {
    * @param {number} [options.retryMs] see LiveState
    */
   constructor({ root, api, EventSource, holdMs = HOLD_MS, queueGapMs, retryMs }) {
-    this.#api = api;
     this.#holdMs = holdMs;
     this.#loading = root.getElementById('loading');
     this.#offline = root.getElementById('offline');
     this.#toast = new Toast(root.getElementById('toast'));
-    this.#body = root.body;
-    this.#editButton = root.getElementById('edit-names');
-    this.#editButton.addEventListener('click', () => this.#setEditing(!this.#editing));
 
     this.#queue = new CommandQueue({
-      send: (target, change) => this.#send(target, change),
+      send: (target, change) => this.#send(api, target, change),
       gapMs: queueGapMs,
       onError: (err) => this.#failed(err),
       onIdle: () => this.#renderAfterHold(),
     });
+    this.#sheet = new Sheet({ document: root, behind: root.querySelector('.app') });
+    /** @type {import('./light-sheet.js').SheetContext} */
+    const ctx = {
+      holdMs,
+      api,
+      send: (target, change) => this.#queue.push(target, change),
+      push: (view) => this.#sheet.push(view),
+      back: () => this.#sheet.back(),
+    };
+    const integrationAction = (integration, action, values) =>
+      api.runIntegrationAction(integration, action, values);
+
     this.#home = new HomeView({
       root,
       holdMs,
       onChange: (target, change) => this.#queue.push(target, change),
-      onRename: (collection, id, name) => this.#rename(collection, id, name),
-      onIntegrationAction: (integration, action, values) =>
-        api.runIntegrationAction(integration, action, values),
+      onOpen: (target) => this.#sheet.open(new LightSheet(target, this.#live.state, ctx)),
+      onIntegrationAction: integrationAction,
     });
     root.getElementById('content').append(this.#home.element);
+    this.#settings = new SettingsView({
+      onIntegrationAction: integrationAction,
+      onOpenGroup: (id) => this.#sheet.open(new GroupSheet(id, this.#live.state, ctx)),
+      onSaveHome: (changes) => api.updateHome(changes),
+    });
+    root.getElementById('settings').append(this.#settings.element);
+
+    this.#tabs = [...root.querySelectorAll('.tabbar-button')];
+    this.#screens = this.#tabs.map((tab) => root.getElementById(`screen-${tab.dataset.screen}`));
+    for (const tab of this.#tabs) tab.addEventListener('click', () => this.#showScreen(tab));
 
     this.#live = new LiveState({
       EventSource,
@@ -76,6 +98,7 @@ export class App {
 
   stop() {
     this.#live.stop();
+    this.#sheet.close();
     clearTimeout(this.#settleTimer);
     this.#toast.hide();
   }
@@ -85,39 +108,32 @@ export class App {
     if (!state) return;
     this.#loading.hidden = true;
     this.#home.render(state);
-    this.#editButton.hidden = !this.#home.hasNames;
-    if (this.#editing && !this.#home.hasNames) this.#setEditing(false);
+    this.#settings.render(state);
+    this.#sheet.update(state);
   }
 
-  /** Renaming is a mode, switched on from the header, so names can't be changed by accident. */
-  #setEditing(editing) {
-    this.#editing = editing;
-    this.#editButton.textContent = editing ? 'Done' : 'Rename';
-    this.#editButton.setAttribute('aria-pressed', String(editing));
-    this.#body.classList.toggle('is-editing', editing);
-    this.#home.setEditing(editing);
+  /** Screens are built once and only hidden, so each keeps its scroll and anything typed in it. */
+  #showScreen(chosen) {
+    this.#tabs.forEach((tab, index) => {
+      const selected = tab === chosen;
+      if (selected) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
+      this.#screens[index].hidden = !selected;
+    });
   }
 
   /** Sends one Action. A target that did not take it is a failure the person should hear about. */
-  async #send({ kind, id }, change) {
-    const { results = [] } = await this.#api.act([{ [kind]: id, set: change }]);
+  async #send(api, { kind, id }, change) {
+    const { results = [] } = await api.act([{ [kind]: id, set: change }]);
     const failed = results.find((result) => !result.ok);
     if (failed) throw new Error(failed.error?.message ?? 'A light did not take the change.');
-  }
-
-  /** Renames are rare one-offs, so they skip the command queue. The new name arrives on the stream. */
-  async #rename(collection, id, name) {
-    try {
-      await this.#api.update(collection, id, { name });
-    } catch (err) {
-      this.#failed(err);
-    }
   }
 
   /** Show the error, stop pretending the change happened, and show the last known real state. */
   #failed(err) {
     this.#toast.show(err.message);
     this.#home.release();
+    this.#sheet.release();
     this.#render();
   }
 

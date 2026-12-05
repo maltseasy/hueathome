@@ -1,22 +1,20 @@
 import { byName, h, reconcile } from './dom.js';
 import { IntegrationCard } from './integration-card.js';
 import { RoomPanel } from './room-panel.js';
+import { ALL, isLit } from './targets.js';
 import { TileGrid } from './tile-grid.js';
 
-/** A light counts as on only while it is reachable: an unreachable one may still report on. */
-const isLit = (device) => device.reachable && Boolean(device.state.on);
-
 /**
- * The Home screen: the summary line with "All off", integration cards that need a person, room
- * panels, zones, lights in no room, and the other integrations at the bottom. Everything is built
- * once and updated in place from each new state.
+ * The Home screen: the summary line with "All off" and "…" (every light's sheet), integration
+ * cards while one needs a person, room panels, zones and lights in no room. Everything is built
+ * once and updated in place from each new state. Integrations that are fine live in Settings.
  */
 export class HomeView {
   #summary;
   #allOff;
+  #allMore;
   #holdMs;
   #handlers;
-  #editing = false;
 
   #attention = h('div', { class: 'integrations' });
   #empty = h('p', { class: 'notice', hidden: true, textContent: 'No lights yet.' });
@@ -28,8 +26,6 @@ export class HomeView {
   #looseSection;
   #looseTitle = h('h2', { class: 'section-title' });
   #looseGrid;
-  #quietSection;
-  #quiet = h('div', { class: 'integrations' });
   #cards = new Map();
 
   /**
@@ -37,20 +33,22 @@ export class HomeView {
    * @param {Document} options.root
    * @param {number} options.holdMs see HeldInput
    * @param {(target: {kind: 'device'|'group', id: string}, change: object) => void} options.onChange
-   * @param {(collection: 'devices'|'groups', id: string, name: string) => void} options.onRename
+   * @param {(target: {kind: 'device'|'group', id: string}) => void} options.onOpen opens the sheet
    * @param {(integration: string, action: string, values: object) => Promise<void>} options.onIntegrationAction
    */
-  constructor({ root, holdMs, onChange, onRename, onIntegrationAction }) {
+  constructor({ root, holdMs, onChange, onOpen, onIntegrationAction }) {
     this.#holdMs = holdMs;
-    this.#handlers = { onChange, onRename, onIntegrationAction };
+    this.#handlers = { onChange, onOpen, onIntegrationAction };
     this.#summary = root.getElementById('summary');
     this.#allOff = root.getElementById('all-off');
     this.#allOff.addEventListener('click', () => this.#switchAllOff());
+    this.#allMore = root.getElementById('all-more');
+    this.#allMore.addEventListener('click', () => onOpen({ kind: 'group', id: ALL }));
 
     this.#looseGrid = new TileGrid({
       holdMs,
       onDeviceChange: (device, change) => onChange({ kind: 'device', id: device.id }, change),
-      onDeviceRename: (device, name) => onRename('devices', device.id, name),
+      onDeviceOpen: (device) => onOpen({ kind: 'device', id: device.id }),
     });
     this.#looseSection = h('section', { class: 'section', hidden: true }, [
       this.#looseTitle,
@@ -60,22 +58,14 @@ export class HomeView {
       h('h2', { class: 'section-title', textContent: 'Zones' }),
       this.#zones,
     ]);
-    this.#quietSection = h('section', { class: 'section', hidden: true }, [
-      h('h2', { class: 'section-title', textContent: 'Integrations' }),
-      this.#quiet,
-    ]);
     this.element = h('div', { class: 'home' }, [
       this.#attention,
       this.#empty,
       this.#rooms,
       this.#looseSection,
       this.#zoneSection,
-      this.#quietSection,
     ]);
   }
-
-  /** Whether anything on the page has a name a person can change. */
-  hasNames = false;
 
   /** Shows a state snapshot (see GET /api/v1/state). */
   render(state) {
@@ -105,14 +95,7 @@ export class HomeView {
     const lights = top.filter((device) => device.kind === 'light');
     this.#summary.textContent = summarize(lights);
     this.#allOff.hidden = lights.length === 0;
-    this.hasNames = top.length + groups.length > 0;
-    this.setEditing(this.#editing && this.hasNames);
-  }
-
-  /** Renaming is a mode, so names can't be changed by accident. Also reaches panels created later. */
-  setEditing(editing) {
-    this.#editing = editing;
-    for (const card of this.#controlCards()) card.setEditing(editing);
+    this.#allMore.hidden = !lights.some((light) => Object.keys(light.capabilities).length > 1);
   }
 
   /** Stops protecting recent changes, e.g. after a command failed, so the next render shows the truth. */
@@ -125,7 +108,7 @@ export class HomeView {
   }
 
   #renderPanels(container, panels, groups, membersOf, partsOf) {
-    const { onChange, onRename } = this.#handlers;
+    const { onChange, onOpen } = this.#handlers;
     reconcile(container, panels, groups, {
       keyOf: (group) => group.id,
       create: (group) => {
@@ -133,8 +116,8 @@ export class HomeView {
           holdMs: this.#holdMs,
           onChange: (change) => onChange({ kind: 'group', id: group.id }, change),
           onDeviceChange: (device, change) => onChange({ kind: 'device', id: device.id }, change),
-          onRename: (name) => onRename('groups', group.id, name),
-          onDeviceRename: (device, name) => onRename('devices', device.id, name),
+          onOpen: () => onOpen({ kind: 'group', id: group.id }),
+          onDeviceOpen: (device) => onOpen({ kind: 'device', id: device.id }),
         });
         panel.update(group, membersOf(group), partsOf);
         return panel;
@@ -144,29 +127,20 @@ export class HomeView {
   }
 
   /**
-   * One card per integration, never rebuilt (a person may be typing in it). Cards that need a
-   * person, and every card while there are no lights at all, go at the top; the rest wait at the
-   * bottom. A card is only moved when its place changes.
+   * A card for each integration that needs a person, and for every integration while there are no
+   * lights at all (first run). Never rebuilt while shown, since a person may be typing in it.
    */
   #renderCards(integrations, firstRun) {
-    const seen = new Set();
-    for (const integration of integrations) {
-      seen.add(integration.id);
-      let card = this.#cards.get(integration.id);
-      if (card) card.update(integration);
-      else {
-        card = new IntegrationCard(integration, this.#handlers.onIntegrationAction);
-        this.#cards.set(integration.id, card);
-      }
-      const place = firstRun || integration.status !== 'ok' ? this.#attention : this.#quiet;
-      if (card.element.parentElement !== place) place.append(card.element);
-    }
-    for (const [id, card] of this.#cards) {
-      if (seen.has(id)) continue;
-      card.element.remove();
-      this.#cards.delete(id);
-    }
-    this.#quietSection.hidden = this.#quiet.children.length === 0;
+    reconcile(
+      this.#attention,
+      this.#cards,
+      integrations.filter((integration) => firstRun || integration.status !== 'ok'),
+      {
+        keyOf: (integration) => integration.id,
+        create: (integration) => new IntegrationCard(integration, this.#handlers.onIntegrationAction),
+        update: (card, integration) => card.update(integration),
+      },
+    );
   }
 
   /** "All off" reaches every light (not plugs), so show exactly that at once. */

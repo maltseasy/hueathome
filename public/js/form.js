@@ -1,9 +1,17 @@
 import { h, reconcile } from './dom.js';
 
-/** One labelled text box. Its value is only ever changed by the person typing. */
+/**
+ * One labelled text box. A field with a `value` shows the server's value until the person types;
+ * any other is only ever changed by the person typing.
+ */
 class Field {
   #label = h('span', { class: 'field-label' });
+  #hint = h('span', { class: 'field-hint' });
   #error = h('p', { class: 'field-error', attrs: { role: 'alert' } });
+  /** Whether the box holds what the person typed rather than the server's value. */
+  typed = false;
+  /** Whether the box follows a value from the server (and so is kept, not cleared, after a submit). */
+  follows = false;
 
   constructor() {
     this.input = h('input', {
@@ -12,12 +20,19 @@ class Field {
       autocomplete: 'off',
       attrs: { autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'go' },
     });
-    this.element = h('label', { class: 'field' }, [this.#label, this.input, this.#error]);
+    this.input.addEventListener('input', () => {
+      this.typed = true;
+    });
+    this.element = h('label', { class: 'field' }, [this.#label, this.#hint, this.input, this.#error]);
   }
 
-  update({ label, placeholder = '' }) {
+  update({ label, placeholder = '', hint = '', value, inputMode = 'text' }) {
     this.#label.textContent = label;
+    this.#hint.textContent = hint;
     this.input.placeholder = placeholder;
+    this.input.inputMode = inputMode;
+    this.follows = value !== undefined;
+    if (this.follows && !this.typed) this.input.value = value ?? '';
   }
 
   set error(message) {
@@ -69,7 +84,12 @@ export class Form {
     this.update(spec);
   }
 
-  /** @param {{label: string, fields?: {name: string, label: string, placeholder?: string}[], confirm?: string}} spec */
+  /**
+   * @param {object} spec
+   * @param {string} spec.label the button
+   * @param {{name: string, label: string, placeholder?: string, hint?: string, value?: string|null, inputMode?: string}[]} [spec.fields]
+   * @param {string} [spec.confirm] a question asked before running
+   */
   update(spec) {
     this.#spec = spec;
     if (!this.#submit.disabled) this.#submit.textContent = spec.label;
@@ -110,7 +130,10 @@ export class Form {
     );
     try {
       await this.#onSubmit(values);
-      for (const field of this.#fields.values()) field.input.value = '';
+      for (const field of this.#fields.values()) {
+        field.typed = false;
+        if (!field.follows) field.input.value = '';
+      }
     } catch (err) {
       this.#showError(err);
     } finally {

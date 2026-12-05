@@ -5,7 +5,7 @@ import { ApiClient } from '../../public/js/api-client.js';
 function clientReturning(status, body) {
   const requests = [];
   const fetch = async (url, options) => {
-    requests.push({ url, ...options, body: JSON.parse(options.body) });
+    requests.push({ url, ...options, body: options.body && JSON.parse(options.body) });
     return {
       ok: status < 400,
       status,
@@ -37,6 +37,21 @@ test('actions, renames and integration actions go to /api/v1 as JSON, with ids e
     ],
   );
   assert.ok(requests.every((r) => r.headers['content-type'] === 'application/json'));
+});
+
+test('creating, deleting and the home settings use POST, DELETE without a body, and PATCH /home', async () => {
+  const { requests, client } = clientReturning(204, undefined);
+  await client.create('groups', { name: 'Nook', type: 'zone', deviceIds: [] });
+  await client.remove('devices', 'a/b');
+  await client.updateHome({ latitude: 43.65 });
+  assert.deepEqual(
+    requests.map((r) => [r.method, r.url, r.body, r.headers?.['content-type']]),
+    [
+      ['POST', '/api/v1/groups', { name: 'Nook', type: 'zone', deviceIds: [] }, 'application/json'],
+      ['DELETE', '/api/v1/devices/a%2Fb', undefined, undefined],
+      ['PATCH', '/api/v1/home', { latitude: 43.65 }, 'application/json'],
+    ],
+  );
 });
 
 test("a failed request throws the server's message, code and field", async () => {

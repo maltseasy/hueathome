@@ -1,6 +1,6 @@
-import { ControlCard, writable } from './control-card.js';
+import { ControlCard } from './control-card.js';
+import { writable } from './controls.js';
 import { h } from './dom.js';
-import { EditableName } from './editable-name.js';
 import { TileGrid } from './tile-grid.js';
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -14,7 +14,7 @@ const BRIGHTNESS = { type: 'number', min: 1, max: 100, unit: '%' };
  */
 export class RoomPanel extends ControlCard {
   #members = [];
-  #name;
+  #name = h('h2', { class: 'room-name' });
   #status = h('p', { class: 'room-status' });
   #grid = null;
 
@@ -24,10 +24,10 @@ export class RoomPanel extends ControlCard {
    * @param {number} options.holdMs
    * @param {(change: object) => void} options.onChange the person changed the whole group
    * @param {(device: object, change: object) => void} options.onDeviceChange the person changed one light
-   * @param {(name: string) => void} options.onRename the person renamed the group
-   * @param {(device: object, name: string) => void} options.onDeviceRename the person renamed one light
+   * @param {() => void} options.onOpen the person asked for the group's sheet
+   * @param {(device: object) => void} options.onDeviceOpen the person asked for one light's sheet
    */
-  constructor(group, { holdMs, onChange, onDeviceChange, onRename, onDeviceRename }) {
+  constructor(group, { holdMs, onChange, onDeviceChange, onOpen, onDeviceOpen }) {
     super({
       // Always built, and hidden while no member can dim, so a light joining later needs no rebuild.
       capabilities: { brightness: BRIGHTNESS },
@@ -36,12 +36,13 @@ export class RoomPanel extends ControlCard {
         this.#showOnTiles(change);
         onChange(change);
       },
+      onOpen,
     });
-    this.#name = new EditableName({ tag: 'h2', className: 'room-name', holdMs, onRename });
 
     this.element = h('section', { class: 'room' }, [
       h('header', { class: 'room-head' }, [
-        h('div', { class: 'room-text' }, [this.#name.element, this.#status]),
+        h('div', { class: 'room-text' }, [this.#name, this.#status]),
+        this.moreButton,
         this.switchElement(),
       ]),
       this.sliders.brightness,
@@ -55,7 +56,7 @@ export class RoomPanel extends ControlCard {
           this.#syncFromMembers();
           this.paint();
         },
-        onDeviceRename,
+        onDeviceOpen,
       });
       this.element.append(this.#grid.element);
     }
@@ -68,8 +69,9 @@ export class RoomPanel extends ControlCard {
    */
   update(group, members, partsOf) {
     this.#members = members;
-    this.#name.update(group.name);
-    this.setLabels(this.#name.value);
+    this.#name.textContent = group.name;
+    this.#name.title = group.name;
+    this.setLabels(group.name);
     this.#grid?.update(members, partsOf);
     this.sliders.brightness.hidden = !members.some((device) => writable(device.capabilities.brightness));
     this.setDisabled(!members.some((device) => device.reachable));
@@ -90,14 +92,7 @@ export class RoomPanel extends ControlCard {
 
   release() {
     super.release();
-    this.#name.release();
     this.#grid?.release();
-  }
-
-  /** Switches renaming on or off for the group and its tiles. */
-  setEditing(editing) {
-    this.#name.setEditable(editing);
-    this.#grid?.setEditing(editing);
   }
 
   paint() {

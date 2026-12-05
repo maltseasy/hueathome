@@ -8,6 +8,7 @@ import {
   closePages,
   controls,
   errorAnswer,
+  fancyHome,
   home,
   mount,
   tick,
@@ -56,13 +57,13 @@ test('tapping an unreachable tile does nothing', async () => {
   assert.deepEqual(p.server.requests, []);
 });
 
-test('tapping below the top of a tile does not switch it', async () => {
+test('"…" on a tile opens its sheet and does not switch the light', async () => {
   const p = await mount(home());
-  controls(p.tile('Desk lamp')).moreToggle.click();
+  const sheet = p.openSheet(p.tile('Desk lamp'));
+  assert.equal(sheet.querySelector('.sheet-title').textContent, 'Desk lamp');
   await settle();
   assert.deepEqual(p.server.requests, []);
 });
-
 test('brightness on a light that is on: status and fill follow, the value is sent alone', async () => {
   const p = await mount(home());
   const c = controls(p.tile('Desk lamp'));
@@ -77,24 +78,27 @@ test('touching a light that is off sends "on": true with what was touched', asyn
   const tile = p.tile('Ceiling');
   p.input(controls(tile).brightness, 30);
   assert.ok(tile.classList.contains('is-on'));
-  await settle();
-  p.input(controls(tile).temperature, 4000);
+  p.input(controls(tile).brightness, 35);
   await settle();
   assert.deepEqual(p.server.actions, [
     [{ device: 'ceiling', set: { on: true, brightness: 30 } }],
-    [{ device: 'ceiling', set: { kelvin: 4000 } }],
+    [{ device: 'ceiling', set: { brightness: 35 } }],
   ]);
 });
-
-test('choosing a colour on a light that is off turns it on', async () => {
+test('in the sheet, touching a light that is off sends "on": true once, then values alone', async () => {
   const state = home();
   state.devices[1].state.on = false;
   const p = await mount(state);
-  controls(p.tile('Desk lamp')).presets[5].click();
+  p.openSheet(p.tile('Desk lamp'));
+  p.sheetButton('Blue').click();
   await settle();
-  assert.deepEqual(p.server.actions, [[{ device: 'desk', set: { on: true, color: '#4d7cff' } }]]);
+  p.input(p.sheetField('Brightness').querySelector('input'), 20);
+  await settle();
+  assert.deepEqual(p.server.actions, [
+    [{ device: 'desk', set: { on: true, color: '#4d7cff' } }],
+    [{ device: 'desk', set: { brightness: 20 } }],
+  ]);
 });
-
 test('dragging a slider: requests never overlap and what waits is merged into the last value', async () => {
   const p = await mount(home());
   p.server.delayMs = 15;
@@ -108,17 +112,17 @@ test('dragging a slider: requests never overlap and what waits is merged into th
   ]);
 });
 
-test('a colour and then the white slider while a request is in flight send only kelvin', async () => {
+test('the wheel and then the white slider while a request is in flight send only kelvin', async () => {
   const p = await mount(home());
   p.server.delayMs = 15;
-  const c = controls(p.tile('Desk lamp'));
-  p.input(c.brightness, 60);
-  c.presets[0].click();
-  p.input(c.temperature, 3000);
+  p.openSheet(p.tile('Desk lamp'));
+  p.input(p.sheetField('Brightness').querySelector('input'), 60);
+  p.wheel([[100, 0]]);
+  p.sheetButton('White').click();
+  p.input(p.sheetField('Temperature').querySelector('input'), 3000);
   await until(() => p.server.inFlight === 0 && p.server.actions.length === 2);
   assert.deepEqual(p.server.actions[1], [{ device: 'desk', set: { kelvin: 3000 } }]);
 });
-
 test('changes to different lights are sent independently', async () => {
   const p = await mount(home());
   p.server.delayMs = 20;
@@ -126,41 +130,6 @@ test('changes to different lights are sent independently', async () => {
   p.input(controls(p.tile('Plug')).power, false);
   await tick(5);
   assert.equal(p.server.inFlight, 2);
-});
-
-test('the colour section opens and closes, and says so to screen readers', async () => {
-  const p = await mount(home());
-  const c = controls(p.tile('Desk lamp'));
-  c.moreToggle.click();
-  assert.equal(c.more.hidden, false);
-  assert.equal(c.moreToggle.getAttribute('aria-expanded'), 'true');
-  c.moreToggle.click();
-  assert.equal(c.more.hidden, true);
-});
-
-test('a preset colour: the tile takes it at once, and it is sent', async () => {
-  const p = await mount(home());
-  const tile = p.tile('Desk lamp');
-  controls(tile).presets[1].click();
-  assert.equal(tile.style.getPropertyValue('--light'), '#ff9a3c');
-  await settle();
-  assert.deepEqual(p.server.actions, [[{ device: 'desk', set: { color: '#ff9a3c' } }]]);
-});
-
-test('picking a custom colour sends it', async () => {
-  const p = await mount(home());
-  p.input(controls(p.tile('Desk lamp')).customColor, '#123456');
-  await settle();
-  assert.deepEqual(p.server.actions, [[{ device: 'desk', set: { color: '#123456' } }]]);
-});
-
-test('moving temperature: sent in kelvin and the tile previews the white', async () => {
-  const p = await mount(home());
-  const tile = p.tile('Desk lamp');
-  p.input(controls(tile).temperature, 2000);
-  assert.equal(tile.style.getPropertyValue('--light'), 'rgb(255 171 94)');
-  await settle();
-  assert.deepEqual(p.server.actions, [[{ device: 'desk', set: { kelvin: 2000 } }]]);
 });
 
 // ---- holding values against live updates ----------------------------------------------
@@ -200,24 +169,26 @@ test('a slider under a resting finger does not jump when an update streams in', 
   assert.equal(slider.value, '6');
 });
 
-test('stream events while typing a name or an address do not rebuild or clear it', async () => {
+test('stream events while a sheet or form is open do not rebuild or clear it', async () => {
   const state = home();
   state.integrations = bridgeDown().integrations;
   const p = await mount(state);
   const box = p.card('Philips Hue').querySelector('input');
   p.type(box, '10.0.0.9');
-  box.focus();
-  p.rename(p.tile('Desk lamp'), 'Desk', null);
-  const nameBox = p.tile('Desk lamp').querySelector('.name-input');
-  p.server.updateDevice('desk', { brightness: 12 });
+  const sheet = p.openSheet(p.tile('Desk lamp'));
+  const content = sheet.querySelector('.light-sheet');
+  const name = sheet.querySelector('.sheet-section input[type=text]');
+  p.type(name, 'Desk');
+  const brightness = p.sheetField('Brightness').querySelector('input');
+  p.input(brightness, 90);
+  p.server.updateDevice('desk', { brightness: 12, color: '#00ff00' });
   p.server.updateIntegration({ ...bridgeDown().integrations[0], message: 'Still trying.' });
   assert.equal(p.card('Philips Hue').querySelector('input'), box);
   assert.equal(box.value, '10.0.0.9');
-  assert.equal(p.tile('Desk lamp').querySelector('.name-input'), nameBox);
-  assert.equal(nameBox.value, 'Desk');
-  assert.equal(nameBox.hidden, false);
+  assert.equal(p.sheet.querySelector('.light-sheet'), content);
+  assert.equal(name.value, 'Desk');
+  assert.equal(brightness.value, '90');
 });
-
 // ---- touch sliders ---------------------------------------------------------------
 
 test('dragging sideways from anywhere on a slider sets it to where the finger is', async () => {
@@ -406,63 +377,460 @@ test('tapping the error message dismisses it', async () => {
   assert.equal(p.$('#toast').hidden, true);
 });
 
-// ---- renaming -------------------------------------------------------------------
+// ---- the sheet: opening and closing ---------------------------------------------------
 
-test('renaming a light sends PATCH with the name alone, and it shows at once', async () => {
+test('opening the sheet moves focus into it and makes the page behind inert', async () => {
   const p = await mount(home());
-  p.rename(p.tile('Desk lamp'), '  Reading   lamp ');
-  assert.ok(p.tile('Reading lamp'));
+  const more = controls(p.tile('Desk lamp')).more;
+  more.focus();
+  const sheet = p.openSheet(p.tile('Desk lamp'));
+  assert.ok(sheet.contains(p.doc.activeElement));
+  assert.ok(p.$('.app').hasAttribute('inert'));
+  assert.equal(p.$('.sheet-layer').hidden, false);
+});
+
+test('Done closes the sheet and puts focus back on "…"', async () => {
+  const p = await mount(home());
+  const more = controls(p.tile('Desk lamp')).more;
+  more.focus();
+  p.openSheet(p.tile('Desk lamp'));
+  p.sheetButton('Done').click();
+  assert.equal(p.sheet, undefined);
+  assert.equal(p.$('.app').hasAttribute('inert'), false);
+  assert.equal(p.doc.activeElement, more);
+});
+
+test('Escape closes the sheet', async () => {
+  const p = await mount(home());
+  p.openSheet(p.tile('Desk lamp'));
+  p.key(p.sheet.querySelector('.wheel-handle'), 'Escape');
+  assert.equal(p.sheet, undefined);
+});
+
+test('tapping the backdrop closes the sheet', async () => {
+  const p = await mount(home());
+  p.openSheet(p.tile('Desk lamp'));
+  p.$('.sheet-backdrop').click();
+  assert.equal(p.sheet, undefined);
+});
+
+test('a light removed elsewhere closes its open sheet', async () => {
+  const p = await mount(home());
+  p.openSheet(p.tile('Desk lamp'));
+  p.server.change('devices', 'desk', null);
+  assert.equal(p.sheet, undefined);
+  assert.equal(p.$('.app').hasAttribute('inert'), false);
+});
+
+test('a live update changes the open sheet in place: its title and values follow', async () => {
+  const p = await mount(home());
+  const sheet = p.openSheet(p.tile('Desk lamp'));
+  const content = sheet.querySelector('.light-sheet');
+  p.server.updateDevice('desk', { brightness: 77, color: '#00ff00' }, { name: 'Reading lamp' });
+  assert.equal(sheet.querySelector('.sheet-title').textContent, 'Reading lamp');
+  assert.equal(sheet.querySelector('.light-sheet'), content);
+  assert.equal(p.sheetField('Brightness').querySelector('input').value, '77');
+  assert.equal(sheet.querySelector('.wheel-handle').getAttribute('aria-valuenow'), '120');
+});
+
+// ---- the sheet: colour wheel, white, effects ----------------------------------------------
+
+test('wheel: touch-down alone sets nothing; a tap sets the colour on release', async () => {
+  const p = await mount(home());
+  p.openSheet(p.tile('Desk lamp'));
+  p.wheel([[200, 100]], { end: null });
+  await settle();
+  assert.deepEqual(p.server.actions, []);
+  p.wheel([[200, 100]]);
+  await settle();
+  assert.deepEqual(p.server.actions, [[{ device: 'desk', set: { color: '#80ff00' } }]]);
+});
+
+test('wheel: a drag sets nothing until the finger has moved 8px, then follows it', async () => {
+  const p = await mount(home());
+  p.openSheet(p.tile('Desk lamp'));
+  p.wheel(
+    [
+      [100, 100],
+      [104, 100],
+    ],
+    { end: null },
+  );
+  await settle();
+  assert.deepEqual(p.server.actions, []);
+  p.wheel([
+    [100, 100],
+    [150, 100],
+    [200, 100],
+  ]);
+  await settle();
+  assert.deepEqual(p.server.actions[0], [{ device: 'desk', set: { color: '#bfff80' } }]);
+  assert.deepEqual(p.server.actions.at(-1), [{ device: 'desk', set: { color: '#80ff00' } }]);
+});
+
+test('wheel: a touch that turns into a scroll sets nothing', async () => {
+  const p = await mount(home());
+  p.openSheet(p.tile('Desk lamp'));
+  p.wheel([[150, 100]], { end: 'pointercancel' });
+  await settle();
+  assert.deepEqual(p.server.actions, []);
+});
+
+test('wheel: arrow keys move hue and saturation in steps of 5', async () => {
+  const p = await mount(home());
+  p.openSheet(p.tile('Desk lamp'));
+  const handle = p.sheet.querySelector('.wheel-handle');
+  p.key(handle, 'ArrowRight');
+  assert.equal(handle.getAttribute('aria-valuenow'), '5');
+  await settle();
+  p.key(handle, 'ArrowDown');
+  assert.equal(handle.getAttribute('aria-valuetext'), 'Hue 5°, saturation 95%');
+  await settle();
+  assert.deepEqual(p.server.actions, [
+    [{ device: 'desk', set: { color: '#ff1500' } }],
+    [{ device: 'desk', set: { color: '#ff210d' } }],
+  ]);
+});
+
+test('a preset swatch sends its colour', async () => {
+  const p = await mount(home());
+  p.openSheet(p.tile('Desk lamp'));
+  p.sheetButton('Orange').click();
+  await settle();
+  assert.deepEqual(p.server.actions, [[{ device: 'desk', set: { color: '#ff9a3c' } }]]);
+});
+
+test('Colour and White tabs switch between the wheel and the temperature slider', async () => {
+  const p = await mount(home());
+  p.openSheet(p.tile('Desk lamp'));
+  p.sheetButton('White').click();
+  assert.equal(p.sheetButton('White').getAttribute('aria-selected'), 'true');
+  assert.ok(p.visible(p.sheetField('Temperature')));
+  assert.equal(p.visible(p.sheet.querySelector('.wheel')), false);
+  p.sheetButton('Colour').click();
+  assert.ok(p.visible(p.sheet.querySelector('.wheel')));
+  await settle();
+  assert.deepEqual(p.server.actions, []);
+});
+
+test('the white slider sends kelvin and shows it', async () => {
+  const p = await mount(home());
+  p.openSheet(p.tile('Ceiling'));
+  const field = p.sheetField('Temperature');
+  p.input(field.querySelector('input'), 4000);
+  assert.equal(field.querySelector('.field-value').textContent, '4000 K');
+  await settle();
+  assert.deepEqual(p.server.actions, [[{ device: 'ceiling', set: { on: true, kelvin: 4000 } }]]);
+});
+
+test('choosing an effect and a gradient style sends each by its value', async () => {
+  const p = await mount(fancyHome());
+  p.openSheet(p.tile('TV strip'));
+  p.input(p.sheetField('Effect').querySelector('select'), 'fire');
+  await settle();
+  p.input(p.sheetField('Gradient style').querySelector('select'), 'mirror');
+  await settle();
+  assert.deepEqual(p.server.actions, [
+    [{ device: 'strip', set: { effect: 'fire' } }],
+    [{ device: 'strip', set: { gradientStyle: 'mirror' } }],
+  ]);
+});
+
+// ---- the sheet: gradient stops -----------------------------------------------------------
+
+test('select a gradient stop and colour it: the whole gradient is sent', async () => {
+  const p = await mount(fancyHome());
+  p.openSheet(p.tile('TV strip'));
+  p.chip('2').click();
+  assert.deepEqual(p.chips(), ['All', '1', '2*']);
+  assert.equal(p.sheet.querySelector('.wheel-handle').getAttribute('aria-valuenow'), '240');
+  p.wheel([[200, 100]]);
+  await settle();
+  assert.deepEqual(p.server.actions, [[{ device: 'strip', set: { gradient: ['#ff0000', '#80ff00'] } }]]);
+});
+
+test('with "All" selected the wheel makes the whole strip one colour', async () => {
+  const p = await mount(fancyHome());
+  p.openSheet(p.tile('TV strip'));
+  p.wheel([[200, 100]]);
+  await settle();
+  assert.deepEqual(p.server.actions, [[{ device: 'strip', set: { color: '#80ff00' } }]]);
+});
+
+test('add a stop up to the most the lamp takes, and remove one', async () => {
+  const p = await mount(fancyHome());
+  p.openSheet(p.tile('TV strip'));
+  p.sheetButton('Add a colour').click();
+  assert.deepEqual(p.chips(), ['All', '1', '2', '3*']);
+  assert.equal(p.sheetButton('Add a colour').disabled, true);
+  await settle();
+  p.chip('1').click();
+  p.sheetButton('Remove this colour').click();
+  assert.deepEqual(p.chips(), ['All', '1*', '2']);
+  assert.equal(p.visible(p.sheetButton('Remove this colour')), false);
+  await settle();
+  assert.deepEqual(p.server.actions, [
+    [{ device: 'strip', set: { gradient: ['#ff0000', '#0000ff', '#0000ff'] } }],
+    [{ device: 'strip', set: { gradient: ['#0000ff', '#0000ff'] } }],
+  ]);
+});
+
+// ---- the sheet: a room's lights one by one ------------------------------------------------
+
+test('in a room\'s sheet "All" sets the room, and a light\'s chip sets that light', async () => {
+  const p = await mount(fancyHome());
+  p.openSheet(p.room('Bedroom'));
+  p.input(p.sheetField('Brightness').querySelector('input'), 30);
+  await settle();
+  p.chip('Desk lamp').click();
+  assert.deepEqual(p.chips(), ['All', 'Ceiling', 'Desk lamp*', 'TV strip']);
+  assert.equal(p.sheetField('Brightness').querySelector('input').value, '40');
+  p.wheel([[200, 100]]);
+  await settle();
+  p.chip('TV strip').click();
+  p.sheetButton('Blue').click();
+  await settle();
+  assert.deepEqual(p.server.actions, [
+    [{ group: 'bedroom', set: { brightness: 30 } }],
+    [{ device: 'desk', set: { color: '#80ff00' } }],
+    [{ device: 'strip', set: { color: '#4d7cff' } }],
+  ]);
+});
+
+test("a white-only light's chip shows just its white, and switches it on when touched", async () => {
+  const p = await mount(fancyHome());
+  p.openSheet(p.room('Bedroom'));
+  p.chip('Ceiling').click();
+  assert.equal(p.visible(p.sheet.querySelector('.wheel')), false);
+  assert.equal(p.sheetField('Temperature').querySelector('input').value, '2700');
+  p.input(p.sheetField('Temperature').querySelector('input'), 3500);
+  await settle();
+  assert.deepEqual(p.server.actions, [[{ device: 'ceiling', set: { on: true, kelvin: 3500 } }]]);
+});
+
+test('"Room details" drills into the room\'s name, type and lights, and Back returns', async () => {
+  const p = await mount(home());
+  p.openSheet(p.room('Bedroom'));
+  p.sheetButton('Room details').click();
+  assert.ok(p.sheet.querySelector('.group-sheet'));
+  assert.ok(p.visible(p.sheetButton('Back')));
+  p.sheetButton('Back').click();
+  assert.ok(p.sheet.querySelector('.light-sheet'));
+  assert.equal(p.sheet.querySelector('.sheet-title').textContent, 'Bedroom');
+});
+
+test('every light\'s sheet sends to the group "all"', async () => {
+  const p = await mount(home());
+  p.$('#all-more').click();
+  p.input(p.sheetField('Brightness').querySelector('input'), 50);
+  await settle();
+  assert.deepEqual(p.server.actions, [[{ group: 'all', set: { brightness: 50 } }]]);
+});
+
+// ---- the sheet: parts ----------------------------------------------------------------
+
+test("a part's switch sends to that part; its row drills in, and Back returns to the lamp", async () => {
+  const p = await mount(fancyHome());
+  p.openSheet(p.tile('Floor lamp'));
+  p.input(p.sheet.querySelector('.part-row .switch-input'), true);
+  await settle();
+  assert.deepEqual(p.server.actions, [[{ device: 'base', set: { on: true } }]]);
+  p.sheet.querySelectorAll('.part-open')[1].click();
+  assert.equal(p.sheet.querySelector('.sheet-title').textContent, 'Floor lamp ring');
+  p.sheetButton('Back').click();
+  assert.equal(p.sheet.querySelector('.sheet-title').textContent, 'Floor lamp');
+});
+
+// ---- the sheet: name and removal ---------------------------------------------------------
+
+test('renaming in the sheet sends PATCH with the name alone, trimmed', async () => {
+  const p = await mount(home());
+  p.openSheet(p.tile('Desk lamp'));
+  p.typeAndLeave(p.sheet.querySelector('input[type=text]'), '  Reading   lamp ');
   await settle();
   assert.deepEqual(p.server.requests, [
     { method: 'PATCH', path: '/api/v1/devices/desk', body: { name: 'Reading lamp' } },
   ]);
 });
 
-test('renaming a room and a zone sends group PATCHes', async () => {
+test('Escape in the name box puts the name back and leaves the sheet open', async () => {
   const p = await mount(home());
-  p.rename(p.room('Bedroom'), 'Main bedroom');
-  p.rename(p.room('Upstairs'), 'First floor');
-  await settle();
-  assert.deepEqual(
-    p.server.requests.map((r) => [r.method, r.path, r.body]),
-    [
-      ['PATCH', '/api/v1/groups/bedroom', { name: 'Main bedroom' }],
-      ['PATCH', '/api/v1/groups/upstairs', { name: 'First floor' }],
-    ],
-  );
-});
-
-test('outside rename mode a name cannot be opened, and in it a tile tap does not switch', async () => {
-  const p = await mount(home());
-  assert.equal(p.tile('Desk lamp').querySelector('.name-button').disabled, true);
-  p.startRenaming();
-  p.tile('Desk lamp').querySelector('.tile-head').click();
+  p.openSheet(p.tile('Desk lamp'));
+  const box = p.sheet.querySelector('input[type=text]');
+  p.type(box, 'Nope');
+  p.key(box, 'Escape');
+  assert.equal(box.value, 'Desk lamp');
+  assert.ok(p.sheet);
   await settle();
   assert.deepEqual(p.server.requests, []);
 });
 
-test('Escape cancels a rename and sends nothing', async () => {
-  const p = await mount(home());
-  p.rename(p.tile('Desk lamp'), 'Nope', 'Escape');
-  await settle();
-  assert.ok(p.tile('Desk lamp'));
-  assert.deepEqual(p.server.requests, []);
-});
-
-test('a failed rename shows the error and puts the old name back', async () => {
+test('a refused name stays in the box with the reason under it', async () => {
   const p = await mount(home());
   p.server.handler = () => errorAnswer(400, 'bad_request', 'A name can be at most 32 characters.', 'name');
-  p.rename(p.tile('Desk lamp'), 'Desk');
-  await until(() => !p.$('#toast').hidden);
-  assert.equal(p.$('#toast').textContent, 'A name can be at most 32 characters.');
-  assert.ok(p.tile('Desk lamp'));
+  p.openSheet(p.tile('Desk lamp'));
+  const box = p.sheet.querySelector('input[type=text]');
+  p.typeAndLeave(box, 'Desk');
+  await until(() => p.sheet.querySelector('.field-error').textContent !== '');
+  assert.equal(p.sheet.querySelector('.field-error').textContent, 'A name can be at most 32 characters.');
+  assert.equal(box.value, 'Desk');
+  p.server.updateDevice('desk', { brightness: 41 });
+  assert.equal(box.value, 'Desk');
 });
 
-test('a rename in progress is not undone by an older name from the stream', async () => {
+test('"Remove this light" asks first; confirming deletes it and closes the sheet', async () => {
   const p = await mount(home());
-  p.rename(p.tile('Desk lamp'), 'Desk');
-  p.server.updateDevice('desk', { brightness: 41 });
-  assert.ok(p.tile('Desk'));
+  p.openSheet(p.tile('Desk lamp'));
+  p.sheetButton('Remove this light').click();
+  const question = p.sheet.querySelector('.confirm');
+  assert.ok(p.visible(question));
+  assert.equal(
+    question.querySelector('.confirm-question').textContent,
+    'Remove Desk lamp? It leaves its rooms and its integration forgets it.',
+  );
+  question.querySelector('.button-danger').click();
+  await until(() => p.sheet === undefined);
+  assert.deepEqual(p.server.requests, [{ method: 'DELETE', path: '/api/v1/devices/desk', body: undefined }]);
+});
+
+// ---- settings: rooms and zones ---------------------------------------------------------
+
+/** Ticks or unticks a light in the open group sheet. */
+const member = (p, name) =>
+  [...p.sheet.querySelectorAll('.member-row')].find(
+    (row) => row.querySelector('.member-name').textContent === name,
+  );
+
+test('create a zone: name, type and lights, sent as one new group', async () => {
+  const p = await mount(home());
+  p.showTab('Settings');
+  [...p.$$('#settings button')].find((button) => button.textContent === 'New room or zone').click();
+  assert.equal(p.sheet.querySelector('.sheet-title').textContent, 'New room or zone');
+  assert.ok(p.sheetButton('Cancel'));
+  p.type(p.sheet.querySelector('input[type=text]'), ' Reading  corner ');
+  p.sheet.querySelector('input[value=zone]').click();
+  member(p, 'Ceiling').querySelector('input').click();
+  member(p, 'Desk lamp').querySelector('input').click();
+  p.sheetButton('Create').click();
+  await until(() => p.sheet === undefined);
+  assert.deepEqual(p.server.requests, [
+    {
+      method: 'POST',
+      path: '/api/v1/groups',
+      body: { name: 'Reading corner', type: 'zone', deviceIds: ['ceiling', 'desk'] },
+    },
+  ]);
+});
+
+test('renaming a room in its details sends the name alone', async () => {
+  const p = await mount(home());
+  p.$$('#settings .group-row')[0].click();
+  p.type(p.sheet.querySelector('input[type=text]'), 'Main bedroom');
+  p.sheetButton('Save').click();
+  await until(() => p.sheet === undefined);
+  assert.deepEqual(p.server.requests, [
+    { method: 'PATCH', path: '/api/v1/groups/bedroom', body: { name: 'Main bedroom' } },
+  ]);
+});
+
+test('adding a light to a room says where it is now, and it leaves its old room on Home', async () => {
+  const p = await mount(home());
+  p.$$('#settings .group-row')[1].click();
+  assert.equal(member(p, 'Ceiling').querySelector('.member-hint').textContent, 'In Bedroom');
+  member(p, 'Ceiling').querySelector('input').click();
+  p.sheetButton('Save').click();
+  await until(() => p.sheet === undefined);
+  assert.deepEqual(p.server.requests.at(-1).body, { deviceIds: ['ceiling', 'plug'] });
+  p.server.change('groups', 'bedroom', { ...p.server.state.groups[0], deviceIds: ['desk'] });
+  p.server.change('groups', 'office', { ...p.server.state.groups[1], deviceIds: ['ceiling', 'plug'] });
+  assert.equal(p.tile('Ceiling').closest('.room'), p.room('Office'));
+});
+
+test('a refused group shows the reason at its name and keeps what was typed', async () => {
+  const p = await mount(home());
+  p.server.handler = () => errorAnswer(400, 'bad_request', 'Give the room a name.', 'name');
+  [...p.$$('#settings button')].find((button) => button.textContent === 'New room or zone').click();
+  p.sheetButton('Create').click();
+  await until(() => p.sheet.querySelector('.field-error').textContent !== '');
+  assert.equal(p.sheet.querySelector('.field-error').textContent, 'Give the room a name.');
+  assert.ok(p.sheet);
+});
+
+test('editing a group keeps what was changed while live updates arrive', async () => {
+  const p = await mount(home());
+  p.$$('#settings .group-row')[0].click();
+  const box = p.sheet.querySelector('input[type=text]');
+  p.type(box, 'Snug');
+  member(p, 'Plug').querySelector('input').click();
+  p.server.change('groups', 'bedroom', { ...p.server.state.groups[0], name: 'Bedroom 2' });
+  assert.equal(box.value, 'Snug');
+  assert.equal(member(p, 'Plug').querySelector('input').checked, true);
+  assert.equal(p.sheet.querySelector('.sheet-title').textContent, 'Bedroom 2');
+});
+
+test('deleting a zone asks first, then deletes it', async () => {
+  const p = await mount(home());
+  p.$$('#settings .group-row')[2].click();
+  p.sheetButton('Delete this zone').click();
+  assert.equal(
+    p.sheet.querySelector('.confirm-question').textContent,
+    'Delete Upstairs? Its lights stay; only the zone goes.',
+  );
+  p.sheet.querySelector('.confirm .button-danger').click();
+  await until(() => p.sheet === undefined);
+  assert.deepEqual(p.server.requests, [
+    { method: 'DELETE', path: '/api/v1/groups/upstairs', body: undefined },
+  ]);
+});
+
+// ---- settings: home and tabs -------------------------------------------------------------
+
+test('saving the location sends numbers, and the away delay in milliseconds', async () => {
+  const p = await mount(home());
+  const form = p.$('#settings .settings-section:last-child form');
+  const [latitude, longitude, timeZone, away] = form.querySelectorAll('input');
+  p.type(latitude, '43.6532');
+  p.type(longitude, '-79,38');
+  p.type(timeZone, 'America/Toronto');
+  p.type(away, '5');
+  p.submit(form);
+  await settle();
+  assert.deepEqual(p.server.requests, [
+    {
+      method: 'PATCH',
+      path: '/api/v1/home',
+      body: { latitude: 43.6532, longitude: -79.38, timeZone: 'America/Toronto', awayDelayMs: 300000 },
+    },
+  ]);
+  p.server.change('home', undefined, { ...p.server.state.home, latitude: 43.65 });
+  assert.equal(latitude.value, '43.65');
+});
+
+test('a location that is not a number is refused at its field, and nothing is sent', async () => {
+  const p = await mount(home());
+  const form = p.$('#settings .settings-section:last-child form');
+  p.type(form.querySelector('input'), 'north');
+  p.submit(form);
+  await settle();
+  assert.equal(form.querySelector('.field-error').textContent, 'Latitude must be a number, like 43.65.');
+  assert.deepEqual(p.server.requests, []);
+});
+
+test("switching tabs keeps the other tab's DOM and what was typed in it", async () => {
+  const p = await mount(home());
+  const tile = p.tile('Desk lamp');
+  p.showTab('Settings');
+  assert.equal(p.visible(tile), false);
+  assert.equal(p.$('.tabbar-button[aria-current=page]').textContent.trim(), 'Settings');
+  const latitude = p.$('#settings form input');
+  p.type(latitude, '12');
+  p.server.updateDevice('desk', { brightness: 55 });
+  p.showTab('Home');
+  assert.equal(p.tile('Desk lamp'), tile);
+  assert.ok(p.visible(tile));
+  assert.equal(controls(tile).brightness.value, '55');
+  p.showTab('Settings');
+  assert.equal(latitude.value, '12');
 });
 
 // ---- integration cards --------------------------------------------------------------
@@ -531,7 +899,7 @@ test('an action error without a field is shown under the button, and can be retr
 
 test('an action without fields is one button that posts an empty body', async () => {
   const p = await mount(home());
-  p.submit(cardParts(p.card('Philips Hue')).form('Search for new lights'));
+  p.submit(cardParts(p.settingsCard('Philips Hue')).form('Search for new lights'));
   await settle();
   assert.deepEqual(p.server.requests, [
     { method: 'POST', path: '/api/v1/integrations/hue/search', body: {} },
@@ -540,7 +908,8 @@ test('an action without fields is one button that posts an empty body', async ()
 
 test('an action with a confirm asks first; Cancel sends nothing, confirming sends it', async () => {
   const p = await mount(home());
-  const card = p.card('Philips Hue');
+  p.showTab('Settings');
+  const card = p.settingsCard('Philips Hue');
   const form = cardParts(card).form('Unpair');
   p.submit(form);
   const question = form.querySelector('.confirm');
@@ -570,7 +939,8 @@ test('pairing succeeds: the stream brings the lights and the card moves out of t
   p.server.updateIntegration(paired.integrations[0]);
   for (const device of paired.devices) p.server.change('devices', device.id, device);
   assert.equal(p.$$('.tile').length, 4);
-  assert.ok(p.card('Philips Hue').closest('.section'));
+  assert.equal(p.card('Philips Hue'), undefined);
+  assert.equal(cardParts(p.settingsCard('Philips Hue')).status, 'Connected');
 });
 
 // ---- the stream -----------------------------------------------------------------

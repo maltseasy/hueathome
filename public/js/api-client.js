@@ -32,6 +32,21 @@ export class ApiClient {
     return this.#request('PATCH', `/${collection}/${encodeURIComponent(id)}`, fields);
   }
 
+  /** Creates a document, e.g. `create('groups', {name, type, deviceIds})`. */
+  create(collection, doc) {
+    return this.#request('POST', `/${collection}`, doc);
+  }
+
+  /** Deletes a document; for a device, its integration forgets it too. */
+  remove(collection, id) {
+    return this.#request('DELETE', `/${collection}/${encodeURIComponent(id)}`);
+  }
+
+  /** Replaces the named home settings (location, time zone, away delay). */
+  updateHome(fields) {
+    return this.#request('PATCH', '/home', fields);
+  }
+
   /** Runs one of the actions an integration offers right now, with that action's fields. */
   runIntegrationAction(integration, action, fields = {}) {
     return this.#request(
@@ -46,12 +61,15 @@ export class ApiClient {
     try {
       response = await this.#fetch(BASE + path, {
         method,
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
+        ...(body !== undefined && {
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
       });
     } catch {
       throw new ApiError("Can't reach the server. Check this device is online.");
     }
+    // A 204 (a delete) has no body.
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       const { message, code, field } = data.error ?? {};

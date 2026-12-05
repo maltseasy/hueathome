@@ -1,26 +1,26 @@
+import { writable } from './controls.js';
 import { h } from './dom.js';
 import { HeldInput } from './held-input.js';
 import { touchSlider } from './touch-slider.js';
 
-function rangeInput(className, { min, max }, step) {
-  return h('input', { type: 'range', class: `slider ${className}`, min, max, step });
-}
-
-/** True when a capability exists and a client may set it. */
-export const writable = (descriptor) => Boolean(descriptor) && descriptor.access !== 'r';
-
 /**
- * Shared behaviour for anything with a power switch, brightness and optional temperature and
- * colour controls. LightTile and RoomPanel extend this and decide how it looks.
+ * Shared behaviour for anything with a power switch and brightness, and a "…" button that opens
+ * everything else in the sheet. LightTile and RoomPanel extend this and decide how it looks.
  */
 export class ControlCard {
-  /** @type {{on: HeldInput, brightness?: HeldInput, kelvin?: HeldInput, color?: HeldInput}} */
+  /** @type {{on: HeldInput, brightness?: HeldInput}} */
   inputs = {};
   /**
-   * The elements to put on the page for the sliders (each wraps its input, see touchSlider).
-   * @type {{brightness?: HTMLElement, kelvin?: HTMLElement}}
+   * The element to put on the page for the slider (it wraps its input, see touchSlider).
+   * @type {{brightness?: HTMLElement}}
    */
   sliders = {};
+  /** Opens the sheet with everything else. */
+  moreButton = h('button', {
+    type: 'button',
+    class: 'more-button',
+    textContent: '…',
+  });
   #onChange;
 
   /**
@@ -28,9 +28,11 @@ export class ControlCard {
    * @param {object} options.capabilities descriptors by name, as in a Device; only writable ones get a control
    * @param {number} options.holdMs see HeldInput
    * @param {(change: object) => void} options.onChange called with what the person changed
+   * @param {() => void} options.onOpen the person asked for the sheet
    */
-  constructor({ capabilities, holdMs, onChange }) {
+  constructor({ capabilities, holdMs, onChange, onOpen }) {
     this.#onChange = onChange;
+    this.moreButton.addEventListener('click', onOpen);
     const bind = (prop, element) =>
       new HeldInput(element, { holdMs, onInput: (value) => this.commit({ [prop]: value }) });
 
@@ -41,16 +43,15 @@ export class ControlCard {
     if (writable(capabilities.brightness)) {
       this.inputs.brightness = bind(
         'brightness',
-        rangeInput('slider-brightness', capabilities.brightness, 1),
+        h('input', {
+          type: 'range',
+          class: 'slider slider-brightness',
+          min: capabilities.brightness.min,
+          max: capabilities.brightness.max,
+          step: 1,
+        }),
       );
       this.sliders.brightness = touchSlider(this.inputs.brightness.element);
-    }
-    if (writable(capabilities.kelvin)) {
-      this.inputs.kelvin = bind('kelvin', rangeInput('slider-temperature', capabilities.kelvin, 50));
-      this.sliders.kelvin = touchSlider(this.inputs.kelvin.element);
-    }
-    if (writable(capabilities.color)) {
-      this.inputs.color = bind('color', h('input', { type: 'color', class: 'color-input' }));
     }
   }
 
@@ -86,15 +87,10 @@ export class ControlCard {
 
   /** Names each control for screen readers. */
   setLabels(name) {
-    const labels = {
-      on: 'power',
-      brightness: 'brightness',
-      kelvin: 'colour temperature',
-      color: 'custom colour',
-    };
     for (const [prop, input] of Object.entries(this.inputs)) {
-      input.element.setAttribute('aria-label', `${name} ${labels[prop]}`);
+      input.element.setAttribute('aria-label', `${name} ${prop === 'on' ? 'power' : prop}`);
     }
+    this.moreButton.setAttribute('aria-label', `${name}: more controls`);
   }
 
   setDisabled(disabled) {

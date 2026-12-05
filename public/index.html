@@ -22,22 +22,48 @@
   <body>
     <p class="offline" id="offline" role="status" hidden>Can't reach the server. Retrying…</p>
     <div class="app">
-      <header class="topbar">
-        <div class="topbar-text">
-          <h1>Home</h1>
-          <p class="summary" id="summary"></p>
-        </div>
-        <div class="topbar-actions">
-          <button type="button" class="pill-button" id="all-off" hidden>All off</button>
-          <button type="button" class="pill-button" id="edit-names" aria-pressed="false" hidden>
-            Rename
-          </button>
-        </div>
-      </header>
+      <nav class="tabbar" aria-label="Screens">
+        <button type="button" class="tabbar-button" data-screen="home" aria-current="page">
+          <span class="tabbar-icon tabbar-icon-home" aria-hidden="true"></span>Home
+        </button>
+        <button type="button" class="tabbar-button" data-screen="settings">
+          <span class="tabbar-icon tabbar-icon-settings" aria-hidden="true"></span>Settings
+        </button>
+      </nav>
 
-      <main id="content">
-        <p class="notice" id="loading">Connecting…</p>
-      </main>
+      <div class="screen" id="screen-home">
+        <header class="topbar">
+          <div class="topbar-text">
+            <h1>Home</h1>
+            <p class="summary" id="summary"></p>
+          </div>
+          <div class="topbar-actions">
+            <button type="button" class="pill-button" id="all-off" hidden>All off</button>
+            <button
+              type="button"
+              class="pill-button pill-more"
+              id="all-more"
+              aria-label="All lights: brightness and colour"
+              hidden
+            >
+              …
+            </button>
+          </div>
+        </header>
+
+        <main id="content">
+          <p class="notice" id="loading">Connecting…</p>
+        </main>
+      </div>
+
+      <div class="screen" id="screen-settings" hidden>
+        <header class="topbar">
+          <div class="topbar-text">
+            <h1>Settings</h1>
+          </div>
+        </header>
+        <main id="settings"></main>
+      </div>
     </div>
 
     <div class="toast" id="toast" role="alert" hidden></div>

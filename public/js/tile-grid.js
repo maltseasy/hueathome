@@ -10,19 +10,18 @@ export class TileGrid {
   #tiles = new Map();
   #holdMs;
   #onDeviceChange;
-  #onDeviceRename;
-  #editing = false;
+  #onDeviceOpen;
 
   /**
    * @param {object} options
    * @param {number} options.holdMs
    * @param {(device: object, change: object) => void} options.onDeviceChange
-   * @param {(device: object, name: string) => void} options.onDeviceRename
+   * @param {(device: object) => void} options.onDeviceOpen
    */
-  constructor({ holdMs, onDeviceChange, onDeviceRename }) {
+  constructor({ holdMs, onDeviceChange, onDeviceOpen }) {
     this.#holdMs = holdMs;
     this.#onDeviceChange = onDeviceChange;
-    this.#onDeviceRename = onDeviceRename;
+    this.#onDeviceOpen = onDeviceOpen;
   }
 
   /** @returns {LightTile[]} */
@@ -41,20 +40,13 @@ export class TileGrid {
         const tile = new LightTile(device, {
           holdMs: this.#holdMs,
           onChange: (change) => this.#onDeviceChange(device, change),
-          onRename: (name) => this.#onDeviceRename(device, name),
+          onOpen: () => this.#onDeviceOpen(device),
         });
         tile.update(device, partsOf(device.id));
         return tile;
       },
       update: (tile, device) => tile.update(device, partsOf(device.id)),
     });
-    this.setEditing(this.#editing);
-  }
-
-  /** Switches renaming on or off for every tile, including ones added later. */
-  setEditing(editing) {
-    this.#editing = editing;
-    for (const tile of this.tiles) tile.setEditing(editing);
   }
 
   release() {

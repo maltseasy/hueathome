@@ -9,6 +9,7 @@ import {
   closePages,
   controls,
   device,
+  fancyHome,
   home,
   hueOk,
   hueSetup,
@@ -31,7 +32,7 @@ test('before the snapshot arrives: shows "Connecting…" and nothing else', asyn
   assert.equal(p.$$('.tile').length, 0);
   assert.equal(p.$$('.card-integration').length, 0);
   assert.equal(p.$('#all-off').hidden, true);
-  assert.equal(p.$('#edit-names').hidden, true);
+  assert.equal(p.$('#all-more').hidden, true);
 });
 
 test('the page opens the event stream and nothing else to learn the state', async () => {
@@ -79,7 +80,7 @@ test('first run: the integration card shows its message, fields and buttons from
   assert.deepEqual(parts.buttons, ['Pair']);
   assert.equal(p.$('#loading').hidden, true);
   assert.equal(p.$$('.notice:not([hidden])').length, 0);
-  assert.equal(p.$$('.section:not([hidden])').length, 0);
+  assert.equal(p.$$('#content .section:not([hidden])').length, 0);
   assert.equal(p.$('#summary').textContent, '');
 });
 
@@ -105,12 +106,11 @@ test('integration unreachable: its card leads the page with the "Use this addres
   assert.deepEqual(parts.buttons, ['Use this address', 'Unpair']);
 });
 
-test('integration ok with lights: its card waits under "Integrations" at the bottom', async () => {
+test('integration ok with lights: Home shows no card; Settings has it under "Integrations"', async () => {
   const p = await mount(home());
-  const card = p.card('Philips Hue');
-  assert.ok(p.visible(card));
+  assert.equal(p.card('Philips Hue'), undefined);
+  const card = p.settingsCard('Philips Hue');
   assert.equal(card.closest('.section').querySelector('.section-title').textContent, 'Integrations');
-  assert.equal(p.$('.home').lastElementChild, card.closest('.section'));
   assert.equal(cardParts(card).status, 'Connected');
   assert.deepEqual(cardParts(card).buttons, ['Search for new lights', 'Unpair']);
   assert.deepEqual(cardParts(card).fields, []);
@@ -120,7 +120,7 @@ test('integration ok with a warning: the warning shows on its card', async () =>
   const state = home();
   state.integrations = [hueOk({ message: 'The bridge has a software update waiting.' })];
   const p = await mount(state);
-  assert.equal(cardParts(p.card('Philips Hue')).message, 'The bridge has a software update waiting.');
+  assert.equal(cardParts(p.settingsCard('Philips Hue')).message, 'The bridge has a software update waiting.');
 });
 
 test('paired but no lights yet: says so, with the card offering a search', async () => {
@@ -291,29 +291,15 @@ test('tile plug: just a switch, status "On"', async () => {
   const tile = p.tile('Plug');
   assert.ok(tile.classList.contains('is-plug'));
   assert.equal(controls(tile).brightness, null);
-  assert.equal(controls(tile).moreToggle, null);
+  assert.ok(controls(tile).more);
   assert.equal(controls(tile).status.textContent, 'On');
 });
 
-test('white-only light: "Temperature" section in its own range, without colour swatches', async () => {
+test('a tile is power, brightness and "…": colour and white live in the sheet', async () => {
   const p = await mount(home());
-  const c = controls(p.tile('Ceiling'));
-  assert.equal(c.moreToggle.textContent, 'Temperature');
-  assert.equal(c.temperature.min, '2200');
-  assert.equal(c.temperature.max, '6500');
-  assert.equal(c.temperature.value, '2700');
-  assert.equal(c.presets.length, 0);
-  assert.equal(c.customColor, null);
-});
-
-test('colour light: "Colour" section has temperature, eight presets and a custom picker', async () => {
-  const p = await mount(home());
-  const c = controls(p.tile('Desk lamp'));
-  assert.equal(c.moreToggle.textContent, 'Colour');
-  assert.equal(c.temperature.max, '6535');
-  assert.equal(c.presets.length, 8);
-  assert.equal(c.customColor.value, '#ff0000');
-  assert.equal(c.more.hidden, true);
+  const tile = p.tile('Desk lamp');
+  assert.equal(tile.querySelectorAll('input').length, 2);
+  assert.equal(controls(tile).more.textContent, '…');
 });
 
 test('tile gradient: the swatch shows the gradient, the tint is its first colour', async () => {
@@ -367,8 +353,9 @@ test('every control has a spoken label that names its light or room', async () =
   const c = controls(p.tile('Desk lamp'));
   assert.equal(c.power.getAttribute('aria-label'), 'Desk lamp power');
   assert.equal(c.brightness.getAttribute('aria-label'), 'Desk lamp brightness');
-  assert.equal(c.temperature.getAttribute('aria-label'), 'Desk lamp colour temperature');
+  assert.equal(c.more.getAttribute('aria-label'), 'Desk lamp: more controls');
   assert.equal(controls(p.room('Bedroom')).power.getAttribute('aria-label'), 'Bedroom power');
+  assert.equal(controls(p.room('Bedroom')).more.getAttribute('aria-label'), 'Bedroom: more controls');
 });
 
 test('names are shown as text, never interpreted as HTML', async () => {
@@ -379,15 +366,204 @@ test('names are shown as text, never interpreted as HTML', async () => {
   assert.ok(p.tile('<img src=x onerror=alert(1)>'));
 });
 
-test('normally names are plain text and the header offers "Rename"', async () => {
+test('names on Home are plain headings: renaming lives in the sheet, not in a mode', async () => {
   const p = await mount(home());
-  assert.ok(p.visible(p.$('#edit-names')));
-  assert.ok(p.$$('.name-button').every((button) => button.disabled));
+  assert.equal(p.$('#edit-names'), null);
+  assert.equal(p.$$('#content button.name-button, #content input[type=text]').length, 0);
 });
 
-test('with nothing to rename there is no Rename button', async () => {
+// ---- the sheet --------------------------------------------------------------------
+
+/** What a visible part of the open sheet shows. */
+const visibleIn = (p, selector) => [...p.sheet.querySelectorAll(selector)].filter((node) => p.visible(node));
+
+test('sheet for a colour light: brightness, Colour and White tabs, the wheel, eight presets, name', async () => {
+  const p = await mount(home());
+  const sheet = p.openSheet(p.tile('Desk lamp'));
+  assert.equal(sheet.getAttribute('role'), 'dialog');
+  assert.equal(sheet.getAttribute('aria-modal'), 'true');
+  assert.equal(sheet.querySelector('.sheet-title').textContent, 'Desk lamp');
+  assert.equal(p.sheetField('Brightness').querySelector('.field-value').textContent, '40%');
+  assert.deepEqual(
+    visibleIn(p, '[role=tab]').map((tab) => [tab.textContent, tab.getAttribute('aria-selected')]),
+    [
+      ['Colour', 'true'],
+      ['White', 'false'],
+    ],
+  );
+  const handle = sheet.querySelector('.wheel-handle');
+  assert.ok(p.visible(handle));
+  assert.equal(handle.getAttribute('role'), 'slider');
+  assert.equal(handle.getAttribute('aria-valuetext'), 'Hue 0°, saturation 100%');
+  assert.equal(visibleIn(p, '.swatch-button').length, 8);
+  assert.equal(p.visible(p.sheetField('Temperature')), false);
+  assert.equal(sheet.querySelector('.sheet-section input[type=text]').value, 'Desk lamp');
+  assert.ok(p.sheetButton('Remove this light'));
+  assert.equal(sheet.querySelector('.chip-row'), null);
+});
+
+test('sheet for a light showing white opens on the White tab', async () => {
+  const state = home();
+  Object.assign(state.devices[1].state, { kelvin: 3000, color: '#ffd9a0' });
+  const p = await mount(state);
+  p.openSheet(p.tile('Desk lamp'));
+  assert.equal(p.sheetButton('White').getAttribute('aria-selected'), 'true');
+  assert.ok(p.visible(p.sheetField('Temperature')));
+  assert.equal(p.sheetField('Temperature').querySelector('.field-value').textContent, '3000 K');
+});
+
+test('sheet for a white-only light: the temperature slider in its own range, no tabs or wheel', async () => {
+  const p = await mount(home());
+  p.openSheet(p.tile('Ceiling'));
+  const slider = p.sheetField('Temperature').querySelector('input');
+  assert.deepEqual([slider.min, slider.max, slider.value], ['2200', '6500', '2700']);
+  assert.equal(visibleIn(p, '[role=tab]').length, 0);
+  assert.equal(visibleIn(p, '.wheel-disc').length, 0);
+});
+
+test('sheet for a plug: no brightness or colour, just its name and "Remove this plug"', async () => {
+  const p = await mount(home());
+  p.openSheet(p.tile('Plug'));
+  assert.equal(p.sheetField('Brightness'), undefined);
+  assert.equal(p.sheet.querySelector('.color-panel'), null);
+  assert.ok(p.sheetButton('Remove this plug'));
+});
+
+test('sheet for a gradient light: its colours as chips, gradient style and effects by name', async () => {
+  const p = await mount(fancyHome());
+  p.openSheet(p.tile('TV strip'));
+  assert.deepEqual(p.chips(), ['All*', '1', '2']);
+  assert.equal(p.sheetButton('Add a colour').disabled, false);
+  assert.equal(p.visible(p.sheetButton('Remove this colour')), false);
+  const effect = p.sheetField('Effect').querySelector('select');
+  assert.deepEqual(
+    [...effect.options].map((option) => option.textContent),
+    ['None', 'Candle', 'Fire', 'Prism'],
+  );
+  assert.equal(effect.value, 'none');
+  assert.equal(p.sheetField('Gradient style').querySelector('select').value, 'blend');
+});
+
+test('sheet for a light with parts: one row per part with its switch and status', async () => {
+  const p = await mount(fancyHome());
+  p.openSheet(p.tile('Floor lamp'));
+  const rows = p.sheet.querySelectorAll('.part-row');
+  assert.deepEqual(
+    [...rows].map((row) => [
+      row.querySelector('.part-name').textContent,
+      row.querySelector('.part-status').textContent,
+      row.querySelector('.switch-input').checked,
+    ]),
+    [
+      ['Floor lamp base', 'Off', false],
+      ['Floor lamp ring', '50%', true],
+    ],
+  );
+});
+
+test('parts of a lamp that is off show as off', async () => {
+  const p = await mount(fancyHome({ lampOn: false }));
+  p.openSheet(p.tile('Floor lamp'));
+  assert.deepEqual(p.texts('.sheet .part-status'), ['Off', 'Off']);
+  assert.ok(p.$$('.sheet .part-row .switch-input').every((input) => !input.checked));
+});
+
+test('a control the device cannot report says "As last set here"', async () => {
+  const p = await mount(fancyHome());
+  p.openSheet(p.tile('Floor lamp'));
+  assert.equal(p.$$('.sheet .assumed').length, 0);
+  p.sheet.querySelector('.part-open').click();
+  assert.equal(p.sheet.querySelector('.sheet-title').textContent, 'Floor lamp base');
+  assert.deepEqual(
+    visibleIn(p, '.assumed').map((caption) => caption.textContent),
+    ['As last set here', 'As last set here'],
+  );
+});
+
+test('sheet for a room: "All" and a chip per light in its colour, then the room details row', async () => {
+  const p = await mount(fancyHome());
+  p.openSheet(p.room('Bedroom'));
+  assert.equal(p.sheet.querySelector('.sheet-title').textContent, 'Bedroom');
+  assert.deepEqual(p.chips(), ['All*', 'Ceiling', 'Desk lamp', 'TV strip']);
+  assert.ok(p.chip('Ceiling').classList.contains('is-off'));
+  assert.equal(p.chip('Desk lamp').querySelector('.chip-dot').style.background, 'rgb(255, 0, 0)');
+  assert.ok(p.sheetButton('Room details'));
+  assert.equal(p.sheet.querySelector('input[type=text]'), null);
+  assert.ok(p.sheetField('Effect'));
+});
+
+test('the summary\'s "…" opens every light\'s sheet: brightness, colour and white, no name', async () => {
+  const p = await mount(fancyHome());
+  assert.ok(p.visible(p.$('#all-more')));
+  p.$('#all-more').click();
+  assert.equal(p.sheet.querySelector('.sheet-title').textContent, 'All lights');
+  assert.ok(p.sheetField('Brightness'));
+  assert.ok(p.sheetButton('White'));
+  assert.equal(p.sheet.querySelector('.chip-row'), null);
+  assert.equal(p.sheetField('Effect'), undefined);
+  assert.equal(p.sheet.querySelector('input[type=text]'), null);
+});
+
+test("an unreachable light's sheet: its controls are disabled, its name can still change", async () => {
+  const p = await mount(home());
+  p.openSheet(p.tile('Hallway'));
+  assert.equal(p.sheetField('Brightness').querySelector('input').disabled, true);
+  assert.equal(p.sheet.querySelector('input[type=text]').disabled, false);
+});
+
+// ---- tabs and settings ------------------------------------------------------------
+
+test('tabs: Home shows first; Settings is a tab of its own, there is no empty Automations tab', async () => {
+  const p = await mount(home());
+  assert.deepEqual(
+    p.texts('.tabbar-button').map((text) => text.trim()),
+    ['Home', 'Settings'],
+  );
+  assert.equal(p.$('.tabbar-button[aria-current=page]').textContent.trim(), 'Home');
+  assert.ok(p.visible(p.$('#screen-home')));
+  assert.equal(p.visible(p.$('#screen-settings')), false);
+});
+
+test('settings: integrations, rooms then zones with their light counts, and the home', async () => {
+  const p = await mount(home());
+  assert.deepEqual(p.texts('#settings .section-title'), ['Integrations', 'Rooms and zones', 'Home']);
+  assert.deepEqual(p.texts('#settings .group-row'), [
+    'BedroomRoom · 2 lights',
+    'OfficeRoom · 1 light',
+    'UpstairsZone · 2 lights',
+  ]);
+  assert.equal(p.visible(p.$('#settings .muted')), false);
+});
+
+test('settings without rooms says so', async () => {
   const p = await mount(unpaired());
-  assert.equal(p.$('#edit-names').hidden, true);
+  p.showTab('Settings');
+  assert.ok(p.visible(p.$('#settings .muted')));
+  assert.equal(p.$('#settings .muted').textContent, 'No rooms yet.');
+});
+
+test('settings without a location: the home fields are empty with examples', async () => {
+  const p = await mount(home());
+  const fields = [...p.$$('#settings .field')].map((field) => [
+    field.querySelector('.field-label').textContent,
+    field.querySelector('input').value,
+  ]);
+  assert.deepEqual(fields, [
+    ['Latitude', ''],
+    ['Longitude', ''],
+    ['Time zone', ''],
+    ['Away delay, in minutes', ''],
+  ]);
+});
+
+test('settings with a location shows it, and the away delay in minutes', async () => {
+  const state = home();
+  state.home = { latitude: 43.65, longitude: -79.38, timeZone: 'America/Toronto', awayDelayMs: 180000 };
+  const p = await mount(state);
+  assert.deepEqual(
+    p.$$('#settings .field input').map((input) => input.value),
+    ['43.65', '-79.38', 'America/Toronto', '3'],
+  );
 });
 
 // ---- live updates -----------------------------------------------------------------
@@ -433,13 +609,16 @@ test('a light moved into a room leaves "Other lights", and the heading hides whe
   );
 });
 
-test('an integration changing status moves its card without rebuilding it', async () => {
+test('an integration going unreachable shows its card on Home, and Settings keeps its own card', async () => {
   const p = await mount(home());
-  const card = p.card('Philips Hue');
+  const settingsCard = p.settingsCard('Philips Hue');
   p.server.updateIntegration(bridgeDown().integrations[0]);
-  assert.equal(p.card('Philips Hue'), card);
-  assert.equal(card.closest('.section'), null);
-  assert.equal(p.texts('.section:not([hidden]) > .section-title').includes('Integrations'), false);
+  const card = p.card('Philips Hue');
+  assert.equal(cardParts(card).status, 'Not responding');
+  assert.equal(p.settingsCard('Philips Hue'), settingsCard);
+  assert.equal(cardParts(settingsCard).status, 'Not responding');
+  p.server.updateIntegration(hueOk());
+  assert.equal(p.card('Philips Hue'), undefined);
 });
 
 test('unpairing elsewhere: lights disappear and the setup card returns', async () => {

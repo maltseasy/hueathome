@@ -26,7 +26,19 @@ const COLOUR = {
   color: { type: 'color' },
   loop: { type: 'loop' },
 };
-export const capabilities = { ON_OFF, DIMMABLE, WHITE, COLOUR };
+const GRADIENT = {
+  ...COLOUR,
+  gradient: { type: 'list', of: { type: 'color' }, min: 2, max: 3 },
+  gradientStyle: { type: 'enum', values: ['blend', 'mirror', 'scatter'] },
+  effect: { type: 'enum', values: ['none', 'candle', 'fire', 'prism'] },
+};
+/** A part of a lamp that cannot report anything: every value is what hueathome last set. */
+const ASSUMED = {
+  on: { type: 'boolean', assumed: true },
+  brightness: { type: 'number', min: 1, max: 100, unit: '%', assumed: true },
+  color: { type: 'color', assumed: true },
+};
+export const capabilities = { ON_OFF, DIMMABLE, WHITE, COLOUR, GRADIENT, ASSUMED };
 
 /** A Device document. `state` is merged over a light that is on. */
 export const device = (id, name, { state, ...extra } = {}) => ({
@@ -116,6 +128,41 @@ export const home = () =>
       { id: 'upstairs', name: 'Upstairs', type: 'zone', deviceIds: ['desk', 'ceiling'] },
     ],
   });
+
+/** home() plus a gradient strip with effects in the bedroom and a lamp with two parts outside any room. */
+export const fancyHome = ({ lampOn = true } = {}) => {
+  const state = home();
+  state.devices.push(
+    device('strip', 'TV strip', {
+      capabilities: GRADIENT,
+      state: {
+        brightness: 70,
+        kelvin: null,
+        color: '#ff0000',
+        gradient: ['#ff0000', '#0000ff'],
+        gradientStyle: 'blend',
+        effect: 'none',
+        loop: null,
+      },
+    }),
+    device('lamp', 'Floor lamp', {
+      capabilities: COLOUR,
+      state: { on: lampOn, brightness: 60, kelvin: null, color: '#00ff00' },
+    }),
+    device('ring', 'Floor lamp ring', {
+      parent: 'lamp',
+      capabilities: ASSUMED,
+      state: { on: true, brightness: 50, color: '#0000ff' },
+    }),
+    device('base', 'Floor lamp base', {
+      parent: 'lamp',
+      capabilities: ASSUMED,
+      state: { on: false, brightness: 20, color: '#ff00ff' },
+    }),
+  );
+  state.groups[0].deviceIds.push('strip');
+  return state;
+};
 
 export const unpaired = () => snapshot({ integrations: [hueSetup()] });
 export const bridgeDown = () => snapshot({ integrations: [hueUnreachable()] });
@@ -210,7 +257,7 @@ export class FakeServer {
   }
 
   fetch = async (url, { method, body }) => {
-    const request = { method, path: url, body: JSON.parse(body) };
+    const request = { method, path: url, body: body === undefined ? undefined : JSON.parse(body) };
     this.requests.push(request);
     this.inFlight++;
     this.maxInFlight = Math.max(this.maxInFlight, this.inFlight);
@@ -228,11 +275,14 @@ export class FakeServer {
       });
       return { body: { results } };
     }
+    const [, , , collection, id] = path.split('/');
+    if (method === 'PATCH' && collection === 'home') return { body: { ...this.state.home, ...body } };
     if (method === 'PATCH') {
-      const [, , , collection, id] = path.split('/');
       const item = this.state[collection].find((each) => each.id === id);
       return { body: { ...item, ...body } };
     }
+    if (method === 'POST' && collection === 'groups') return { status: 201, body: { id: 'new', ...body } };
+    if (method === 'DELETE') return { status: 204, body: undefined };
     return { body: { ok: true } };
   }
 
@@ -297,7 +347,10 @@ export async function mount(state, { connect = true, ...options } = {}) {
     $$: (selector) => [...doc.querySelectorAll(selector)],
     tile: byName('.tile', '.tile-name'),
     room: byName('.room', '.room-name'),
-    card: byName('.card-integration', 'h2'),
+    /** An integration card on Home (shown while it needs a person). */
+    card: byName('#content .card-integration', 'h2'),
+    /** An integration card in Settings (always there). */
+    settingsCard: byName('#settings .card-integration', 'h2'),
     /** Text of every element matching `selector`, in page order. */
     texts: (selector) => [...doc.querySelectorAll(selector)].map((node) => node.textContent),
     /** True if the element exists and neither it nor an ancestor is hidden. */
@@ -306,11 +359,6 @@ export async function mount(state, { connect = true, ...options } = {}) {
     setHidden(hidden) {
       Object.defineProperty(doc, 'hidden', { value: hidden, configurable: true });
       doc.dispatchEvent(new window.Event('visibilitychange'));
-    },
-    /** Switches rename mode on, as the Rename button in the header does. */
-    startRenaming() {
-      const edit = doc.getElementById('edit-names');
-      if (edit.getAttribute('aria-pressed') !== 'true') edit.click();
     },
     /** A finger on a slider: `path` is a list of [x, y] points, on a bar 200px wide starting at x=0. */
     touch(slider, path, { end = 'pointerup' } = {}) {
@@ -329,14 +377,66 @@ export async function mount(state, { connect = true, ...options } = {}) {
         wrapper.dispatchEvent(event);
       };
     },
-    /** Renames a tile or room the way a person would: tap the name, type, press a key (or leave). */
-    rename(node, name, key = 'Enter') {
-      this.startRenaming();
-      node.querySelector('.name-button').click();
-      const box = node.querySelector('.name-input');
-      box.value = name;
-      if (key === 'blur') box.dispatchEvent(new window.FocusEvent('blur'));
-      else box.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    /** The open sheet's panel, or undefined while it is closed. */
+    get sheet() {
+      const layer = doc.querySelector('.sheet-layer');
+      return layer && !layer.hidden ? layer.querySelector('.sheet') : undefined;
+    },
+    /** Opens the sheet of a tile or room panel with its "…" button; returns the sheet. */
+    openSheet(node) {
+      node.querySelector('.more-button').click();
+      return this.sheet;
+    },
+    /** A labelled block in the open sheet, by its label: "Brightness", "Temperature", "Effect"... */
+    sheetField(label) {
+      return [...this.sheet.querySelectorAll('.sheet-field')].find(
+        (field) => field.querySelector('.field-label').textContent === label,
+      );
+    },
+    /** A button in the open sheet by its text or spoken label. */
+    sheetButton(label) {
+      return [...this.sheet.querySelectorAll('button')].find(
+        (button) => button.textContent === label || button.getAttribute('aria-label') === label,
+      );
+    },
+    /** Types into a text box and leaves it, which is when a name is saved. */
+    typeAndLeave(element, value) {
+      this.type(element, value);
+      element.dispatchEvent(new window.Event('change', { bubbles: true }));
+    },
+    /** The text of every chip in the open sheet's chip rows, the selected one marked with "*". */
+    chips() {
+      return [...this.sheet.querySelectorAll('.chip-row .chip:not(.chip-action)')]
+        .filter((chip) => !chip.closest('[hidden]'))
+        .map((chip) => chip.textContent + (chip.getAttribute('aria-pressed') === 'true' ? '*' : ''));
+    },
+    /** A chip in the open sheet by its text. */
+    chip(label) {
+      return [...this.sheet.querySelectorAll('.chip')].find((chip) => chip.textContent === label);
+    },
+    /** Presses a key on `element` (Escape, ArrowLeft...). */
+    key(element, key) {
+      element.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    },
+    /** Switches to a tab of the page: "Home" or "Settings". */
+    showTab(name) {
+      [...doc.querySelectorAll('.tabbar-button')].find((tab) => tab.textContent.trim() === name).click();
+    },
+    /**
+     * A finger on the colour wheel, a disc 200px across at the top left of the screen: `path`
+     * is a list of [x, y] points, so [100, 100] is the centre and [100, 0] pure red.
+     */
+    wheel(path, { end = 'pointerup' } = {}) {
+      const disc = this.sheet.querySelector('.wheel-disc');
+      disc.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 200 });
+      const fire = (type, [clientX, clientY]) => {
+        const event = new window.Event(type, { bubbles: true });
+        Object.assign(event, { pointerId: 1, pointerType: 'touch', clientX, clientY });
+        disc.dispatchEvent(event);
+      };
+      fire('pointerdown', path[0]);
+      for (const point of path.slice(1)) fire('pointermove', point);
+      if (end) fire(end, path.at(-1));
     },
     /** Changes a control the way a person would: sets the value and fires `input`. */
     input(element, value) {
@@ -359,11 +459,7 @@ export async function mount(state, { connect = true, ...options } = {}) {
 export const controls = (node) => ({
   power: node.querySelector(':scope > .tile-head .switch-input, :scope > .room-head .switch-input'),
   brightness: node.querySelector(':scope > .slider-touch > .slider-brightness'),
-  temperature: node.querySelector('.slider-temperature'),
-  customColor: node.querySelector('.color-input'),
-  presets: [...node.querySelectorAll('.swatch-button')],
-  moreToggle: node.querySelector('.more-toggle'),
-  more: node.querySelector('.more'),
+  more: node.querySelector(':scope > .tile-head .more-button, :scope > .room-head .more-button'),
   status: node.querySelector(':scope > .tile-head .tile-status, :scope > .room-head .room-status'),
 });
 
