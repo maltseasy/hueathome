@@ -5,7 +5,7 @@ import { ApiClient } from '../../public/js/api-client.js';
 function clientReturning(status, body) {
   const requests = [];
   const fetch = async (url, options) => {
-    requests.push({ url, options });
+    requests.push({ url, ...options, body: JSON.parse(options.body) });
     return {
       ok: status < 400,
       status,
@@ -18,43 +18,42 @@ function clientReturning(status, body) {
   return { requests, client: new ApiClient({ fetch }) };
 }
 
-test('getState is a plain GET', async () => {
-  const { requests, client } = clientReturning(200, { devices: [] });
-  assert.deepEqual(await client.getState(), { devices: [] });
-  assert.deepEqual(requests, [{ url: '/api/state', options: {} }]);
-});
-
-test('commands are JSON POSTs to the right address, with ids escaped', async () => {
+test('actions, renames and integration actions go to /api/v1 as JSON, with ids escaped', async () => {
   const { requests, client } = clientReturning(200, { ok: true });
-  await client.setDevice('hue', 'a/b c', { on: true });
-  await client.setGroup('hue', '10', { brightness: 5 });
-  await client.runAction('hue', 'pair', { ip: '10.0.0.2' });
-  await client.runAction('hue', 'unpair');
-  await client.renameDevice('hue', 'a/b', 'Desk lamp');
-  await client.renameGroup('hue', '10', 'Bedroom');
+  await client.act([{ device: 'a/b', set: { on: true } }]);
+  await client.update('devices', 'a/b c', { name: 'Desk lamp' });
+  await client.update('groups', 'bedroom', { name: 'Bedroom' });
+  await client.runIntegrationAction('hue', 'pair', { ip: '10.0.0.2' });
+  await client.runIntegrationAction('hue', 'unpair');
 
   assert.deepEqual(
-    requests.map((r) => [r.options.method, r.url, r.options.body]),
+    requests.map((r) => [r.method, r.url, r.body]),
     [
-      ['POST', '/api/devices/hue/a%2Fb%20c', '{"on":true}'],
-      ['POST', '/api/groups/hue/10', '{"brightness":5}'],
-      ['POST', '/api/drivers/hue/actions/pair', '{"ip":"10.0.0.2"}'],
-      ['POST', '/api/drivers/hue/actions/unpair', '{}'],
-      ['POST', '/api/devices/hue/a%2Fb/name', '{"name":"Desk lamp"}'],
-      ['POST', '/api/groups/hue/10/name', '{"name":"Bedroom"}'],
+      ['POST', '/api/v1/actions', { actions: [{ device: 'a/b', set: { on: true } }] }],
+      ['PATCH', '/api/v1/devices/a%2Fb%20c', { name: 'Desk lamp' }],
+      ['PATCH', '/api/v1/groups/bedroom', { name: 'Bedroom' }],
+      ['POST', '/api/v1/integrations/hue/pair', { ip: '10.0.0.2' }],
+      ['POST', '/api/v1/integrations/hue/unpair', {}],
     ],
   );
-  assert.equal(requests[0].options.headers['content-type'], 'application/json');
+  assert.ok(requests.every((r) => r.headers['content-type'] === 'application/json'));
 });
 
-test("a failed request throws the server's message", async () => {
-  const { client } = clientReturning(502, { error: 'The bridge refused: nope' });
-  await assert.rejects(client.setDevice('hue', '1', { on: true }), { message: 'The bridge refused: nope' });
+test("a failed request throws the server's message, code and field", async () => {
+  const { client } = clientReturning(400, {
+    error: { code: 'bad_request', message: '"ip" must be an address', field: 'ip' },
+  });
+  await assert.rejects(client.runIntegrationAction('hue', 'pair', { ip: 'x' }), {
+    message: '"ip" must be an address',
+    code: 'bad_request',
+    field: 'ip',
+    status: 400,
+  });
 });
 
 test('a failed request without a readable body still throws something useful', async () => {
   const { client } = clientReturning(500, undefined);
-  await assert.rejects(client.getState(), { message: 'Request failed (500)' });
+  await assert.rejects(client.act([]), { message: 'Request failed (500)' });
 });
 
 test('a network failure is reported in plain words', async () => {
@@ -63,5 +62,5 @@ test('a network failure is reported in plain words', async () => {
       throw new TypeError('Failed to fetch');
     },
   });
-  await assert.rejects(client.getState(), { message: "Can't reach the server" });
+  await assert.rejects(client.act([]), { message: "Can't reach the server. Check this device is online." });
 });

@@ -20,15 +20,16 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
+    <p class="offline" id="offline" role="status" hidden>Can't reach the server. Retrying…</p>
     <div class="app">
       <header class="topbar">
-        <div>
+        <div class="topbar-text">
           <h1>Home</h1>
           <p class="summary" id="summary"></p>
         </div>
         <div class="topbar-actions">
-          <p class="pill pill-offline" id="offline" role="status" hidden>Can't reach server</p>
-          <button type="button" class="pill pill-button" id="edit-names" aria-pressed="false" hidden>
+          <button type="button" class="pill-button" id="all-off" hidden>All off</button>
+          <button type="button" class="pill-button" id="edit-names" aria-pressed="false" hidden>
             Rename
           </button>
         </div>

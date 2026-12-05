@@ -31,8 +31,9 @@ export class HeldInput {
     return this.element.value;
   }
 
+  /** Held after a change, and for as long as a finger rests on the slider (see touchSlider). */
   get held() {
-    return Date.now() < this.#heldUntil;
+    return Date.now() < this.#heldUntil || this.element.dataset.touching !== undefined;
   }
 
   /** Value reported by the server: applied unless the control is held. */
