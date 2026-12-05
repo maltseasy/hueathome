@@ -3,10 +3,11 @@
 import fs from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { Dashboard } from '../../public/js/dashboard.js';
+import { tick } from './wait.js';
 
 const html = fs.readFileSync(new URL('../../public/index.html', import.meta.url), 'utf8');
 
-export const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+export { tick, until } from './wait.js';
 
 const light = (id, name, extra) => ({
   driver: 'hue',

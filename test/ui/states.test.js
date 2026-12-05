@@ -3,7 +3,17 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { afterEach, test } from 'node:test';
-import { FakeApi, bridgeDown, closePages, controls, home, mount, tick, unpaired } from '../support/page.js';
+import {
+  FakeApi,
+  bridgeDown,
+  closePages,
+  controls,
+  home,
+  mount,
+  tick,
+  unpaired,
+  until,
+} from '../support/page.js';
 
 const stylesheet = fs.readFileSync(new URL('../../public/styles.css', import.meta.url), 'utf8');
 
@@ -527,7 +537,7 @@ test('unpairing elsewhere: lights disappear and the pairing card returns', async
 test('start() polls on a timer, skips while the tab is hidden, and stop() ends it', async () => {
   const p = await mount(home(), { refresh: false, pollMs: 10 });
   p.dashboard.start();
-  await tick(45);
+  await until(() => p.api.stateRequests >= 3);
   const whileVisible = p.api.stateRequests;
   assert.ok(whileVisible >= 3, `expected several polls, got ${whileVisible}`);
 

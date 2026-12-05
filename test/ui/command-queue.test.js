@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CommandQueue } from '../../public/js/command-queue.js';
+import { tick, until } from '../support/wait.js';
 
-const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 const lamp = { kind: 'devices', driver: 'hue', id: '1' };
 const room = { kind: 'groups', driver: 'hue', id: '10' };
 
@@ -28,7 +28,7 @@ test('a single change is sent immediately', async () => {
     log.sent.map((s) => s.change),
     [{ on: true }],
   );
-  await tick(20);
+  await until(() => log.idle === 1);
   assert.equal(log.idle, 1);
 });
 
@@ -38,7 +38,7 @@ test('changes made while a request is in flight are merged into one follow-up', 
   queue.push(lamp, { brightness: 20 });
   queue.push(lamp, { on: true });
   queue.push(lamp, { brightness: 30 });
-  await tick(60);
+  await until(() => log.idle === 1);
   assert.deepEqual(
     log.sent.map((s) => s.change),
     [{ brightness: 10 }, { brightness: 30, on: true }],
@@ -54,26 +54,26 @@ test('different targets do not wait for each other', async () => {
 });
 
 test('rooms are paced more slowly than lights', async () => {
-  const { queue, log } = makeQueue({ gapMs: { devices: 5, groups: 40 } });
+  const { queue, log } = makeQueue({ gapMs: { devices: 5, groups: 200 } });
   queue.push(room, { brightness: 1 });
   queue.push(room, { brightness: 2 });
   queue.push(lamp, { brightness: 1 });
   queue.push(lamp, { brightness: 2 });
-  await tick(80);
+  await until(() => log.sent.length === 4);
   const gap = (kind) => {
     const [a, b] = log.sent.filter((s) => s.target.kind === kind);
     return b.at - a.at;
   };
-  assert.ok(gap('groups') >= 35, `room gap was ${gap('groups')}ms`);
-  assert.ok(gap('devices') < 35, `light gap was ${gap('devices')}ms`);
+  assert.ok(gap('groups') >= 195, `room gap was ${gap('groups')}ms`);
+  assert.ok(gap('devices') < 195, `light gap was ${gap('devices')}ms`);
 });
 
 test('a failed send is reported and does not block later changes', async () => {
   const { queue, log } = makeQueue({ fail: true });
   queue.push(lamp, { on: true });
-  await tick(20);
+  await until(() => log.idle === 1);
   queue.push(lamp, { on: false });
-  await tick(20);
+  await until(() => log.idle === 2);
   assert.deepEqual(log.errors, ['send failed', 'send failed']);
   assert.equal(log.sent.length, 2);
   assert.equal(log.idle, 2);

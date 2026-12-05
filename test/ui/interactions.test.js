@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { Toast } from '../../public/js/toast.js';
 import { kelvinToHex } from '../../src/color.js';
-import { bridgeDown, closePages, controls, home, mount, tick, unpaired } from '../support/page.js';
+import { bridgeDown, closePages, controls, home, mount, tick, unpaired, until } from '../support/page.js';
 
 afterEach(closePages);
 
@@ -220,7 +220,7 @@ test('dragging a slider: requests never overlap and the last value always arrive
   p.api.commandDelayMs = 10;
   const slider = controls(p.tile('Desk lamp')).brightness;
   for (const value of [50, 55, 60, 65, 70, 75]) p.input(slider, value);
-  await tick(80);
+  await until(() => p.api.inFlight === 0 && p.api.commands.at(-1)?.change.brightness === 75);
   const sent = p.api.commands.map((call) => call.change.brightness);
   assert.equal(sent[0], 50);
   assert.equal(sent.at(-1), 75);
@@ -241,7 +241,7 @@ test('after commands finish, the page re-reads the real state by itself', async 
   const p = await mount(home());
   const before = p.api.stateRequests;
   p.input(controls(p.tile('Desk lamp')).power, false);
-  await tick(40);
+  await until(() => p.api.stateRequests > before);
   assert.ok(p.api.stateRequests > before);
 });
 
@@ -498,7 +498,7 @@ test('when the search ends, it says what was found and can be run again', async 
   await tick();
   newBulb(p);
   await p.dashboard.refresh();
-  await tick(40);
+  await until(() => !button.disabled);
   assert.equal(progress.textContent, 'Found New bulb.');
   assert.equal(button.disabled, false);
   assert.equal(button.textContent, 'Search for new lights');
@@ -513,7 +513,7 @@ test('a search that finds nothing says what to check', async () => {
   const p = await mount(home(), { searchMs: 20 });
   const { button, progress } = addCard(p);
   button.click();
-  await tick(40);
+  await until(() => !button.disabled);
   assert.equal(
     progress.textContent,
     'No new lights found. Check the bulb is on, in pairing mode and next to the bridge, then search again.',
@@ -630,7 +630,7 @@ test('dragging sideways from anywhere on a slider sets it to where the finger is
   ]);
   assert.equal(slider.value, '75');
   assert.equal(controls(p.tile('Desk lamp')).status.textContent, '75%');
-  await tick(30);
+  await until(() => p.api.commands.at(-1)?.change.brightness === 75);
   assert.equal(p.api.commands.at(-1).change.brightness, 75);
 });
 
@@ -823,13 +823,13 @@ test('typing in the rename box is not disturbed by background refreshes', async 
 });
 
 test('after a rename the page re-reads the server and follows its name and order', async () => {
-  const p = await mount(home(), { holdMs: 30 });
+  const p = await mount(home(), { holdMs: 300 });
   const tile = p.tile('Plug');
   p.rename(tile, 'Zzz');
   p.api.state.devices.find((d) => d.id === '3').name = 'Zzz!';
   await tick(10);
   assert.equal(tile.querySelector('.tile-name').textContent, 'Zzz');
-  await tick(40);
+  await tick(300);
   await p.dashboard.refresh();
   assert.equal(tile.querySelector('.tile-name').textContent, 'Zzz!');
   assert.equal(controls(tile).power.getAttribute('aria-label'), 'Zzz! power');
@@ -853,7 +853,7 @@ test('command fails: the reason pops up, and the control goes back to the real s
   p.api.commandError = 'The bridge refused: device is unreachable';
   const tile = p.tile('Desk lamp');
   p.input(controls(tile).power, false);
-  await tick(40); // command fails, then the page re-reads the state
+  await until(() => controls(tile).power.checked); // command fails, then the page re-reads the state
 
   const toast = p.$('#toast');
   assert.equal(toast.hidden, false);
@@ -867,7 +867,7 @@ test('room command fails: the room and its lights go back to the real state', as
   const p = await mount(home());
   p.api.commandError = 'nope';
   p.input(controls(p.room('Bedroom')).power, false);
-  await tick(40);
+  await until(() => controls(p.room('Bedroom')).power.checked);
   assert.equal(controls(p.room('Bedroom')).power.checked, true);
   assert.equal(controls(p.tile('Desk lamp')).power.checked, true);
   assert.equal(controls(p.room('Bedroom')).status.textContent, '1 of 2 on');
