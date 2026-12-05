@@ -39,15 +39,20 @@ src/                     server (Node, ES modules)
   event-stream.js        Server-Sent Events: a state snapshot, then change events
   http-server.js         request guard, routing, errors, static files
   drivers/driver.js      Driver base class and the Device shapes
-  drivers/hue/           HueDriver + Hue <-> neutral state mapping (hue-state.js)
-    hue-client.js        HueClient: verified HTTPS requests to a bridge
-    bridge-connection.js pairing, the stored bridge, request failures turned into AppErrors
+  drivers/pacer.js       Pacer: spaces a driver's commands a gap apart, merging those for one key
+  drivers/hue/           HueDriver (status, pairing, search) on the bridge's v2 API
+    hue-cache.js         HueCache: full reads + the event stream (reconnects), the stale-read rule
+    hue-map.js           v2 resources <-> neutral devices, rooms and command bodies
+    hue-writer.js        HueWriter: light and grouped_light commands through two pacers
+    hue-client.js        HueClient: verified HTTPS requests to a bridge; hue-events.js reads its stream
+    bridge-connection.js pairing, the stored bridge, v1/v2 calls and failures turned into AppErrors
     bridge-certificate.js certificate checks: Signify roots (signify-roots.pem), CN == bridge id
+    bridge-text.js       what a device sends back, cut and checked before it is saved, shown or logged
 public/                  the web page (plain ES modules, no build step)
   js/app.js              App: the live state from the event stream, drawn by home-view.js
   js/*-card.js, *-tile.js, *-panel.js   one class per visible component
 docs/api.md              the HTTP API; test/integration/api-docs.test.js runs its examples
-test/unit                pure logic          test/integration   real server + fake bridge
+test/unit                pure logic          test/integration   real server + FakeBridge (Hue v2)
 test/ui                  the page in jsdom   test/support       fakes and helpers
 scripts/demo.js          demo server
 scripts/service.js       install/remove the macOS login service (the launchd logic is login-service.js)
@@ -90,9 +95,9 @@ Logging is a feature here: it is how problems on a headless home server get diag
 - Use the injected `Logger` (`logger.child('scope')`). `console.*` is banned by ESLint outside `scripts/`.
 - `info`: things a person did or that changed (paired, light changed, started, bridge recovered).
   `warn`: something failed but the app carries on (bridge unreachable, failed request).
-  `error`: bugs. `debug`: routine traffic (every poll).
+  `error`: bugs. `debug`: routine traffic (every request, the event stream opening and closing).
 - Message is a short fixed sentence; variable data goes in fields: `log.info('Changed device', { device, on })`.
-- Never log once per poll for an ongoing condition; log the transition (see `HueDriver#become`).
+- Never log once per read or retry for an ongoing condition; log the transition (see `HueDriver#failed`).
 - Never log the bridge username/key.
 
 ## Testing

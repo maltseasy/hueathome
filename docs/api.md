@@ -46,12 +46,15 @@ A descriptor has a `type`: `boolean` (a switch), `number` with `min`, `max` and 
 `enum` with `values` (a select), `color` (a colour wheel), or `list` with `of`, `min` and `max`. It may
 carry `"access": "r"` (read only) and `"assumed": true` (the device cannot report it).
 
-| Name         | Type                                  | Notes                                                                     |
-| ------------ | ------------------------------------- | ------------------------------------------------------------------------- |
-| `on`         | boolean                               |                                                                           |
-| `brightness` | number, 1-100 `%`                     |                                                                           |
-| `kelvin`     | number, the device's own range in `K` | `null` in state while the light shows a colour                            |
-| `color`      | color                                 | Read only on a light that shows only white; then the swatch of that white |
+| Name            | Type                                                                | Notes                                                                             |
+| --------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `on`            | boolean                                                             |                                                                                   |
+| `brightness`    | number, 1-100 `%`                                                   |                                                                                   |
+| `kelvin`        | number, the device's own range in `K`                               | `null` in state while the light shows a colour                                    |
+| `color`         | color                                                               | Read only on a light that shows only white; then the swatch of that white         |
+| `gradient`      | list of color, 2 to the lamp's points                               | From the plug end. `null` in state while no gradient shows                        |
+| `gradientStyle` | enum: `blend`, `mirror`, `scatter`, `segments` (those the lamp has) | How a gradient is spread along the lamp                                           |
+| `effect`        | enum: the lamp's effects and `none`                                 | An effect that runs in the lamp (`candle`, `fire`...) until something else is set |
 
 Devices leave only by `DELETE`. One that its integration stops listing, or whose integration is away,
 stays listed with `reachable: false`.
@@ -208,7 +211,12 @@ POST /api/v1/integrations/hue/search
 
 Hue's actions: `pair` with `{"ip"}` while it is not paired (press the bridge's link button first) or
 unreachable (the bridge's new address: the same bridge is used there without the link button), `search`
-and `unpair` while paired.
+and `unpair` while paired. While a search runs (40 seconds) the integration's `message` says to keep the
+new light on and near the bridge; what it finds arrives as new devices.
+
+A Change sent to all the reachable lights of one of the bridge's own rooms or zones, or of the whole
+bridge, goes to the bridge as one command when it holds only `on`, `brightness`, `kelvin` or `color`:
+those lights change together. Anything else goes light by light, about ten a second.
 
 ## Home
 

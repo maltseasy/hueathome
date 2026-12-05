@@ -2,12 +2,15 @@
 
 Control your home's lights from any device on your tailnet. A small server runs on a computer at
 home, talks to your Philips Hue Bridge over the local network, and serves a web page with your rooms
-and lights: power, brightness, colour and colour temperature. The page is made for phones first, and
-updates live when a light changes, from the page, the Hue app or a switch.
+and lights: power, brightness, colour, colour temperature, and the gradients and effects of the lamps
+that have them. The page is made for phones first, and updates live when a light changes, from the
+page, the Hue app or a switch: the bridge tells the server at once through its event stream.
 
 The server keeps its own names and rooms. The first time it connects to a bridge it copies the bridge's
 rooms; after that, renaming on the page (tap **Rename**, then a name) changes the name here, not in the
-Hue app. New bulbs are found from the page too: **Search for lights** on the Philips Hue card.
+Hue app. New bulbs are found from the page too: **Search for lights** on the Philips Hue card, with the
+new bulb switched on and near the bridge for 40 seconds. When a command covers every light of one of
+the bridge's own rooms, it goes to the bridge as one room command, so the room switches as one.
 
 Built to grow beyond Hue: on the server each brand is a self-contained driver, and the page builds a
 light's controls, and its brand's setup card, from what the driver reports. Scripts can use the same
