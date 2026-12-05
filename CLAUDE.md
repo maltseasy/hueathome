@@ -49,7 +49,14 @@ src/                     server (Node, ES modules)
     bridge-certificate.js certificate checks: Signify roots (signify-roots.pem), CN == bridge id
     bridge-text.js       what a device sends back, cut and checked before it is saved, shown or logged
 public/                  the web page (plain ES modules, no build step)
-  js/app.js              App: the live state from the event stream, drawn by home-view.js
+  js/app.js              App: the live state from the event stream, the Home and Settings tabs, the sheet
+  js/home-view.js, settings-view.js   the two screens
+  js/sheet.js            the one sheet (role=dialog, not <dialog>): focus, inert, Escape, drill in and back
+  js/light-sheet.js      a device, room or `all` in the sheet; color-panel.js (Colour/White, gradient stops),
+                         color-wheel.js, color-row.js (chips), parts-list.js, name-field.js
+  js/group-sheet.js      a room or zone's name, type and lights
+  js/controls.js         a control from any descriptor; the union of a group's descriptors
+  js/targets.js          pure: what a device, group or `all` shows, from a snapshot
   js/*-card.js, *-tile.js, *-panel.js   one class per visible component
 docs/api.md              the HTTP API; test/integration/api-docs.test.js runs its examples
 test/unit                pure logic          test/integration   real server + FakeBridge (Hue v2)
@@ -65,9 +72,8 @@ scripts/service.js       install/remove the macOS login service (the launchd log
   constructs things, except the drivers, which `main.js` builds through the function it gives `buildApp`.
 - **Constructor injection.** Classes receive their collaborators (`logger`, `store`, `client`) as
   constructor arguments. No module-level state, no singletons, no reading `process.env` outside `config.js`.
-  Two exceptions: the scripts in `scripts/` are entry points of their own and read the environment they are
-  started with, and `light-tile.js` keeps one counter because the panel a tile opens for colour or
-  temperature needs an element id that is unique on the page.
+  One exception: the scripts in `scripts/` are entry points of their own and read the environment they are
+  started with.
 - **Adding a brand** = a new folder in `src/drivers/` with a class extending `Driver`, registered in
   `main.js`. Drivers report the neutral `Device` shape; brand units never leak past the driver. The page
   builds tiles and controls from `capabilities`, and its setup card from the integration's status,
@@ -80,11 +86,12 @@ scripts/service.js       install/remove the macOS login service (the launchd log
   message a person can act on. Anything else is a bug: it becomes a generic 500 and a full error log.
   Never swallow an error silently.
 - **The page never rebuilds DOM a person may be touching.** Components are created once and updated in
-  place (`reconcile`, `HeldInput`, `EditableName`). No `innerHTML`. This rule exists because a periodic re-render once
+  place (`reconcile`, `HeldInput`, `NameField`), and a live update never rebuilds an open sheet. No `innerHTML`. This rule exists because a periodic re-render once
   wiped the pairing form mid-use.
 - **Controls are built for fingers first.** The top of a tile is the power button, sliders go through
   `touchSlider` (drag from anywhere, never change on touch-down because that is how a scroll starts),
-  and anything rare or destructive (renaming) sits behind an explicit mode, not a stray tap.
+  and everything beyond power and brightness opens in the sheet with "…" (renaming is a field there,
+  removing sits behind a confirm), never on a stray tap. No hover-only controls.
 - Private state uses `#private` fields. Non-obvious public methods and constants get a short JSDoc/comment
   that says _why_, not what.
 

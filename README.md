@@ -7,9 +7,13 @@ that have them. The page is made for phones first, and updates live when a light
 page, the Hue app or a switch: the bridge tells the server at once through its event stream.
 
 The server keeps its own names and rooms. The first time it connects to a bridge it copies the bridge's
-rooms; after that, renaming on the page (tap **Rename**, then a name) changes the name here, not in the
-Hue app. New bulbs are found from the page too: **Search for lights** on the Philips Hue card, with the
-new bulb switched on and near the bridge for 40 seconds. When a command covers every light of one of
+rooms; after that, rooms, zones and names are changed on the page and live here, not in the Hue app.
+A tile's or room's **…** opens its sheet: brightness, a colour wheel, white, a strip's gradient colours
+and effects, and the light's name and **Remove this light**. In a room's sheet the chips along the top
+pick what the controls change: **All**, or one of its lights, so each can get its own colour. The
+**Settings** tab holds the integrations, rooms and zones (create, rename, change their lights, delete) and
+the home's location, time zone and away delay. New bulbs are found from there too: **Search for
+lights** on the Philips Hue card, with the new bulb switched on and near the bridge for 40 seconds. When a command covers every light of one of
 the bridge's own rooms, it goes to the bridge as one room command, so the room switches as one.
 
 Built to grow beyond Hue: on the server each brand is a self-contained driver, and the page builds a
