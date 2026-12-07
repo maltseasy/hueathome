@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { LoginService, rememberedEnv, settingsSummary } from '../../scripts/login-service.js';
+import { LoginService, keptAwake, rememberedEnv, settingsSummary } from '../../scripts/login-service.js';
 
 /** Stands in for launchctl, including the way real launchd finishes unloading in the background. */
 class FakeLaunchd {
@@ -86,6 +86,19 @@ test('installing writes the service definition and starts it', async () => {
   assert.match(plist, /<key>RunAtLoad<\/key><true\/>/);
   assert.match(plist, /<key>KeepAlive<\/key><true\/>/);
   assert.match(plist, /<key>StandardOutPath<\/key><string>\/Users\/me\/Library\/Logs\/app\.log<\/string>/);
+});
+
+test('the service runs the server under caffeinate, so the Mac does not idle-sleep while it runs', async () => {
+  await service.install({ ...JOB, program: keptAwake(JOB.program) });
+  assert.match(
+    definition(),
+    /<key>ProgramArguments<\/key>\s*<array>\s*<string>\/usr\/bin\/caffeinate<\/string>\s*<string>-i<\/string>\s*<string>\/usr\/local\/bin\/node<\/string>\s*<string>\/Users\/me\/app\/src\/main\.js<\/string>\s*<\/array>/,
+  );
+  assert.deepEqual(
+    launchd.commands,
+    ['print', 'bootstrap'],
+    'only launchctl was asked, and only through the fake',
+  );
 });
 
 test('regression: reinstalling over a running service waits for the old one to unload first', async () => {

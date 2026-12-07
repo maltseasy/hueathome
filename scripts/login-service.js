@@ -33,6 +33,20 @@ export function settingsSummary(env) {
   return left.length ? `${summary} At their defaults: ${left.join(', ')}.` : summary;
 }
 
+/** macOS's own tool that holds the Mac awake while a program runs; it passes signals on to it. */
+const CAFFEINATE = '/usr/bin/caffeinate';
+
+/**
+ * A program run so that the Mac does not idle-sleep while it runs (`caffeinate -i`): automations
+ * must fire on time, and a sleeping Mac answers nobody. The display may still sleep, and a sleep
+ * that happens anyway (the lid closed) is covered by the scheduler's lateness rules.
+ * @param {string[]} program the executable followed by its arguments
+ * @returns {string[]}
+ */
+export function keptAwake(program) {
+  return [CAFFEINATE, '-i', ...program];
+}
+
 const xml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** A macOS LaunchAgent for one program: it starts at login and is restarted if it ever stops. */

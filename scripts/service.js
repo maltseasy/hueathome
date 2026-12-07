@@ -5,14 +5,15 @@
 //   npm run service:uninstall   stop and remove
 //   npm run service:status      is it running, and where are the logs
 //
-// The service runs with the PORT, HOST, DATA_DIR and LOG_LEVEL given to that install. Every install
+// The service keeps the Mac from idle-sleeping while it runs (caffeinate -i), so automations fire
+// on time. The service runs with the PORT, HOST, DATA_DIR and LOG_LEVEL given to that install. Every install
 // starts afresh: give them again each time, or the ones left out go back to their defaults.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { LoginService, rememberedEnv, settingsSummary } from './login-service.js';
+import { LoginService, keptAwake, rememberedEnv, settingsSummary } from './login-service.js';
 
 const LABEL = 'com.hueathome.server';
 const projectDir = path.resolve(import.meta.dirname, '..');
@@ -40,11 +41,13 @@ const commands = {
   async install() {
     const env = rememberedEnv(process.env);
     await service.install({
-      program: [nodePath(), path.join(projectDir, 'src', 'main.js')],
+      program: keptAwake([nodePath(), path.join(projectDir, 'src', 'main.js')]),
       workingDirectory: projectDir,
       env,
     });
-    console.log('Installed and started. It will start again at every login.');
+    console.log(
+      'Installed and started. It will start again at every login, and keeps the Mac awake while it runs.',
+    );
     console.log(`${settingsSummary(env)}\nLogs: ${logFile}`);
   },
   async uninstall() {
