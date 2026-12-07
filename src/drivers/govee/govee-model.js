@@ -8,8 +8,8 @@ export const KELVIN = { min: 2700, max: 6500 };
 
 /**
  * Which physical ring segment each gradient position lights, from the first colour of a gradient
- * to the last. Natural order until the lamp has been watched: correct it after the check by eye
- * (where segment 1 sits, and which way the numbers run).
+ * to the last. Watched on the lamp: segment 1 faces away from the wall, into the room, and the
+ * numbers run clockwise seen from above, so a gradient goes round the ring in its natural order.
  */
 export const RING_SEGMENT_ORDER = [1, 2, 3, 4, 5, 6, 7, 8];
 
@@ -40,10 +40,10 @@ export const SCENES = {
 
 /**
  * The lamp lights two of its three parts at most. Switching the third on drops one: the part named
- * here for the part being lit, else the one lit longest. Confirmed on the lamp: with ripple and ring
- * lit, lighting the lower light drops the ripple. The other two entries are not yet confirmed.
+ * here for the part being lit, else the one lit longest. Watched on the lamp: with the ring lit, the
+ * ripple and the lower light push each other out, and the ring stays.
  */
-export const DROPPED_WHEN_LIT = { lower: 'ripple' };
+export const DROPPED_WHEN_LIT = { lower: 'ripple', ripple: 'lower' };
 
 /** A lamp's parts, in the order they are listed. */
 export const PART_NAMES = ['ripple', 'ring', 'lower'];

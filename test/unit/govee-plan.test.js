@@ -41,14 +41,26 @@ test('a colour set on one part ends the lamp colour and its scene', () => {
   assert.ok(changed.has('lamp'));
 });
 
-test('a third part lit drops the one lit longest when the lamp has no rule for it', () => {
+test('lighting the ripple as a third part drops the lower light and keeps the ring, as the lamp does', () => {
   const held = lamp();
-  held.parts.ring.litAt = 2000;
-  held.parts.lower.litAt = 1000;
+  held.parts.ring.litAt = 1000;
+  held.parts.lower.litAt = 2000;
   plan(held, 'ripple', { on: true }, 3000);
   assert.deepEqual(
     ['ripple', 'ring', 'lower'].map((part) => held.parts[part].on),
     [true, true, false],
+  );
+});
+
+test('lighting the ring as a third part drops the one lit longest, as the lamp has no rule for it', () => {
+  const held = lamp();
+  Object.assign(held.parts.ring, { on: false });
+  Object.assign(held.parts.ripple, { on: true, litAt: 1000 });
+  Object.assign(held.parts.lower, { on: true, litAt: 2000 });
+  plan(held, 'ring', { on: true }, 3000);
+  assert.deepEqual(
+    ['ripple', 'ring', 'lower'].map((part) => held.parts[part].on),
+    [false, true, true],
   );
 });
 
