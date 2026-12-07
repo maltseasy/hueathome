@@ -9,6 +9,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
  *   HOST       address to listen on (default 0.0.0.0 = every network interface)
  *   DATA_DIR   where pairing details are saved (default ./data)
  *   LOG_LEVEL  debug | info | warn | error | silent (default info)
+ *   KEEP_AWAKE 1 to hold the Mac awake while the server runs (set by `npm run service:install`)
  */
 export function loadConfig(env = process.env) {
   const port = Number(env.PORT || 8787);
@@ -21,5 +22,6 @@ export function loadConfig(env = process.env) {
     dataDir: path.resolve(env.DATA_DIR || path.join(ROOT, 'data')),
     publicDir: path.join(ROOT, 'public'),
     logLevel: env.LOG_LEVEL || 'info',
+    keepAwake: env.KEEP_AWAKE === '1',
   };
 }

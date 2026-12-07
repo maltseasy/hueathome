@@ -41,9 +41,9 @@ const commands = {
   async install() {
     const env = rememberedEnv(process.env);
     await service.install({
-      program: keptAwake([nodePath(), path.join(projectDir, 'src', 'main.js')]),
+      program: [nodePath(), path.join(projectDir, 'src', 'main.js')],
       workingDirectory: projectDir,
-      env,
+      env: keptAwake(env),
     });
     console.log(
       'Installed and started. It will start again at every login, and keeps the Mac awake while it runs.',

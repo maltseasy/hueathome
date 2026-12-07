@@ -88,12 +88,14 @@ test('installing writes the service definition and starts it', async () => {
   assert.match(plist, /<key>StandardOutPath<\/key><string>\/Users\/me\/Library\/Logs\/app\.log<\/string>/);
 });
 
-test('the service runs the server under caffeinate, so the Mac does not idle-sleep while it runs', async () => {
-  await service.install({ ...JOB, program: keptAwake(JOB.program) });
+test('the service starts node itself and asks the server to keep the Mac awake', async () => {
+  await service.install({ ...JOB, env: keptAwake(JOB.env) });
+  // Started as node, not as caffeinate: macOS gives local network access per launched program.
   assert.match(
     definition(),
-    /<key>ProgramArguments<\/key>\s*<array>\s*<string>\/usr\/bin\/caffeinate<\/string>\s*<string>-i<\/string>\s*<string>\/usr\/local\/bin\/node<\/string>\s*<string>\/Users\/me\/app\/src\/main\.js<\/string>\s*<\/array>/,
+    /<key>ProgramArguments<\/key>\s*<array>\s*<string>\/usr\/local\/bin\/node<\/string>\s*<string>\/Users\/me\/app\/src\/main\.js<\/string>\s*<\/array>/,
   );
+  assert.match(definition(), /<key>KEEP_AWAKE<\/key><string>1<\/string>/);
   assert.deepEqual(
     launchd.commands,
     ['print', 'bootstrap'],

@@ -1,11 +1,13 @@
 // Entry point: reads the settings, chooses the real drivers and starts. No logic lives here.
 
+import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { BridgeConnection } from './drivers/hue/bridge-connection.js';
 import { HueClient } from './drivers/hue/hue-client.js';
 import { HueDriver } from './drivers/hue/hue-driver.js';
+import { keepAwake } from './keep-awake.js';
 import { Logger } from './logger.js';
 import { reachableUrls } from './reachable-urls.js';
 
@@ -30,6 +32,7 @@ try {
 }
 
 logger.info('Listening', { host: config.host, port: config.port, dataDir: config.dataDir });
+if (config.keepAwake) keepAwake({ spawn, pid: process.pid, logger: logger.child('app') });
 const urls = reachableUrls({ ...config, hostname: os.hostname(), interfaces: os.networkInterfaces() });
 for (const url of urls) logger.info('Open in a browser', { url });
 

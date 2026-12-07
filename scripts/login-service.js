@@ -33,18 +33,17 @@ export function settingsSummary(env) {
   return left.length ? `${summary} At their defaults: ${left.join(', ')}.` : summary;
 }
 
-/** macOS's own tool that holds the Mac awake while a program runs; it passes signals on to it. */
-const CAFFEINATE = '/usr/bin/caffeinate';
-
 /**
- * A program run so that the Mac does not idle-sleep while it runs (`caffeinate -i`): automations
- * must fire on time, and a sleeping Mac answers nobody. The display may still sleep, and a sleep
- * that happens anyway (the lid closed) is covered by the scheduler's lateness rules.
- * @param {string[]} program the executable followed by its arguments
- * @returns {string[]}
+ * The service's environment with KEEP_AWAKE set, so the server holds the Mac awake while it runs:
+ * automations must fire on time, and a sleeping Mac answers nobody. The server starts `caffeinate`
+ * itself (src/keep-awake.js) rather than being started by it, because macOS grants local network
+ * access per launched program: node has it, and a service launched as caffeinate cannot reach the
+ * bridge until someone at the Mac allows it.
+ * @param {Record<string, string>} env
+ * @returns {Record<string, string>}
  */
-export function keptAwake(program) {
-  return [CAFFEINATE, '-i', ...program];
+export function keptAwake(env) {
+  return { ...env, KEEP_AWAKE: '1' };
 }
 
 const xml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

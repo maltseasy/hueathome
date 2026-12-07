@@ -22,6 +22,7 @@ src/                     server (Node, ES modules)
   main.js                entry point: reads the settings, lists the drivers, starts the app
   app.js                 buildApp: the composition root, the only place that constructs things
   config.js              every environment variable the server uses is read here and nowhere else
+  keep-awake.js          starts caffeinate tied to the server, when the login service asks for it
   reachable-urls.js      the addresses to open the page at, printed at startup
   logger.js              Logger class (levels, scopes)
   clock.js               the only way src/ reads the time or waits (tests use a fake clock)
@@ -75,7 +76,7 @@ docs/api.md              the HTTP API; test/integration/api-docs.test.js runs it
 test/unit                pure logic          test/integration   real server + FakeBridge (Hue v2)
 test/ui                  the page in jsdom   test/support       fakes and helpers
 scripts/demo.js          demo server
-scripts/service.js       install/remove the macOS login service (launchd logic and caffeinate: login-service.js)
+scripts/service.js       install/remove the macOS login service (the launchd logic is login-service.js)
 ```
 
 ## Architecture rules
