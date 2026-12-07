@@ -4,6 +4,8 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
+import { GoveeDriver } from './drivers/govee/govee-driver.js';
+import { lanAddress } from './drivers/govee/govee-lan.js';
 import { BridgeConnection } from './drivers/hue/bridge-connection.js';
 import { HueClient } from './drivers/hue/hue-client.js';
 import { HueDriver } from './drivers/hue/hue-driver.js';
@@ -18,7 +20,13 @@ const logger = new Logger({ level: config.logLevel });
 const drivers = ({ settings, clock, logger: log }) => {
   const hueLogger = log.child('hue');
   const bridge = new BridgeConnection({ store: settings, logger: hueLogger, client: new HueClient() });
-  return [new HueDriver({ bridge, logger: hueLogger, clock })];
+  const govee = new GoveeDriver({
+    settings,
+    clock,
+    logger: log.child('govee'),
+    lanAddress: lanAddress(os.networkInterfaces()),
+  });
+  return [new HueDriver({ bridge, logger: hueLogger, clock }), govee];
 };
 
 let app;

@@ -1,7 +1,7 @@
 # hueathome
 
 Self-hosted home lighting control: a Node server on the home Mac talks to devices on the LAN
-(Philips Hue today, other brands later) and serves a web page that any device on the tailnet can open.
+(Philips Hue and Govee LAN lamps today, other brands later) and serves a web page that any device on the tailnet can open.
 Hobby project: keep it lean. Zero runtime dependencies; dev dependencies are only ESLint, Prettier and jsdom.
 
 ## Commands
@@ -57,6 +57,12 @@ src/                     server (Node, ES modules)
     bridge-connection.js pairing, the stored bridge, v1/v2 calls and failures turned into AppErrors
     bridge-certificate.js certificate checks: Signify roots (signify-roots.pem), CN == bridge id
     bridge-text.js       what a device sends back, cut and checked before it is saved, shown or logged
+  drivers/govee/          GoveeDriver (status, "Look for lamps", assumed state in config.json) on the LAN API
+    govee-lan.js         GoveeLan: the UDP socket, scans, the adoption window, who is believed
+    govee-status.js      GoveeStatus: devStatus polling, the 3 s settle rule, a lamp going away
+    govee-model.js       the model table: parts, capabilities, scenes, ring segment order, the two-part rule
+    govee-plan.js        pure: a Change to a lamp or part -> datagrams, and what the lamp shows after
+    govee-frames.js      pure: the JSON commands and the 20-byte ptReal frames
 public/                  the web page (plain ES modules, no build step)
   js/app.js              App: the live state from the event stream, the Home, Automations and Settings tabs, the sheet
   js/home-view.js, settings-view.js   the two screens
@@ -74,8 +80,8 @@ public/                  the web page (plain ES modules, no build step)
   js/*-card.js, *-tile.js, *-panel.js   one class per visible component
 docs/api.md              the HTTP API; test/integration/api-docs.test.js runs its examples
 test/unit                pure logic          test/integration   real server + FakeBridge (Hue v2)
-test/ui                  the page in jsdom   test/support       fakes and helpers
-scripts/demo.js          demo server
+test/ui                  the page in jsdom   test/support       fakes (FakeBridge, FakeLamp) and helpers
+scripts/demo.js          demo server (fake bridge and fake Govee lamp, both on localhost)
 scripts/service.js       install/remove the macOS login service (the launchd logic is login-service.js)
 ```
 

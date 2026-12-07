@@ -1,4 +1,4 @@
-// Runs the app against a fake Hue bridge, so the page can be tried and
+// Runs the app against a fake Hue bridge and a fake Govee lamp, so the page can be tried and
 // developed without touching real lights or the saved pairing.
 //
 //   npm run demo               a paired home with a mix of lights
@@ -12,12 +12,14 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { buildApp } from '../src/app.js';
+import { GoveeDriver } from '../src/drivers/govee/govee-driver.js';
 import { BridgeConnection } from '../src/drivers/hue/bridge-connection.js';
 import { HueClient } from '../src/drivers/hue/hue-client.js';
 import { HueDriver } from '../src/drivers/hue/hue-driver.js';
 import { loadConfig } from '../src/config.js';
 import { Logger } from '../src/logger.js';
 import { FakeBridge } from '../test/support/fake-bridge.js';
+import { FakeLamp } from '../test/support/fake-lamp.js';
 
 const MODES = ['paired', 'unpaired', 'broken'];
 const mode = process.argv[2] ?? 'paired';
@@ -80,6 +82,12 @@ const bridge = new FakeBridge({
 // Something for "Add a light" to find.
 bridge.unpairedLights = { 12: white('New bulb', true, 100, 366) };
 await bridge.start();
+// A Govee floor lamp on localhost, already found, so its tile and parts show at once. The driver
+// is pointed at it alone: the demo never scans the real network.
+const lamp = new FakeLamp();
+lamp.state.onOff = 1;
+await lamp.start();
+const govee = { lamps: [{ device: lamp.device, sku: lamp.sku, ip: '127.0.0.1' }] };
 
 const config = loadConfig({ ...process.env, PORT: process.env.PORT || '8788', HOST: '127.0.0.1' });
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hueathome-demo-'));
@@ -89,8 +97,7 @@ const logger = new Logger({ level: config.logLevel });
 
 const pairing = { username: bridge.username, bridgeId: bridge.bridgeId };
 const saved = { paired: { ip: bridge.address, ...pairing }, broken: { ip: '127.0.0.1:1', ...pairing } }[mode];
-if (saved)
-  fs.writeFileSync(path.join(dataDir, 'config.json'), JSON.stringify({ hue: saved }), { mode: 0o600 });
+fs.writeFileSync(path.join(dataDir, 'config.json'), JSON.stringify({ hue: saved, govee }), { mode: 0o600 });
 
 const app = buildApp({
   config: { ...config, dataDir },
@@ -100,7 +107,10 @@ const app = buildApp({
     // node:http, because the fake bridge speaks plain HTTP.
     const client = new HueClient({ transport: http });
     const hueBridge = new BridgeConnection({ store: settings, logger: hueLogger, client });
-    return [new HueDriver({ bridge: hueBridge, logger: hueLogger, clock })];
+    return [
+      new HueDriver({ bridge: hueBridge, logger: hueLogger, clock }),
+      new GoveeDriver({ settings, clock, logger: log.child('govee'), ports: lamp.ports }),
+    ];
   },
 });
 

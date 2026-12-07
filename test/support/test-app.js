@@ -7,6 +7,7 @@ import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { buildApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config.js';
+import { GoveeDriver } from '../../src/drivers/govee/govee-driver.js';
 import { BridgeConnection } from '../../src/drivers/hue/bridge-connection.js';
 import { HueClient } from '../../src/drivers/hue/hue-client.js';
 import { HueDriver } from '../../src/drivers/hue/hue-driver.js';
@@ -31,8 +32,16 @@ export function counterIds() {
  * @param {() => string} [options.newId] defaults to counterIds()
  * @param {boolean} [options.waitForBridge] wait for the first read of the bridge before returning
  * @param {import('./fake-clock.js').FakeClock} [options.clock] the real clock unless given
+ * @param {import('./fake-lamp.js').FakeLamp} [options.lamp] adds the Govee driver, talking to this lamp
  */
-export async function startTestApp({ dataDir, ca, newId = counterIds(), waitForBridge = true, clock } = {}) {
+export async function startTestApp({
+  dataDir,
+  ca,
+  newId = counterIds(),
+  waitForBridge = true,
+  clock,
+  lamp,
+} = {}) {
   const ownsDataDir = !dataDir;
   dataDir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'hueathome-test-'));
   const logs = [];
@@ -51,6 +60,7 @@ export async function startTestApp({ dataDir, ca, newId = counterIds(), waitForB
   };
   const logger = new Logger({ level: 'debug', write: (line) => logs.push(line) });
   let hue;
+  let govee;
   const app = buildApp({
     config: { ...loadConfig({}), port: 0, host: '127.0.0.1', dataDir },
     logger,
@@ -62,7 +72,9 @@ export async function startTestApp({ dataDir, ca, newId = counterIds(), waitForB
       const hueLogger = log.child('hue');
       const bridge = new BridgeConnection({ store: settings, logger: hueLogger, client });
       hue = new HueDriver({ bridge, logger: hueLogger, clock });
-      return [hue];
+      if (!lamp) return [hue];
+      govee = new GoveeDriver({ settings, clock, logger: log.child('govee'), ports: lamp.ports });
+      return [hue, govee];
     },
   });
   await app.start();
@@ -84,6 +96,8 @@ export async function startTestApp({ dataDir, ca, newId = counterIds(), waitForB
 
   return {
     app,
+    /** The Govee driver, when started with a lamp. */
+    govee,
     base,
     dataDir,
     logs,

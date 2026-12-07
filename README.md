@@ -35,6 +35,18 @@ fades in over 30 minutes). Sunrise and sunset need the home's location in **Sett
 was stopped or the Mac asleep when one was due, it still runs up to 15 minutes late (a timer up to a
 day); an older one is skipped rather than switching lights hours late.
 
+**Govee lamps** (the Uplighter Floor Lamp, H60B0) are reached on the local network too, without a
+Govee account. In the Govee Home app, open the lamp's settings and turn on **LAN Control**; then tap
+**Look for lamps** on the Govee card in **Settings** within two minutes of the lamp being on. The lamp
+shows as one light (power and brightness) with three parts in its sheet: the ripple (colour,
+brightness, speed of the moving pattern), the ring (one colour or up to 8 segment colours) and the
+lower light (white). It lights two parts at most, so switching the third on turns another off. The lamp
+reports only its power and brightness: what its parts and built-in scenes show is what was last set
+here, marked "As last set here". The first time the server looks for lamps, macOS asks whether Node may
+find devices on the local network: allow it (System Settings, Privacy & Security, Local Network), or the
+lamp is never found. Another Govee program on the Mac that holds UDP port 4002 keeps the server from
+hearing the lamp.
+
 Built to grow beyond Hue: on the server each brand is a self-contained driver, and the page builds a
 light's controls, and its brand's setup card, from what the driver reports. Scripts can use the same
 HTTP API the page uses: see [docs/api.md](docs/api.md).
@@ -42,7 +54,7 @@ HTTP API the page uses: see [docs/api.md](docs/api.md).
 ## Requirements
 
 - Node.js 22 or newer
-- A Philips Hue Bridge on the same network as this computer
+- A Philips Hue Bridge on the same network as this computer, and/or a Govee lamp with LAN Control on
 - [Tailscale](https://tailscale.com) on this computer and on the devices you want to control from
 
 ## Run it

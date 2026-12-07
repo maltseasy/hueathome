@@ -23,7 +23,7 @@ No CORS headers are ever sent, and every answer carries `Content-Security-Policy
 
 ## Conventions
 
-Ids are 12 lowercase hex characters minted by the server, except integrations (`hue`) and the group
+Ids are 12 lowercase hex characters minted by the server, except integrations (`hue`, `govee`) and the group
 `all`. Durations are whole milliseconds in fields ending in `Ms`. `brightness` is a whole percent,
 1 to 100. `kelvin` is in K. A colour is `"#rrggbb"` carrying hue and saturation only: the server scales
 it so its largest channel is 255, and refuses `#000000` (switch off with `"on": false`). The server
@@ -370,6 +370,22 @@ Hue's actions: `pair` with `{"ip"}` while it is not paired (press the bridge's l
 unreachable (the bridge's new address: the same bridge is used there without the link button), `search`
 and `unpair` while paired. While a search runs (40 seconds) the integration's `message` says to keep the
 new light on and near the bridge; what it finds arrives as new devices.
+
+Govee's one action is `scan` ("Look for lamps"), with an optional `{"ip"}` (one lamp's address on the
+home network, where multicast does not get through). It is `setup` until a lamp has been found: its
+`message` says to turn on LAN Control for the lamp in the Govee Home app, then, for two minutes after
+`scan`, that it is looking, then that no lamp answered. With a lamp it is `ok`, or `unreachable` while
+no lamp answers. A lamp found only in those two minutes is adopted; later scans only follow known lamps
+to new addresses.
+
+A Govee floor lamp (H60B0) is four devices: the lamp (`on` and `brightness` as the lamp reports them;
+`color`, `kelvin` and `effect`, its built-in scenes, assumed) and three parts with `parent` set to the
+lamp, every value assumed: the ripple (`on`, `brightness`, `color`, `kelvin`, `speed`), the ring (the
+same with `gradient` of 2 to 8 colours, one per segment, a shorter list stretched) and the lower light
+(`on`, `brightness`, `kelvin`; `color` read only). A part is lit only while the lamp is on; `"on": true`
+to a part switches the lamp on too, and lighting a third part switches another off, which its state
+then shows. A lamp `color` or `kelvin` goes to every lit part that can show it. Whites are 2700 to
+6500 K. Commands go out about 150 ms apart.
 
 A Change sent to all the reachable lights of one of the bridge's own rooms or zones, or of the whole
 bridge, goes to the bridge as one command when it holds only `on`, `brightness`, `kelvin` or `color`:
