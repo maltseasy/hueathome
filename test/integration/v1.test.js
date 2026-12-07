@@ -453,9 +453,9 @@ test('a group is refused when its fields are wrong, and the server owns its id',
   assert.equal((await app.delete(`${API}/groups/nope`)).status, 404);
 });
 
-test('automations and people cannot be saved yet, and integrations are not written here', async (t) => {
+test('people cannot be saved yet, and integrations are not written here', async (t) => {
   const { app } = await startPaired(t);
-  for (const collection of ['automations', 'people', 'integrations']) {
+  for (const collection of ['people', 'integrations']) {
     assert.equal((await app.post(`${API}/${collection}`, { name: 'x' })).status, 404, collection);
   }
   assert.equal((await app.patch(`${API}/integrations/hue`, { name: 'x' })).status, 404);

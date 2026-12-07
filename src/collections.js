@@ -1,20 +1,18 @@
+import { automationUsing, checkAutomationInput, parseAutomation } from './automation.js';
 import {
   checkGroupInput,
   checkSceneInput,
   parseDevicePatch,
   parseGroup,
-  parseHomePatch,
   parseScene,
   tidyName,
 } from './documents.js';
-import { NotFoundError } from './errors.js';
-import { ALL, captureStates, groupMembers } from './scenes.js';
+import { ConflictError, NotFoundError } from './errors.js';
+import { ALL, captureStates, forgetDevices, groupMembers } from './scenes.js';
 import { COLLECTIONS } from './store.js';
 
 /** Every collection a client can read. */
 export const SERVED = ['devices', 'groups', 'scenes', 'automations', 'people', 'integrations'];
-/** Until a person sets one, the home is assumed to leave the house empty for three minutes. */
-const DEFAULT_AWAY_DELAY_MS = 180_000;
 const SINGULAR = {
   devices: 'device',
   groups: 'group',
@@ -27,15 +25,17 @@ const SINGULAR = {
 /**
  * What reading, saving or deleting a document means, including what it also does: a room taking its
  * lights from other rooms, a deleted device leaving its groups and scenes, a deleted group taking
- * its scenes, a scene captured from the lights, the bridge's rooms imported once. Automations and
- * people are listed (empty) but cannot be saved until their phase lands.
+ * its scenes, a scene captured from the lights, the bridge's rooms imported once, a delete refused
+ * while an automation uses the thing. People are listed (empty) but cannot be saved until their
+ * phase lands.
  */
 export class Collections {
   #store;
   #hub;
   #newId;
   #log;
-  #about;
+  #home;
+  #automations;
 
   /**
    * @param {object} deps
@@ -43,15 +43,19 @@ export class Collections {
    * @param {import('./device-hub.js').DeviceHub} deps.hub
    * @param {() => string} deps.newId
    * @param {import('./logger.js').Logger} deps.logger
-   * @param {{version: string, tailnetUrl: string | null, timeZone: string}} deps.about what home reports
-   *   that is not stored, and the Mac's own time zone
+   * @param {import('./home-settings.js').HomeSettings} deps.home
+   * @param {object} deps.automations
+   * @param {(automation: object) => object} deps.automations.serve adds lastRunAt and nextRunAt
+   * @param {(body: object) => object[]} deps.automations.parseActions the engine's
+   * @param {() => number} deps.automations.now
    */
-  constructor({ store, hub, newId, logger, about }) {
+  constructor({ store, hub, newId, logger, home, automations }) {
     this.#store = store;
     this.#hub = hub;
     this.#newId = newId;
     this.#log = logger;
-    this.#about = about;
+    this.#home = home;
+    this.#automations = automations;
   }
 
   /** Everything a client needs, as the first event of the stream and GET /state send it. */
@@ -68,30 +72,17 @@ export class Collections {
   }
 
   home() {
-    const stored = this.#store.home;
-    return {
-      latitude: stored.latitude ?? null,
-      longitude: stored.longitude ?? null,
-      timeZone: stored.timeZone ?? this.#about.timeZone,
-      awayDelayMs: stored.awayDelayMs ?? DEFAULT_AWAY_DELAY_MS,
-      // Nothing reports presence or works out sun times yet.
-      occupied: null,
-      sunriseAt: null,
-      sunsetAt: null,
-      tailnetUrl: this.#about.tailnetUrl,
-      version: this.#about.version,
-    };
+    return this.#home.get();
   }
 
   updateHome(input) {
-    this.#store.home = parseHomePatch(this.#store.home, input);
-    this.#log.info('Changed home settings', { fields: Object.keys(input).join(',') });
-    return this.home();
+    return this.#home.update(input);
   }
 
   list(collection) {
     if (collection === 'devices') return this.#hub.devices();
     if (collection === 'integrations') return this.#hub.integrations();
+    if (collection === 'automations') return this.#store.list(collection).map(this.#automations.serve);
     if (COLLECTIONS.includes(collection)) return this.#store.list(collection);
     throw new NotFoundError('Not found');
   }
@@ -103,6 +94,12 @@ export class Collections {
   }
 
   create(collection, input) {
+    if (collection === 'automations') {
+      checkAutomationInput(input);
+      const automation = this.#saveAutomation({ ...input, id: this.#newId() }, true);
+      this.#log.info('Created automation', { automation: automation.id, name: automation.name });
+      return automation;
+    }
     if (collection === 'scenes') {
       checkSceneInput(input);
       const scene = this.#saveScene({ ...input, id: this.#newId() });
@@ -129,6 +126,14 @@ export class Collections {
       this.#log.info('Changed scene', { scene: id, fields: Object.keys(input).join(',') });
       return saved;
     }
+    if (collection === 'automations') {
+      this.get('automations', id);
+      checkAutomationInput(input);
+      const stored = this.#store.get('automations', id);
+      const saved = this.#saveAutomation({ ...stored, ...input }, 'when' in input);
+      this.#log.info('Changed automation', { automation: id, fields: Object.keys(input).join(',') });
+      return saved;
+    }
     if (collection !== 'groups') throw this.#missing(collection, id);
     const group = this.get('groups', id);
     checkGroupInput(input);
@@ -138,22 +143,21 @@ export class Collections {
   }
 
   async remove(collection, id) {
+    if (collection === 'automations') {
+      const automation = this.get('automations', id);
+      this.#store.remove('automations', id);
+      this.#log.info('Deleted automation', { automation: id, name: automation.name });
+      return;
+    }
+    const user = automationUsing(this.#store, collection, id);
+    if (user) {
+      throw new ConflictError(
+        `The automation "${user.name}" uses this. Change or delete that automation first.`,
+      );
+    }
     if (collection === 'devices') {
       this.get('devices', id);
-      const gone = await this.#hub.remove(id);
-      for (const group of this.#store.list('groups')) {
-        if (group.deviceIds.some((member) => gone.includes(member))) {
-          this.#store.put('groups', {
-            ...group,
-            deviceIds: group.deviceIds.filter((m) => !gone.includes(m)),
-          });
-        }
-      }
-      for (const scene of this.#store.list('scenes')) {
-        if (!Object.keys(scene.states).some((member) => gone.includes(member))) continue;
-        const states = Object.fromEntries(Object.entries(scene.states).filter(([m]) => !gone.includes(m)));
-        this.#store.put('scenes', { ...scene, states });
-      }
+      forgetDevices(this.#store, await this.#hub.remove(id));
       return;
     }
     if (collection === 'scenes') {
@@ -190,6 +194,18 @@ export class Collections {
     return scene;
   }
 
+  /** A field set to null in a PATCH is cleared. */
+  #saveAutomation(doc, whenChanged) {
+    const cleared = Object.fromEntries(Object.entries(doc).filter(([, value]) => value !== null));
+    const automation = parseAutomation(cleared, {
+      parseActions: this.#automations.parseActions,
+      nowMs: this.#automations.now(),
+      whenChanged,
+    });
+    this.#store.put('automations', automation);
+    return this.#automations.serve(automation);
+  }
+
   /** Copies an integration's own rooms and zones in, the first time it reports. Never again after. */
   importRooms(integration) {
     const runtime = this.#store.runtime;
@@ -224,6 +240,10 @@ export class Collections {
   #find(collection, id) {
     if (collection === 'devices') return this.#hub.device(id);
     if (collection === 'integrations') return this.#hub.integration(id);
+    if (collection === 'automations') {
+      const automation = this.#store.get(collection, id);
+      return automation && this.#automations.serve(automation);
+    }
     if (COLLECTIONS.includes(collection)) return this.#store.get(collection, id);
     return undefined;
   }

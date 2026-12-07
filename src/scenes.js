@@ -15,6 +15,23 @@ export function groupMembers(groupId, { store, hub }) {
 }
 
 /**
+ * Takes devices that are gone out of every group and scene that named them.
+ * @param {import('./store.js').Store} store
+ * @param {string[]} gone device ids
+ */
+export function forgetDevices(store, gone) {
+  for (const group of store.list('groups')) {
+    if (!group.deviceIds.some((member) => gone.includes(member))) continue;
+    store.put('groups', { ...group, deviceIds: group.deviceIds.filter((m) => !gone.includes(m)) });
+  }
+  for (const scene of store.list('scenes')) {
+    if (!Object.keys(scene.states).some((member) => gone.includes(member))) continue;
+    const states = Object.fromEntries(Object.entries(scene.states).filter(([m]) => !gone.includes(m)));
+    store.put('scenes', { ...scene, states });
+  }
+}
+
+/**
  * A scene's states captured from lights as they are now: the members and their parts. A light
  * that is off is `{"on": false}`; one that is on keeps its brightness, speed and the one colour
  * source it shows. An unreachable light keeps what `previous` held for it, so a bulb switched off

@@ -35,9 +35,18 @@ export class FakeClock {
         .sort((a, b) => a.at - b.at || a.handle - b.handle)[0];
       if (!due) break;
       this.#timers.splice(this.#timers.indexOf(due), 1);
-      this.#now = due.at;
+      this.#now = Math.max(this.#now, due.at);
       due.fn();
     }
     this.#now = until;
+  }
+
+  /**
+   * The computer sleeps for `ms`: the time moves on, but nothing fires, and every waiting timer
+   * comes due that much later, because a timer counts only the time the computer is awake.
+   */
+  jump(ms) {
+    this.#now += ms;
+    for (const timer of this.#timers) timer.at += ms;
   }
 }

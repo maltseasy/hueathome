@@ -8,10 +8,12 @@ import { Collections } from './collections.js';
 import { DeviceHub } from './device-hub.js';
 import { Engine } from './engine.js';
 import { EventStream } from './event-stream.js';
+import { HomeSettings } from './home-settings.js';
 import { createHttpServer } from './http-server.js';
 import { JsonFile } from './json-file.js';
 import { tailnetUrl } from './reachable-urls.js';
 import { createRoutes } from './routes.js';
+import { Scheduler } from './scheduler.js';
 import { Store } from './store.js';
 
 const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -45,10 +47,9 @@ export function buildApp({
   const store = new Store({ file: new JsonFile({ file: path.join(config.dataDir, 'home.json'), clock }) });
   const drivers = makeDrivers({ settings, clock, logger });
   const hub = new DeviceHub({ drivers, store, logger: logger.child('hub'), newId, clock });
-  const collections = new Collections({
+  const home = new HomeSettings({
     store,
-    hub,
-    newId,
+    clock,
     logger: logger.child('home'),
     about: {
       version: VERSION,
@@ -59,10 +60,30 @@ export function buildApp({
   const animator = new Animator({ hub, store, clock, logger: logger.child('animator') });
   const engine = new Engine({ hub, store, animator, logger: logger.child('engine') });
   animator.attach((device, change) => engine.run([{ device, set: change }], ANIMATOR));
+  const scheduler = new Scheduler({
+    store,
+    engine,
+    hub,
+    clock,
+    logger: logger.child('scheduler'),
+    home: () => home.place(),
+  });
+  const collections = new Collections({
+    store,
+    hub,
+    newId,
+    logger: logger.child('home'),
+    home,
+    automations: {
+      serve: (automation) => scheduler.serve(automation),
+      parseActions: (body) => engine.parseActions(body),
+      now: () => clock.now(),
+    },
+  });
   hub.on('synced', (integration) => collections.importRooms(integration));
   const events = new EventStream({
     collections,
-    sources: [store, hub],
+    sources: [store, hub, scheduler],
     clock,
     logger: logger.child('events'),
   });
@@ -83,6 +104,7 @@ export function buildApp({
     hub,
     engine,
     animator,
+    scheduler,
     collections,
     /** Where the server answers, once started. */
     get url() {
@@ -90,9 +112,9 @@ export function buildApp({
       return `http://${address.includes(':') ? `[${address}]` : address}:${port}`;
     },
     /**
-     * Listens, then connects the integrations. Rejects if the port cannot be had. Activities are
-     * taken up once the integrations have reported their lights (hub.ready), so a loop restored at
-     * start does not meet lights whose state is still unknown.
+     * Listens, then connects the integrations. Rejects if the port cannot be had. Activities and
+     * automations are taken up once the integrations have reported their lights (hub.ready), so a
+     * loop restored or a run due at start does not meet lights whose state is still unknown.
      */
     async start() {
       await new Promise((resolve, reject) => {
@@ -104,11 +126,14 @@ export function buildApp({
       });
       await hub.start();
       hub.ready().then(() => {
-        if (!stopped) animator.restore();
+        if (stopped) return;
+        animator.restore();
+        scheduler.start();
       });
     },
     async stop() {
       stopped = true;
+      scheduler.stop();
       animator.stop();
       events.close();
       server.closeAllConnections();

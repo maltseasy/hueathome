@@ -259,6 +259,87 @@ POST /api/v1/actions
 {"results":[{"action":0,"device":"000000000001","ok":true}]}
 ```
 
+## Automations
+
+`{"id", "name", "enabled", "when", "onlyIf"?, "actions", "lastRunAt", "nextRunAt"}`: Actions the server
+runs by itself at a time. `actions` are 1 to 20 Actions, as `POST /actions` takes them, run in order.
+`lastRunAt` (when its actions last really ran) and `nextRunAt` are read only, and `null` when there is
+none; `nextRunAt` is `null` while the automation is switched off.
+
+`when` holds exactly one of these:
+
+| Form  | Fields                                                                                     | Runs                                                                                  |
+| ----- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| clock | `time` (`"HH:MM"`), optional `days`, `from`, `to`                                          | At that wall time in `home.timeZone` on matching days                                 |
+| sun   | `sun` (`sunrise` or `sunset`), optional `offsetMs` (±10800000), `days`, `from`, `to`       | At that day's sunrise or sunset plus the offset; never while the home has no location |
+| once  | `at` (an instant ending in `Z`, later than now when saved), or `inMs` (1000 to 2592000000) | Once, then the automation deletes itself. A timer is `inMs`, which is stored as `at`  |
+
+`days` is a list of `mon tue wed thu fri sat sun` (all of them when left out). `from` and `to` are both
+`"MM-DD"` (every year; may wrap the new year) or both `"YYYY-MM-DD"`; `from` alone is that one day.
+`onlyIf` holds guards that must all hold when it is due, or it does not run that time: `dark` (the sun
+is below the horizon; fails while the home has no location), `after` and `before` (`"HH:MM"`; the
+window crosses midnight when `after` is the later one).
+
+How late a run may be: one due while the server was stopped or the Mac was asleep still happens up to
+15 minutes late (a timer: up to a day); an older one is skipped, once, however many were missed. A time
+that the clocks skip in spring runs at the shifted time; one they repeat in autumn runs once. An
+automation saved after its time today first runs at the next one. A run that found every light
+unreachable runs when one comes back. A device, group or scene that an automation uses cannot be
+deleted (409) until that automation is changed or deleted. There is no "run now": post its `actions`
+to `/actions`.
+
+```http
+POST /api/v1/automations
+{"name":"Weekday wake-up","when":{"time":"06:30","days":["mon","tue","wed","thu","fri"]},
+ "actions":[{"group":"000000000004","set":{"on":true,"brightness":1,"kelvin":2200}},
+  {"group":"000000000004","set":{"brightness":100,"kelvin":4000,"transitionMs":1800000}}]}
+
+201
+{"id":"000000000007","name":"Weekday wake-up","enabled":true,
+ "when":{"time":"06:30","days":["mon","tue","wed","thu","fri"]},"lastRunAt":null}
+```
+
+```http
+PATCH /api/v1/automations/000000000007
+{"enabled":false}
+
+200
+{"id":"000000000007","enabled":false,"nextRunAt":null}
+```
+
+```http
+DELETE /api/v1/groups/000000000004
+
+409
+{"error":{"code":"conflict",
+ "message":"The automation \"Weekday wake-up\" uses this. Change or delete that automation first."}}
+```
+
+```http
+POST /api/v1/automations
+{"name":"Dusk","when":{"sun":"sunset","offsetMs":-1800000},"onlyIf":{"before":"22:00"},
+ "actions":[{"group":"all","set":{"on":true,"brightness":60}}]}
+
+201
+{"id":"000000000008","when":{"sun":"sunset","offsetMs":-1800000},"nextRunAt":null}
+```
+
+(`nextRunAt` is `null` here because the home has no location yet; see Home.)
+
+```http
+POST /api/v1/automations
+{"name":"Timer","when":{"inMs":1200000},"actions":[{"group":"all","set":{"on":false}}]}
+
+201
+{"id":"000000000009","name":"Timer","enabled":true}
+```
+
+```http
+DELETE /api/v1/automations/000000000009
+
+204
+```
+
 ## Integrations
 
 An integration is one driver: `{"id", "name", "status", "message", "actions"}`. `status` is `setup`
@@ -301,14 +382,15 @@ PATCH /api/v1/home
 {"latitude":43.653226,"longitude":-79.383184,"timeZone":"America/Toronto"}
 
 200
-{"latitude":43.65,"longitude":-79.38,"timeZone":"America/Toronto","awayDelayMs":180000,
- "occupied":null,"sunriseAt":null,"sunsetAt":null}
+{"latitude":43.65,"longitude":-79.38,"timeZone":"America/Toronto","awayDelayMs":180000,"occupied":null}
 ```
 
 Writable: `latitude` and `longitude` (stored to two decimals, about a kilometre; `null` clears them),
 `timeZone` (an IANA id; the Mac's own by default) and `awayDelayMs` (60000 to 1800000). Read only:
-`occupied`, `sunriseAt`, `sunsetAt` (all `null` until presence and sun times arrive), `tailnetUrl` (this
-server's Tailscale address, or `null`) and `version`.
+`sunriseAt` and `sunsetAt` (today's, in the home's time zone; `null` without a location or on a day the
+sun does not rise or set), `occupied` (`null` until presence arrives), `tailnetUrl` (this server's
+Tailscale address, or `null`) and `version`. `home` is sent on the stream again at local midnight, when
+the sun times move to the new day.
 
 ## Reading everything
 
@@ -320,7 +402,7 @@ server's Tailscale address, or `null`) and `version`.
 | GET    | `/home`                                                                      | home                                                                 |
 | GET    | `/events`                                                                    | the live stream                                                      |
 
-Automations and people are listed, empty, until they arrive; they cannot be saved yet.
+People are listed, empty, until presence arrives; they cannot be saved yet.
 
 ## Live updates
 
@@ -342,6 +424,9 @@ data: {"type":"groups","id":"000000000005","value":null}
 event: change
 data: {"type":"home","value":{...}}
 
+event: change
+data: {"type":"automations","id":"000000000007","value":{...with its new lastRunAt and nextRunAt...}}
+
 : ping
 ```
 
@@ -350,14 +435,14 @@ data: {"type":"home","value":{...}}
 Every error answers `{"error": {"code", "message", "field"?}}`. `message` says what to do next; `field`
 names the bad value of a 400.
 
-| Status | `code`                   | When                                                                                                                        |
-| ------ | ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| 400    | `bad_request`            | Not JSON, a bad URL, too large, or a bad value (then with `field`)                                                          |
-| 403    | `forbidden`              | The request guard                                                                                                           |
-| 404    | `not_found`              | No such route or document                                                                                                   |
-| 409    | `conflict`               | A part deleted by itself; an action the integration does not offer now; pairing with a different bridge while one is paired |
-| 409    | `device_off`             | A Change without `on` aimed at one device that is off                                                                       |
-| 415    | `unsupported_media_type` | The request guard                                                                                                           |
-| 500    | `internal`               | A bug: a generic message here, the details in the server's log                                                              |
-| 502    | `device_refused`         | The device or bridge answered with an error                                                                                 |
-| 504    | `device_unreachable`     | No answer in time                                                                                                           |
+| Status | `code`                   | When                                                                                                                                                     |
+| ------ | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `bad_request`            | Not JSON, a bad URL, too large, or a bad value (then with `field`)                                                                                       |
+| 403    | `forbidden`              | The request guard                                                                                                                                        |
+| 404    | `not_found`              | No such route or document                                                                                                                                |
+| 409    | `conflict`               | Still used by an automation; a part deleted by itself; an action the integration does not offer now; pairing with a different bridge while one is paired |
+| 409    | `device_off`             | A Change without `on` aimed at one device that is off                                                                                                    |
+| 415    | `unsupported_media_type` | The request guard                                                                                                                                        |
+| 500    | `internal`               | A bug: a generic message here, the details in the server's log                                                                                           |
+| 502    | `device_refused`         | The device or bridge answered with an error                                                                                                              |
+| 504    | `device_unreachable`     | No answer in time                                                                                                                                        |
