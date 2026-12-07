@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { afterEach, test } from 'node:test';
 import {
+  automationHome,
   bridgeDown,
   cardParts,
   closePages,
@@ -16,6 +17,7 @@ import {
   mount,
   unpaired,
   LOOP,
+  NOW,
   sceneHome,
 } from '../support/page.js';
 
@@ -81,7 +83,7 @@ test('first run: the integration card shows its message, fields and buttons from
   ]);
   assert.deepEqual(parts.buttons, ['Pair']);
   assert.equal(p.$('#loading').hidden, true);
-  assert.equal(p.$$('.notice:not([hidden])').length, 0);
+  assert.equal(p.$$('#content .notice:not([hidden])').length, 0);
   assert.equal(p.$$('#content .section:not([hidden])').length, 0);
   assert.equal(p.$('#summary').textContent, '');
 });
@@ -140,7 +142,7 @@ test('paired but no lights yet: says so, with the card offering a search', async
 
 test('"No lights yet" is not claimed while an integration needs a person', async () => {
   const p = await mount(bridgeDown());
-  assert.equal(p.$$('.notice:not([hidden])').length, 0);
+  assert.equal(p.$$('#content .notice:not([hidden])').length, 0);
 });
 
 // ---- the home ----------------------------------------------------------------
@@ -632,12 +634,13 @@ test("a room's Scenes list: a row per scene with its name, Update and Delete; no
 
 // ---- tabs and settings ------------------------------------------------------------
 
-test('tabs: Home shows first; Settings is a tab of its own, there is no empty Automations tab', async () => {
+test('tabs: Home shows first, then Automations and Settings', async () => {
   const p = await mount(home());
   assert.deepEqual(
     p.texts('.tabbar-button').map((text) => text.trim()),
-    ['Home', 'Settings'],
+    ['Home', 'Automations', 'Settings'],
   );
+  assert.equal(p.visible(p.$('#screen-automations')), false);
   assert.equal(p.$('.tabbar-button[aria-current=page]').textContent.trim(), 'Home');
   assert.ok(p.visible(p.$('#screen-home')));
   assert.equal(p.visible(p.$('#screen-settings')), false);
@@ -673,16 +676,30 @@ test('settings without a location: the home fields are empty with examples', asy
     ['Time zone', ''],
     ['Away delay, in minutes', ''],
   ]);
+  assert.equal(
+    p.$('#settings .home-sun').textContent,
+    'Without a location, automations at sunrise or sunset and "It is dark" cannot run.',
+  );
 });
 
 test('settings with a location shows it, and the away delay in minutes', async () => {
   const state = home();
-  state.home = { latitude: 43.65, longitude: -79.38, timeZone: 'America/Toronto', awayDelayMs: 180000 };
+  state.home = {
+    latitude: 43.65,
+    longitude: -79.38,
+    timeZone: 'America/Toronto',
+    awayDelayMs: 180000,
+    sunriseAt: '2026-12-04T12:34:26Z',
+    sunsetAt: '2026-12-04T21:40:56Z',
+  };
   const p = await mount(state);
+  assert.equal(p.$('#settings .home-sun').textContent, 'Today: sunrise 07:34, sunset 16:40.');
   assert.deepEqual(
     p.$$('#settings .field input').map((input) => input.value),
     ['43.65', '-79.38', 'America/Toronto', '3'],
   );
+  p.server.change('home', undefined, { ...state.home, sunriseAt: null, sunsetAt: null });
+  assert.equal(p.$('#settings .home-sun').textContent, 'Today the sun does not rise or set here.');
 });
 
 // ---- live updates -----------------------------------------------------------------
@@ -752,4 +769,112 @@ test('the stylesheet sizes touch targets for fingers and pads for the notch', ()
   assert.match(stylesheet, /env\(safe-area-inset-top\)/);
   assert.match(stylesheet, /env\(safe-area-inset-bottom\)/);
   assert.match(stylesheet, /--touch-target: 44px/);
+});
+
+// ---- automations ------------------------------------------------------------------
+
+test('automations empty: says what they do, and offers "New automation"', async () => {
+  const p = await mount(home());
+  p.showTab('Automations');
+  assert.ok(p.visible(p.$('#screen-automations')));
+  assert.ok(p.visible(p.$('.automations-empty')));
+  assert.match(p.$('.automations-empty').textContent, /at a time, at sunrise or sunset, or after a timer/);
+  assert.deepEqual(p.automationCards(), []);
+  assert.ok(p.visible(p.$('.new-automation')));
+});
+
+test('automation cards: a sentence, when each runs next, and a switch; one switched off says Off', async () => {
+  const p = await mount(automationHome());
+  p.showTab('Automations');
+  assert.equal(p.visible(p.$('.automations-empty')), false);
+  assert.deepEqual(p.automationCards(), [
+    ['Night', 'Every day at 23:00 if it is dark · All lights: off, 15 min fade', 'Off', false],
+    ['Timer', 'Timer · Bedroom: scene Reading', 'Runs in 14 min', true],
+    [
+      'Wake up',
+      'Weekdays at 07:30 · Bedroom: on, brightness 1 %, warm white, then Bedroom: brightness 100 %, neutral white, 30 min fade',
+      'Next: today 07:30',
+      true,
+    ],
+  ]);
+  assert.ok(p.$$('.automation-card')[0].classList.contains('is-off'));
+});
+
+test('a timer counts down, and "today" becomes "tomorrow" and a weekday as time passes', async () => {
+  let now = NOW;
+  const p = await mount(automationHome(), { now: () => now });
+  now += 10 * 60_000;
+  const wake = p.server.state.automations[0];
+  p.server.change('automations', 'wake', { ...wake, nextRunAt: '2026-12-07T12:30:00.000Z' });
+  assert.equal(p.automationCards()[1][2], 'Runs in 4 min');
+  assert.equal(p.automationCards()[2][2], 'Next: Mon 07:30');
+  p.server.change('automations', 'wake', { ...wake, nextRunAt: '2026-12-05T12:30:00.000Z' });
+  assert.equal(p.automationCards()[2][2], 'Next: tomorrow 07:30');
+  p.server.change('automations', 'wake', { ...wake, nextRunAt: '2026-12-24T23:00:00.000Z' });
+  assert.equal(p.automationCards()[2][2], 'Next: 24 Dec 18:00');
+});
+
+test('a sunset automation without a location says to set one, on its card and in its editor', async () => {
+  const state = automationHome();
+  state.automations = [
+    {
+      id: 'dusk',
+      name: 'Dusk',
+      enabled: true,
+      when: { sun: 'sunset', offsetMs: -1800000 },
+      actions: [{ group: 'all', set: { on: true } }],
+      lastRunAt: null,
+      nextRunAt: null,
+    },
+  ];
+  const p = await mount(state);
+  assert.deepEqual(p.automationCards(), [
+    ['Dusk', '30 min before sunset · All lights: on', 'Set your location in Settings', true],
+  ]);
+  assert.ok(p.$('.automation-next').classList.contains('is-warning'));
+  p.showTab('Automations');
+  const sheet = p.openAutomation('Dusk');
+  assert.equal(sheet.querySelector('input[value=sunset]').checked, true);
+  assert.ok(p.visible(sheet.querySelector('.notice-inline')));
+  assert.equal(sheet.querySelector('.when-sun input[type=number]').value, '30');
+  assert.equal(sheet.querySelector('.when-sun select').value, 'before');
+  p.server.change('home', undefined, { ...state.home, latitude: 43.65, longitude: -79.38 });
+  assert.equal(p.visible(sheet.querySelector('.notice-inline')), false, 'gone once the home has a place');
+});
+
+test('the editor shows an automation: its time, days, guards and steps', async () => {
+  const p = await mount(automationHome());
+  p.showTab('Automations');
+  const sheet = p.openAutomation('Wake up');
+  assert.equal(sheet.querySelector('.sheet-title').textContent, 'Wake up');
+  assert.equal(p.sheetButton('Cancel').textContent, 'Cancel');
+  assert.equal(sheet.querySelector('input[type=time][aria-label=Time]').value, '07:30');
+  assert.deepEqual(
+    [...sheet.querySelectorAll('.day-chip')].map((chip) => chip.getAttribute('aria-pressed')),
+    ['true', 'true', 'true', 'true', 'true', 'false', 'false'],
+  );
+  const rows = [...sheet.querySelectorAll('.action-row')].map((row) => [
+    row.querySelector('select[aria-label=Lights]').value,
+    row.querySelector('select[aria-label="What to do"]').value,
+    row.querySelector('input[aria-label="Brightness, in %"]').value,
+    row.querySelector('select[aria-label=White]').value,
+    row.querySelector('select[aria-label=Fade]').value,
+  ]);
+  assert.deepEqual(rows, [
+    ['group:bedroom', 'on-set', '1', '2200', '0'],
+    ['group:bedroom', 'set', '100', '4000', '1800000'],
+  ]);
+  assert.ok(p.sheetButton('Run now'));
+  assert.ok(p.sheetButton('Delete this automation'));
+  assert.equal(sheet.querySelector('.chip-row'), null, 'presets are for new automations only');
+});
+
+test('an action the rows cannot express is shown as text and kept', async () => {
+  const state = automationHome();
+  state.automations[0].actions.push({ device: 'desk', set: { color: '#ff0000' } });
+  const p = await mount(state);
+  const sheet = p.openAutomation('Wake up');
+  const kept = sheet.querySelector('.action-kept');
+  assert.equal(kept.querySelector('.action-kept-text').textContent, 'Desk lamp: colour #ff0000');
+  assert.match(kept.textContent, /Made elsewhere; kept as it is\./);
 });

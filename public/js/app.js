@@ -1,3 +1,5 @@
+import { AutomationSheet } from './automation-sheet.js';
+import { AutomationsView } from './automations-view.js';
 import { CommandQueue } from './command-queue.js';
 import { GroupSheet } from './group-sheet.js';
 import { HomeView } from './home-view.js';
@@ -9,16 +11,21 @@ import { Toast } from './toast.js';
 
 /** How long a control ignores live values after being touched, so a slow echo can't snap it back. */
 const HOLD_MS = 3000;
+/** How often the automation cards' "today", "tomorrow" and timer countdowns are worked out again. */
+const CLOCK_TICK_MS = 30_000;
 
 /**
- * The whole page: learns state from the event stream, shows it on the Home and Settings screens
+ * The whole page: learns state from the event stream, shows it on the Home, Automations and Settings screens
  * and in the sheet, and sends what a person does through the command queue. Wiring only; the
  * views do the showing.
  */
 export class App {
   #live;
   #home;
+  #automations;
   #settings;
+  #now;
+  #clockTimer = null;
   #sheet;
   #queue;
   #toast;
@@ -37,9 +44,11 @@ export class App {
    * @param {number} [options.holdMs]
    * @param {{device: number, group: number}} [options.queueGapMs] see CommandQueue
    * @param {number} [options.retryMs] see LiveState
+   * @param {() => number} [options.now] the time, for "Next: tomorrow 06:30" and countdowns
    */
-  constructor({ root, api, EventSource, holdMs = HOLD_MS, queueGapMs, retryMs }) {
+  constructor({ root, api, EventSource, holdMs = HOLD_MS, queueGapMs, retryMs, now = () => Date.now() }) {
     this.#holdMs = holdMs;
+    this.#now = now;
     this.#loading = root.getElementById('loading');
     this.#offline = root.getElementById('offline');
     this.#toast = new Toast(root.getElementById('toast'));
@@ -74,6 +83,18 @@ export class App {
       },
     });
     root.getElementById('content').append(this.#home.element);
+    this.#automations = new AutomationsView({
+      onOpen: (id) => this.#sheet.open(new AutomationSheet(id, this.#live.state, ctx)),
+      onToggle: async (id, enabled) => {
+        try {
+          await api.update('automations', id, { enabled });
+        } catch (err) {
+          this.#toast.show(err.message);
+          throw err;
+        }
+      },
+    });
+    root.getElementById('automations').append(this.#automations.element);
     this.#settings = new SettingsView({
       onIntegrationAction: integrationAction,
       onOpenGroup: (id) => this.#sheet.open(new GroupSheet(id, this.#live.state, ctx)),
@@ -98,12 +119,16 @@ export class App {
 
   start() {
     this.#live.start();
+    this.#clockTimer = setInterval(() => {
+      if (this.#live.state) this.#automations.render(this.#live.state, this.#now());
+    }, CLOCK_TICK_MS);
   }
 
   stop() {
     this.#live.stop();
     this.#sheet.close();
     clearTimeout(this.#settleTimer);
+    clearInterval(this.#clockTimer);
     this.#toast.hide();
   }
 
@@ -112,6 +137,7 @@ export class App {
     if (!state) return;
     this.#loading.hidden = true;
     this.#home.render(state);
+    this.#automations.render(state, this.#now());
     this.#settings.render(state);
     this.#sheet.update(state);
   }

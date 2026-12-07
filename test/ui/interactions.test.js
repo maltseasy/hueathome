@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import {
+  automationHome,
   bridgeDown,
   cardParts,
   closePages,
@@ -1217,4 +1218,227 @@ test('the bridge going unreachable while the page is open shows its card', async
     p.server.change('devices', device.id, { ...device, reachable: false });
   assert.equal(cardParts(p.card('Philips Hue')).status, 'Not responding');
   assert.equal(p.$$('.tile.is-unreachable').length, 4);
+});
+
+// ---- automations ------------------------------------------------------------------
+
+const requestsTo = (p, path) =>
+  p.server.requests.filter((r) => r.path.startsWith(path) && r.method !== 'GET');
+
+test('each preset fills the new automation form, and Create posts it', async () => {
+  const cases = [
+    [
+      'Wake up',
+      {
+        name: 'Wake up',
+        when: { time: '07:00', days: ['mon', 'tue', 'wed', 'thu', 'fri'] },
+        actions: [
+          { group: 'bedroom', set: { on: true, brightness: 1, kelvin: 2200 } },
+          { group: 'bedroom', set: { brightness: 100, kelvin: 4000, transitionMs: 1800000 } },
+        ],
+      },
+    ],
+    [
+      'Go to sleep',
+      {
+        name: 'Go to sleep',
+        when: { time: '22:30' },
+        actions: [{ group: 'bedroom', set: { on: false, transitionMs: 900000 } }],
+      },
+    ],
+    [
+      'Lights off at…',
+      { name: 'Lights off', when: { time: '23:00' }, actions: [{ group: 'all', set: { on: false } }] },
+    ],
+    ['Timer', { name: 'Timer', when: { inMs: 1200000 }, actions: [{ group: 'all', set: { on: false } }] }],
+  ];
+  for (const [preset, posted] of cases) {
+    const p = await mount(home());
+    p.showTab('Automations');
+    const sheet = p.openAutomation(null);
+    assert.equal(sheet.querySelector('.sheet-title').textContent, 'New automation');
+    p.chip(preset).click();
+    p.sheetButton('Create').click();
+    await until(() => !p.sheet);
+    assert.deepEqual(requestsTo(p, '/api/v1/automations'), [
+      { method: 'POST', path: '/api/v1/automations', body: posted },
+    ]);
+  }
+});
+
+test('a sunset automation half an hour early, only between two times, is created as typed', async () => {
+  const p = await mount(automationHome());
+  const sheet = p.openAutomation(null);
+  p.type(sheet.querySelector('.automation-sheet > .field input'), ' Evening ');
+  sheet.querySelector('input[value=sunset]').click();
+  p.input(sheet.querySelector('.when-sun input[type=number]'), 30);
+  sheet.querySelector('.when-sun select').value = 'before';
+  sheet.querySelector('.day-chip').click();
+  const [darkBox, betweenBox] = sheet.querySelectorAll('.automation-part .check');
+  assert.equal(p.visible(sheet.querySelector('.between-times')), false);
+  betweenBox.click();
+  assert.ok(p.visible(sheet.querySelector('.between-times')));
+  p.type(sheet.querySelector('input[aria-label="From time"]'), '16:00');
+  p.type(sheet.querySelector('input[aria-label="Until time"]'), '20:00');
+  assert.equal(darkBox.checked, false);
+  const row = sheet.querySelector('.action-row');
+  row.querySelector('select[aria-label=Lights]').value = 'group:bedroom';
+  row.querySelector('select[aria-label=Lights]').dispatchEvent(new p.window.Event('change'));
+  const what = row.querySelector('select[aria-label="What to do"]');
+  assert.deepEqual(
+    [...what.options].map((o) => o.textContent),
+    [
+      'Turn off',
+      'Turn on',
+      'Turn on at a brightness',
+      'Change brightness (lights that are on)',
+      'Scene: Reading',
+      'Scene: Sunset',
+    ],
+  );
+  what.value = 'scene:reading';
+  what.dispatchEvent(new p.window.Event('change'));
+  row.querySelector('select[aria-label=Fade]').value = '300000';
+  p.sheetButton('Create').click();
+  await until(() => !p.sheet);
+  assert.deepEqual(requestsTo(p, '/api/v1/automations')[0].body, {
+    name: 'Evening',
+    when: { sun: 'sunset', offsetMs: -1800000, days: ['tue', 'wed', 'thu', 'fri', 'sat', 'sun'] },
+    onlyIf: { after: '16:00', before: '20:00' },
+    actions: [{ scene: 'reading', transitionMs: 300000 }],
+  });
+});
+
+test('"Add another" adds a step and × removes one', async () => {
+  const p = await mount(home());
+  const sheet = p.openAutomation(null);
+  p.sheetButton('Add another').click();
+  assert.equal(sheet.querySelectorAll('.action-row').length, 2);
+  sheet.querySelectorAll('.action-remove')[0].click();
+  assert.equal(sheet.querySelectorAll('.action-row').length, 1);
+});
+
+test('saving shows the server’s error at the field it names, and keeps the sheet open', async () => {
+  const p = await mount(automationHome());
+  const sheet = p.openAutomation('Wake up');
+  p.server.handler = ({ method }) =>
+    method === 'PATCH'
+      ? errorAnswer(
+          400,
+          'bad_request',
+          '"brightness" must be a whole number from 1 to 100',
+          'actions[1].set.brightness',
+        )
+      : undefined;
+  p.input(sheet.querySelectorAll('input[aria-label="Brightness, in %"]')[1], 0);
+  p.sheetButton('Save').click();
+  await until(() => sheet.querySelectorAll('.action-row')[1].querySelector('.field-error').textContent);
+  assert.equal(
+    sheet.querySelectorAll('.action-row')[1].querySelector('.field-error').textContent,
+    '"brightness" must be a whole number from 1 to 100',
+  );
+  assert.equal(sheet.querySelectorAll('.action-row')[0].querySelector('.field-error').textContent, '');
+  assert.ok(p.sheet, 'still open');
+
+  p.server.handler = ({ method }) =>
+    method === 'PATCH' ? errorAnswer(400, 'bad_request', '"time" must be "HH:MM"', 'when.time') : undefined;
+  p.sheetButton('Save').click();
+  await until(() => sheet.querySelectorAll('.automation-part .field-error')[0].textContent);
+  assert.equal(
+    sheet.querySelectorAll('.automation-part .field-error')[0].textContent,
+    '"time" must be "HH:MM"',
+  );
+});
+
+test('editing sends only what changed', async () => {
+  const p = await mount(automationHome());
+  const sheet = p.openAutomation('Wake up');
+  p.type(sheet.querySelector('input[type=time][aria-label=Time]'), '06:45');
+  p.sheetButton('Save').click();
+  await until(() => !p.sheet);
+  assert.deepEqual(requestsTo(p, '/api/v1/automations'), [
+    {
+      method: 'PATCH',
+      path: '/api/v1/automations/wake',
+      body: { when: { time: '06:45', days: ['mon', 'tue', 'wed', 'thu', 'fri'] } },
+    },
+  ]);
+});
+
+test('a step made elsewhere is sent back unchanged when saving', async () => {
+  const state = automationHome();
+  const odd = { device: 'desk', set: { color: '#ff0000' } };
+  state.automations[0].actions.push(odd);
+  const p = await mount(state);
+  const sheet = p.openAutomation('Wake up');
+  p.type(sheet.querySelector('.automation-sheet > .field input'), 'Morning');
+  sheet.querySelectorAll('.action-remove')[0].click();
+  p.sheetButton('Save').click();
+  await until(() => !p.sheet);
+  assert.deepEqual(requestsTo(p, '/api/v1/automations')[0].body, {
+    name: 'Morning',
+    actions: [state.automations[0].actions[1], odd],
+  });
+});
+
+test('the switch turns an automation off and on; a failure puts it back and says why', async () => {
+  const p = await mount(automationHome());
+  p.showTab('Automations');
+  const wake = p.$$('.automation-card')[2].querySelector('.switch-input');
+  wake.click();
+  await settle();
+  assert.deepEqual(requestsTo(p, '/api/v1/automations'), [
+    { method: 'PATCH', path: '/api/v1/automations/wake', body: { enabled: false } },
+  ]);
+  p.server.handler = () => errorAnswer(504, 'device_unreachable', "Can't reach the server.");
+  const night = p.$$('.automation-card')[0].querySelector('.switch-input');
+  night.click();
+  await until(() => !p.$('#toast').hidden);
+  assert.equal(night.checked, false);
+  assert.equal(p.$('#toast').textContent, "Can't reach the server.");
+  assert.equal(p.sheet, undefined, 'the switch does not open the editor');
+});
+
+test('"Run now" sends the steps as they stand and says how it went', async () => {
+  const p = await mount(automationHome());
+  const sheet = p.openAutomation('Night');
+  p.sheetButton('Run now').click();
+  await until(() => sheet.querySelector('.run-result').textContent === 'Done.');
+  assert.deepEqual(p.server.actions, [[{ group: 'all', set: { on: false, transitionMs: 900000 } }]]);
+});
+
+test('"Delete this automation" asks first; confirming deletes it and closes the sheet', async () => {
+  const p = await mount(automationHome());
+  const sheet = p.openAutomation('Night');
+  p.sheetButton('Delete this automation').click();
+  assert.equal(sheet.querySelector('.confirm-question').textContent, 'Delete Night?');
+  assert.deepEqual(requestsTo(p, '/api/v1/automations'), []);
+  [...sheet.querySelectorAll('.confirm button')]
+    .find((b) => b.textContent === 'Delete this automation')
+    .click();
+  await until(() => !p.sheet);
+  assert.deepEqual(requestsTo(p, '/api/v1/automations'), [
+    { method: 'DELETE', path: '/api/v1/automations/night', body: undefined },
+  ]);
+});
+
+test('stream events while the editor is open do not rebuild it or lose what was typed', async () => {
+  const p = await mount(automationHome());
+  const sheet = p.openAutomation('Wake up');
+  const name = sheet.querySelector('.automation-sheet > .field input');
+  const row = sheet.querySelector('.action-row');
+  p.type(name, 'Typed');
+  p.server.change('automations', 'wake', { ...p.server.state.automations[0], name: 'Renamed elsewhere' });
+  p.server.change('groups', 'den', { id: 'den', name: 'Den', type: 'room', deviceIds: [] });
+  p.server.updateDevice('desk', { brightness: 10 });
+  assert.equal(sheet.querySelector('.automation-sheet > .field input'), name);
+  assert.equal(name.value, 'Typed');
+  assert.equal(sheet.querySelector('.action-row'), row);
+  assert.ok(
+    [...row.querySelectorAll('select[aria-label=Lights] option')].some((o) => o.textContent === 'Den'),
+    'a new room becomes a choice',
+  );
+  assert.equal(row.querySelector('select[aria-label=Lights]').value, 'group:bedroom');
+  p.server.change('automations', 'wake', null);
+  assert.equal(p.sheet, undefined, 'deleted elsewhere: the sheet closes');
 });

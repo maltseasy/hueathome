@@ -25,6 +25,16 @@ chip ends it; so does choosing another colour. The server runs loops and fades l
 itself, at a pace that leaves the bridge room for everything else, and picks them up again after a
 restart.
 
+**Automations** switch lights by themselves: at a time on chosen days, at sunrise or sunset (with
+minutes before or after), or once after a timer. The **Automations** tab lists them, each with what it
+does in a sentence, when it runs next and a switch to turn it off; **New automation** starts from a
+preset (Wake up, Go to sleep, Lights off at…, Timer) or from scratch. An automation can be limited to
+when it is dark or to between two times, and its steps can switch a room, a zone, a light or all lights
+on or off, set a brightness and white, or recall a scene, each with a fade of up to an hour (a wake-up
+fades in over 30 minutes). Sunrise and sunset need the home's location in **Settings**. If the server
+was stopped or the Mac asleep when one was due, it still runs up to 15 minutes late (a timer up to a
+day); an older one is skipped rather than switching lights hours late.
+
 Built to grow beyond Hue: on the server each brand is a self-contained driver, and the page builds a
 light's controls, and its brand's setup card, from what the driver reports. Scripts can use the same
 HTTP API the page uses: see [docs/api.md](docs/api.md).
@@ -77,7 +87,12 @@ It also tells browsers never to show the page inside another site's page, where 
 That check is only about browsers. A person or program on your network can still send commands directly,
 for example `curl` with the header `Content-Type: application/json`.
 
-Names, rooms and the devices last seen are saved as `home.json` in the data folder. The pairing is saved
+Names, rooms, scenes, automations, the devices last seen and the home's settings are saved as
+`home.json` in the data folder, in a file only your account can read. The home's location (if you set
+one, for sunrise and sunset) is kept to two decimals, about a kilometre, and is never sent anywhere: the
+sun times are worked out on this computer. Anyone who can reach the server can read that location and
+your automations through the page or the API, and change or delete them, so the same rule applies: limit
+who can reach the port. The pairing is saved
 as `config.json` there: the bridge's address and the key the bridge gave
 this server, in plain text, in a file only your account can read. That key controls the lights without
 this server, so treat the file like a password.
@@ -98,6 +113,10 @@ npm run service:install      # also run this again after updating, moving the fo
 npm run service:status
 npm run service:uninstall
 ```
+
+The service keeps the Mac from going to sleep on its own while it runs (it starts the server under
+macOS's `caffeinate -i`), so automations run on time; the display still sleeps. If the Mac sleeps
+anyway, for example with the lid closed, runs it missed follow the lateness rule above.
 
 Logs go to `~/Library/Logs/hueathome.log`. The service runs while you are logged in, so on a
 headless Mac turn on automatic login. macOS allows that only with FileVault (disk encryption) off, and

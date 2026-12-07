@@ -37,6 +37,11 @@ src/                     server (Node, ES modules)
   scenes.js              pure: a scene's lights, capturing their states, the order a recall sends them in
   animate.js             pure: loop and fade frames, how long a step may be
   animator.js            Animator: runs loops and long fades on the clock within each driver's budget
+  sun.js                 pure: sunrise, sunset and the sun's height (NOAA), null when the sun does not cross
+  schedule.js            pure: wall time in a zone, nextFireTime (DST, days, dates, sun), the dark/between guards
+  automation.js          validates an automation's when / onlyIf / actions; what uses a device, group or scene
+  scheduler.js           Scheduler: runs automations on the clock, lateness rules, runs waiting for a light
+  home-settings.js       the home document: stored settings with defaults, today's sunrise and sunset
   collections.js         reads and writes the served collections; snapshot for the event stream
   routes.js              the /api/v1 route table
   event-stream.js        Server-Sent Events: a state snapshot, then change events
@@ -52,7 +57,7 @@ src/                     server (Node, ES modules)
     bridge-certificate.js certificate checks: Signify roots (signify-roots.pem), CN == bridge id
     bridge-text.js       what a device sends back, cut and checked before it is saved, shown or logged
 public/                  the web page (plain ES modules, no build step)
-  js/app.js              App: the live state from the event stream, the Home and Settings tabs, the sheet
+  js/app.js              App: the live state from the event stream, the Home, Automations and Settings tabs, the sheet
   js/home-view.js, settings-view.js   the two screens
   js/sheet.js            the one sheet (role=dialog, not <dialog>): focus, inert, Escape, drill in and back
   js/light-sheet.js      a device, room or `all` in the sheet; color-panel.js (Colour/White, gradient stops),
@@ -60,6 +65,9 @@ public/                  the web page (plain ES modules, no build step)
   js/group-sheet.js      a room or zone's name, type and lights
   js/scene-chips.js      a row of scene chips with Stop and "Save scene"; scene-list.js renames, updates, deletes
   js/loop-editor.js      the sheet's Loop section: starter palettes, colours, speed, Play/Stop
+  js/automations-view.js the Automations tab: a card per automation (sentence, next run, switch), New automation
+  js/automation-sheet.js an automation in the sheet: when-fields.js (time, sun, timer, days, dates),
+                         action-row.js (one step), automation-presets.js; describe.js is the pure sentence maker
   js/controls.js         a control from any descriptor; the union of a group's descriptors
   js/targets.js          pure: what a device, group or `all` shows, from a snapshot
   js/*-card.js, *-tile.js, *-panel.js   one class per visible component
@@ -67,7 +75,7 @@ docs/api.md              the HTTP API; test/integration/api-docs.test.js runs it
 test/unit                pure logic          test/integration   real server + FakeBridge (Hue v2)
 test/ui                  the page in jsdom   test/support       fakes and helpers
 scripts/demo.js          demo server
-scripts/service.js       install/remove the macOS login service (the launchd logic is login-service.js)
+scripts/service.js       install/remove the macOS login service (launchd logic and caffeinate: login-service.js)
 ```
 
 ## Architecture rules

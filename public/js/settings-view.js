@@ -34,6 +34,19 @@ export function homeChanges({ latitude, longitude, timeZone, awayDelayMs }) {
   return changes;
 }
 
+/** "Today: sunrise 07:34, sunset 16:40", or why there are no sun times. */
+export function sunText(home) {
+  if (home.latitude === null || home.latitude === undefined) {
+    return 'Without a location, automations at sunrise or sunset and "It is dark" cannot run.';
+  }
+  if (!home.sunriseAt || !home.sunsetAt) return 'Today the sun does not rise or set here.';
+  const time = (iso) =>
+    new Intl.DateTimeFormat('en-GB', { timeZone: home.timeZone, hour: '2-digit', minute: '2-digit' }).format(
+      Date.parse(iso),
+    );
+  return `Today: sunrise ${time(home.sunriseAt)}, sunset ${time(home.sunsetAt)}.`;
+}
+
 /**
  * The Settings screen: every integration's card (always here; Home shows one only while it needs
  * a person), rooms and zones (each opens its details in the sheet), and the home's location,
@@ -46,6 +59,7 @@ export class SettingsView {
   #groupList = h('div', { class: 'group-list' });
   #noGroups = h('p', { class: 'muted', textContent: 'No rooms yet.' });
   #home;
+  #sun = h('p', { class: 'field-hint home-sun' });
   #onIntegrationAction;
   #onOpenGroup;
 
@@ -68,7 +82,7 @@ export class SettingsView {
     this.element = h('div', { class: 'settings' }, [
       section('Integrations', this.#integrations),
       section('Rooms and zones', this.#noGroups, this.#groupList, add),
-      section('Home', this.#home.element),
+      section('Home', this.#sun, this.#home.element),
     ]);
   }
 
@@ -94,6 +108,7 @@ export class SettingsView {
     });
     this.#noGroups.hidden = groups.length > 0;
     this.#home.update(this.#homeSpec(state.home ?? {}));
+    this.#sun.textContent = sunText(state.home ?? {});
   }
 
   #homeSpec(home) {
@@ -105,6 +120,7 @@ export class SettingsView {
           name: 'latitude',
           label: 'Latitude',
           placeholder: 'For example 43.65',
+          hint: 'Kept to two decimals, about a kilometre: enough for sunrise and sunset.',
           inputMode: 'decimal',
           value: text(home.latitude),
         },

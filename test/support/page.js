@@ -178,6 +178,54 @@ export const sceneHome = () => {
   return state;
 };
 
+/** The page's clock in tests: Friday 4 December 2026, 07:00 in Toronto. */
+export const NOW = Date.UTC(2026, 11, 4, 12);
+
+/** home() in Toronto with automations: a weekday wake-up, one switched off, and a timer. */
+export const automationHome = ({ located = false } = {}) => {
+  const state = sceneHome();
+  state.home = {
+    ...state.home,
+    timeZone: 'America/Toronto',
+    latitude: located ? 43.65 : null,
+    longitude: located ? -79.38 : null,
+  };
+  state.automations = [
+    {
+      id: 'wake',
+      name: 'Wake up',
+      enabled: true,
+      when: { time: '07:30', days: ['mon', 'tue', 'wed', 'thu', 'fri'] },
+      actions: [
+        { group: 'bedroom', set: { on: true, brightness: 1, kelvin: 2200 } },
+        { group: 'bedroom', set: { brightness: 100, kelvin: 4000, transitionMs: 1800000 } },
+      ],
+      lastRunAt: null,
+      nextRunAt: '2026-12-04T12:30:00.000Z',
+    },
+    {
+      id: 'night',
+      name: 'Night',
+      enabled: false,
+      when: { time: '23:00' },
+      onlyIf: { dark: true },
+      actions: [{ group: 'all', set: { on: false, transitionMs: 900000 } }],
+      lastRunAt: '2026-12-04T04:00:00.000Z',
+      nextRunAt: null,
+    },
+    {
+      id: 'timer',
+      name: 'Timer',
+      enabled: true,
+      when: { at: '2026-12-04T12:14:00.000Z' },
+      actions: [{ scene: 'reading' }],
+      lastRunAt: null,
+      nextRunAt: '2026-12-04T12:14:00.000Z',
+    },
+  ];
+  return state;
+};
+
 export const unpaired = () => snapshot({ integrations: [hueSetup()] });
 export const bridgeDown = () => snapshot({ integrations: [hueUnreachable()] });
 
@@ -295,7 +343,7 @@ export class FakeServer {
       const item = this.state[collection].find((each) => each.id === id);
       return { body: { ...item, ...body } };
     }
-    if (method === 'POST' && ['groups', 'scenes'].includes(collection)) {
+    if (method === 'POST' && ['groups', 'scenes', 'automations'].includes(collection)) {
       return { status: 201, body: { id: 'new', ...body } };
     }
     if (method === 'DELETE') return { status: 204, body: undefined };
@@ -342,6 +390,7 @@ export async function mount(state, { connect = true, ...options } = {}) {
     holdMs: 3000,
     queueGapMs: { device: 5, group: 5 },
     retryMs: 20,
+    now: () => NOW,
     ...options,
   });
   open.push({ app, window });
@@ -451,7 +500,26 @@ export async function mount(state, { connect = true, ...options } = {}) {
     key(element, key) {
       element.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     },
-    /** Switches to a tab of the page: "Home" or "Settings". */
+    /** The automation cards, as [name, sentence, next run, switch on]. */
+    automationCards() {
+      return [...doc.querySelectorAll('.automation-card')].map((card) => [
+        card.querySelector('.automation-name').textContent,
+        card.querySelector('.automation-sentence').textContent,
+        card.querySelector('.automation-next').textContent,
+        card.querySelector('.switch-input').checked,
+      ]);
+    },
+    /** Opens an automation's card in the sheet by its name, or "New automation" with null. */
+    openAutomation(name) {
+      if (name === null) doc.querySelector('.new-automation').click();
+      else
+        [...doc.querySelectorAll('.automation-card')]
+          .find((card) => card.querySelector('.automation-name').textContent === name)
+          .querySelector('.automation-open')
+          .click();
+      return this.sheet;
+    },
+    /** Switches to a tab of the page: "Home", "Automations" or "Settings". */
     showTab(name) {
       [...doc.querySelectorAll('.tabbar-button')].find((tab) => tab.textContent.trim() === name).click();
     },
