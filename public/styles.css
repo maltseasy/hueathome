@@ -328,6 +328,49 @@ input {
   white-space: nowrap;
 }
 
+/* ---- Dragging a tile to another room (see TileDrag) ------------------------------- */
+
+/* A long press must lift the tile, not open the browser's menu for the name under the finger. */
+.tile-head {
+  -webkit-touch-callout: none;
+}
+
+.tile.is-lifted {
+  opacity: 0.35;
+}
+
+/* The copy under the finger: elementFromPoint looks through it to the room below. */
+.tile-ghost {
+  position: fixed;
+  z-index: 50;
+  margin: 0;
+  pointer-events: none;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
+  transform-origin: center;
+}
+
+/* While a tile is up, every room it can land in shows its edge; the one under it lights up. */
+.home.is-dragging [data-drop] {
+  border-radius: var(--radius-card);
+  outline: 2px dashed var(--border);
+  outline-offset: 6px;
+}
+
+.home.is-dragging [data-drop].is-drop-target {
+  outline: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.drop-hint {
+  margin-top: 6px;
+  padding: 18px 12px;
+  border: 2px dashed var(--border);
+  border-radius: var(--radius-card);
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+}
+
 /* ---- Switch ---------------------------------------------------------------- */
 
 .switch {

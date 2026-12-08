@@ -59,6 +59,8 @@ export class RoomPanel extends ControlCard {
     this.element.append(this.#scenes.element);
 
     if (group.type === 'room') {
+      // A tile dragged here joins this room (see TileDrag).
+      this.element.dataset.drop = group.id;
       this.#grid = new TileGrid({
         holdMs,
         onDeviceChange: (device, change) => {

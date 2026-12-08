@@ -19,6 +19,7 @@ import {
   LOOP,
   NOW,
   sceneHome,
+  tick,
 } from '../support/page.js';
 
 const stylesheet = fs.readFileSync(new URL('../../public/styles.css', import.meta.url), 'utf8');
@@ -257,6 +258,41 @@ test('room of plain plugs has a switch but no brightness slider', async () => {
   const office = p.room('Office');
   assert.ok(controls(office).power);
   assert.equal(p.visible(controls(office).brightness), false);
+});
+
+test('while a tile is being dragged: it is faded, a copy follows the finger, rooms show as places to drop it', async () => {
+  const state = home();
+  // Every light in a room, so "Other lights" is normally hidden.
+  state.groups[1].deviceIds.push('hall');
+  const p = await mount(state, { pickUpMs: 10 });
+  const loose = p.$('.home [data-drop=""]');
+  assert.equal(p.visible(loose), false);
+
+  const fire = p.pointerOn(p.tile('Desk lamp'));
+  fire('pointerdown');
+  await tick(20);
+  fire('pointermove', p.room('Office'));
+  assert.ok(p.tile('Desk lamp').classList.contains('is-lifted'));
+  const ghost = p.$('.tile-ghost');
+  assert.equal(ghost.getAttribute('aria-hidden'), 'true');
+  assert.equal(ghost.querySelector('.tile-name').textContent, 'Desk lamp');
+  assert.ok(p.$('.home').classList.contains('is-dragging'));
+  assert.ok(p.room('Office').classList.contains('is-drop-target'));
+  assert.equal(p.room('Bedroom').classList.contains('is-drop-target'), false, 'not its own room');
+  assert.ok(p.visible(loose), '"Other lights" shows as the way out of a room');
+  assert.equal(
+    loose.querySelector('.drop-hint').textContent,
+    'Drop a light here to take it out of its room.',
+  );
+
+  fire('pointermove', null);
+  assert.equal(p.room('Office').classList.contains('is-drop-target'), false);
+  fire('pointerup', null);
+  assert.equal(p.$('.tile-ghost'), null);
+  assert.equal(p.tile('Desk lamp').classList.contains('is-lifted'), false);
+  assert.equal(p.$('.home').classList.contains('is-dragging'), false);
+  assert.equal(p.visible(loose), false);
+  assert.match(stylesheet, /\.home\.is-dragging \[data-drop\]\.is-drop-target/);
 });
 
 // ---- tiles ----------------------------------------------------------------------

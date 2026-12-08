@@ -325,6 +325,127 @@ test('"All off" switches off every light (not plugs) through the group "all"', a
   assert.deepEqual(p.server.actions, [[{ group: 'all', set: { on: false } }]]);
 });
 
+// ---- moving lights between rooms by dragging ----------------------------------------
+
+const PICK_UP_MS = 20;
+const writes = (p) => p.server.requests.filter((r) => r.method !== 'GET');
+const lifted = (p) => Boolean(p.$('.tile-ghost'));
+const looseSection = (p) => p.$('.home [data-drop=""]');
+
+test('holding a tile and dropping it on another room moves the light there, without switching it', async () => {
+  const p = await mount(home(), { pickUpMs: PICK_UP_MS });
+  const fire = p.pointerOn(p.tile('Desk lamp'));
+  fire('pointerdown');
+  await tick(PICK_UP_MS + 10);
+  assert.ok(lifted(p));
+  fire('pointermove', p.room('Office'));
+  fire('pointerup', p.room('Office'));
+  p.tile('Desk lamp').querySelector('.tile-name').click();
+  await settle();
+  assert.deepEqual(writes(p), [
+    { method: 'PATCH', path: '/api/v1/groups/office', body: { deviceIds: ['plug', 'desk'] } },
+  ]);
+  assert.equal(lifted(p), false);
+});
+
+test('dropping a tile on "Other lights" takes the light out of its room', async () => {
+  const p = await mount(home(), { pickUpMs: PICK_UP_MS });
+  const fire = p.pointerOn(p.tile('Ceiling'));
+  fire('pointerdown');
+  await tick(PICK_UP_MS + 10);
+  fire('pointermove', looseSection(p).querySelector('.section-title'));
+  fire('pointerup', looseSection(p).querySelector('.section-title'));
+  await settle();
+  assert.deepEqual(writes(p), [
+    { method: 'PATCH', path: '/api/v1/groups/bedroom', body: { deviceIds: ['desk'] } },
+  ]);
+});
+
+test('a light in no room can be dragged into a room', async () => {
+  const p = await mount(home(), { pickUpMs: PICK_UP_MS });
+  const fire = p.pointerOn(p.tile('Hallway'));
+  fire('pointerdown');
+  await tick(PICK_UP_MS + 10);
+  fire('pointermove', p.room('Bedroom'));
+  fire('pointerup', p.room('Bedroom'));
+  await settle();
+  assert.deepEqual(writes(p), [
+    { method: 'PATCH', path: '/api/v1/groups/bedroom', body: { deviceIds: ['desk', 'ceiling', 'hall'] } },
+  ]);
+});
+
+test('a finger that moves before the hold is up is scrolling: nothing lifts', async () => {
+  const p = await mount(home(), { pickUpMs: PICK_UP_MS });
+  const fire = p.pointerOn(p.tile('Desk lamp'));
+  fire('pointerdown');
+  const move = fire('pointermove', p.room('Office'));
+  await tick(PICK_UP_MS + 10);
+  fire('pointerup', p.room('Office'));
+  await settle();
+  assert.equal(lifted(p), false);
+  assert.equal(move.defaultPrevented, false);
+  assert.deepEqual(writes(p), []);
+});
+
+test('a mouse drags a tile straight away, with no hold', async () => {
+  const p = await mount(home(), { pickUpMs: 60_000 });
+  const fire = p.pointerOn(p.tile('Desk lamp'), 'mouse');
+  fire('pointerdown');
+  fire('pointermove', p.room('Office'));
+  assert.ok(lifted(p));
+  fire('pointerup', p.room('Office'));
+  await settle();
+  assert.equal(writes(p)[0].path, '/api/v1/groups/office');
+});
+
+test('dropping a tile back on its own room, outside any room, or pressing Escape changes nothing', async () => {
+  const p = await mount(home(), { pickUpMs: PICK_UP_MS });
+  const desk = p.tile('Desk lamp');
+  for (const end of ['own room', 'nowhere', 'Escape']) {
+    const fire = p.pointerOn(desk);
+    fire('pointerdown');
+    await tick(PICK_UP_MS + 10);
+    if (end === 'own room') fire('pointerup', p.room('Bedroom'));
+    if (end === 'nowhere') fire('pointerup', null);
+    if (end === 'Escape') {
+      fire('pointermove', p.room('Office'));
+      p.doc.dispatchEvent(new p.window.KeyboardEvent('keydown', { key: 'Escape' }));
+      assert.equal(lifted(p), false, end);
+      fire('pointerup', p.room('Office'));
+    }
+    assert.equal(lifted(p), false, end);
+  }
+  await settle();
+  assert.deepEqual(writes(p), []);
+});
+
+test('a quick tap on a tile still switches it, and a resting finger on the slider lifts nothing', async () => {
+  const p = await mount(home(), { pickUpMs: PICK_UP_MS });
+  const fire = p.pointerOn(p.tile('Desk lamp'));
+  fire('pointerdown');
+  fire('pointerup');
+  p.tile('Desk lamp').querySelector('.tile-name').click();
+  const slider = p.finger(controls(p.tile('Desk lamp')).brightness);
+  slider('pointerdown', [100, 10]);
+  await tick(PICK_UP_MS + 10);
+  slider('pointercancel', [100, 10]);
+  await settle();
+  assert.equal(lifted(p), false);
+  assert.deepEqual(p.server.actions, [[{ device: 'desk', set: { on: false } }]]);
+});
+
+test('a room that refuses the light shows why', async () => {
+  const p = await mount(home(), { pickUpMs: PICK_UP_MS });
+  p.server.handler = ({ method }) =>
+    method === 'PATCH' ? errorAnswer(409, 'conflict', 'Office was just deleted.') : undefined;
+  const fire = p.pointerOn(p.tile('Desk lamp'));
+  fire('pointerdown');
+  await tick(PICK_UP_MS + 10);
+  fire('pointerup', p.room('Office'));
+  await settle();
+  assert.equal(p.$('#toast').textContent, 'Office was just deleted.');
+});
+
 // ---- failures -------------------------------------------------------------------
 
 test('a failed command shows the message and releases the control to the real state', async () => {

@@ -45,8 +45,18 @@ export class App {
    * @param {{device: number, group: number}} [options.queueGapMs] see CommandQueue
    * @param {number} [options.retryMs] see LiveState
    * @param {() => number} [options.now] the time, for "Next: tomorrow 06:30" and countdowns
+   * @param {number} [options.pickUpMs] see TileDrag
    */
-  constructor({ root, api, EventSource, holdMs = HOLD_MS, queueGapMs, retryMs, now = () => Date.now() }) {
+  constructor({
+    root,
+    api,
+    EventSource,
+    holdMs = HOLD_MS,
+    queueGapMs,
+    retryMs,
+    now = () => Date.now(),
+    pickUpMs,
+  }) {
     this.#holdMs = holdMs;
     this.#now = now;
     this.#loading = root.getElementById('loading');
@@ -81,6 +91,8 @@ export class App {
       onSaveScene: async (groupId, name) => {
         await api.create('scenes', { name, groupId });
       },
+      onMoveLight: (deviceId, from, to) => this.#moveLight(api, deviceId, from, to),
+      pickUpMs,
     });
     root.getElementById('content').append(this.#home.element);
     this.#automations = new AutomationsView({
@@ -165,6 +177,23 @@ export class App {
       const { results = [] } = await api.act([{ scene: id }]);
       const failed = results.find((result) => !result.ok);
       if (failed) this.#toast.show(failed.error?.message ?? 'A light did not take the scene.');
+    } catch (err) {
+      this.#toast.show(err.message);
+    }
+  }
+
+  /**
+   * Moves a light to another room, or out of its room (`to` is ''). Joining a room takes a light out
+   * of its old one on the server, so only one room is written either way.
+   */
+  async #moveLight(api, deviceId, from, to) {
+    const room = this.#live.state?.groups?.find((group) => group.id === (to || from));
+    if (!room) return;
+    const deviceIds = to
+      ? [...room.deviceIds.filter((id) => id !== deviceId), deviceId]
+      : room.deviceIds.filter((id) => id !== deviceId);
+    try {
+      await api.update('groups', room.id, { deviceIds });
     } catch (err) {
       this.#toast.show(err.message);
     }

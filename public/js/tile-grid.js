@@ -43,6 +43,7 @@ export class TileGrid {
           onOpen: () => this.#onDeviceOpen(device),
         });
         tile.update(device, partsOf(device.id));
+        tile.element.dataset.deviceId = device.id;
         return tile;
       },
       update: (tile, device) => tile.update(device, partsOf(device.id)),

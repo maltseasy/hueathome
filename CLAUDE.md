@@ -76,6 +76,7 @@ public/                  the web page (plain ES modules, no build step)
   js/automation-sheet.js an automation in the sheet: when-fields.js (time, sun, timer, days, dates),
                          action-row.js (one step), automation-presets.js; describe.js is the pure sentence maker
   js/controls.js         a control from any descriptor; the union of a group's descriptors
+  js/tile-drag.js        hold a tile's top and drag it to another room, or to "Other lights" for no room
   js/targets.js          pure: what a device, group or `all` shows, from a snapshot
   js/*-card.js, *-tile.js, *-panel.js   one class per visible component
 docs/api.md              the HTTP API; test/integration/api-docs.test.js runs its examples
@@ -108,7 +109,7 @@ scripts/service.js       install/remove the macOS login service (the launchd log
 - **The page never rebuilds DOM a person may be touching.** Components are created once and updated in
   place (`reconcile`, `HeldInput`, `NameField`), and a live update never rebuilds an open sheet. No `innerHTML`. This rule exists because a periodic re-render once
   wiped the pairing form mid-use.
-- **Controls are built for fingers first.** The top of a tile is the power button, sliders go through
+- **Controls are built for fingers first.** The top of a tile is the power button (held, it lifts the tile to drag to another room), sliders go through
   `touchSlider` (drag from anywhere, never change on touch-down because that is how a scroll starts),
   and everything beyond power and brightness opens in the sheet with "…" (renaming is a field there,
   removing sits behind a confirm), never on a stray tap. No hover-only controls.

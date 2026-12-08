@@ -442,6 +442,23 @@ export async function mount(state, { connect = true, ...options } = {}) {
         wrapper.dispatchEvent(event);
       };
     },
+    /**
+     * A pointer on a tile's top, for dragging it between rooms. Returns `(type, over)` that fires one
+     * pointer event, with `over` (a room, or nothing) as what the browser finds under the pointer:
+     * jsdom has no layout, so elementFromPoint is answered here. Each event moves 20px further down.
+     */
+    pointerOn(tile, pointerType = 'touch') {
+      const head = tile.querySelector('.tile-head');
+      let y = 300;
+      return (type, over = null) => {
+        doc.elementFromPoint = () => over;
+        if (type === 'pointermove') y += 20;
+        const event = new window.Event(type, { bubbles: true, cancelable: true });
+        Object.assign(event, { pointerId: 7, pointerType, button: 0, clientX: 100, clientY: y });
+        head.dispatchEvent(event);
+        return event;
+      };
+    },
     /** The open sheet's panel, or undefined while it is closed. */
     get sheet() {
       const layer = doc.querySelector('.sheet-layer');
