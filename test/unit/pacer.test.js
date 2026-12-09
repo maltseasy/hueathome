@@ -4,7 +4,7 @@ import { Pacer } from '../../src/drivers/pacer.js';
 import { FakeClock } from '../support/fake-clock.js';
 
 /** A pacer whose sends are recorded as [time, key, change] and answered only when the test says so. */
-function recordingPacer({ gapMs = 100, cost } = {}) {
+function recordingPacer({ gapMs = 100, cost, lane } = {}) {
   const clock = new FakeClock(0);
   const sent = [];
   const answers = [];
@@ -12,6 +12,7 @@ function recordingPacer({ gapMs = 100, cost } = {}) {
     gapMs,
     clock,
     cost,
+    lane,
     send: (key, change) => {
       sent.push([clock.now(), key, change]);
       return new Promise((resolve, reject) => answers.push({ resolve, reject }));
@@ -90,4 +91,29 @@ test('a failed send fails its callers only, and clear fails what still waits', a
   pacer.clear(new Error('stopped'));
   await assert.rejects(b, /stopped/);
   assert.equal(clock.pending, 0);
+});
+
+test('keys of one lane are sent one at a time, merging meanwhile, and hold up nobody else', async () => {
+  const { clock, sent, answers, pacer } = recordingPacer({ lane: (key) => key[0] });
+  pacer.enqueue('a', { brightness: 10 }).catch(() => {});
+  pacer.enqueue('a', { brightness: 20 });
+  pacer.enqueue('a/read', {});
+  pacer.enqueue('b', { on: true });
+  clock.advance(100);
+  pacer.enqueue('a', { brightness: 30 });
+  clock.advance(1000);
+  assert.deepEqual(
+    sent.map(([at, key]) => [at, key]),
+    [
+      [0, 'a'],
+      [100, 'b'],
+    ],
+  );
+  answers[0].reject(new Error('no answer'));
+  await new Promise(setImmediate);
+  assert.deepEqual(sent[2], [1100, 'a', { brightness: 30 }], 'sent once the one before it has settled');
+  answers[2].resolve();
+  await new Promise(setImmediate);
+  clock.advance(100);
+  assert.deepEqual(sent[3].slice(0, 2), [1200, 'a/read']);
 });
