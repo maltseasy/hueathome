@@ -47,6 +47,10 @@ find devices on the local network: allow it (System Settings, Privacy & Security
 lamp is never found. Another Govee program on the Mac that holds UDP port 4002 keeps the server from
 hearing the lamp.
 
+**Zigbee bulbs** can also do without a bridge, through a Zigbee USB stick in this computer (made for a
+SONOFF Dongle Plus MG24; see [Zigbee bulbs on a USB stick](#zigbee-bulbs-on-a-usb-stick)). Each shows
+like any other light, with its own white range.
+
 Built to grow beyond Hue: on the server each brand is a self-contained driver, and the page builds a
 light's controls, and its brand's setup card, from what the driver reports. Scripts can use the same
 HTTP API the page uses: see [docs/api.md](docs/api.md).
@@ -54,7 +58,8 @@ HTTP API the page uses: see [docs/api.md](docs/api.md).
 ## Requirements
 
 - Node.js 22 or newer
-- A Philips Hue Bridge on the same network as this computer, and/or a Govee lamp with LAN Control on
+- A Philips Hue Bridge on the same network as this computer, a Govee lamp with LAN Control on, and/or a
+  Zigbee USB stick (for which see below: it needs Node.js 24)
 - [Tailscale](https://tailscale.com) on this computer and on the devices you want to control from
 
 ## Run it
@@ -74,18 +79,46 @@ one it paired with and keeps using its key, so there is no button to press. (A p
 version learns which bridge it is the first time the bridge accepts its key; until then, a new
 address means pressing the link button again.)
 
-| Variable    | Default   | Meaning                                      |
-| ----------- | --------- | -------------------------------------------- |
-| `PORT`      | `8787`    | Port to listen on                            |
-| `HOST`      | `0.0.0.0` | Address to listen on                         |
-| `DATA_DIR`  | `./data`  | Where the pairing, names and rooms are saved |
-| `LOG_LEVEL` | `info`    | `debug`, `info`, `warn`, `error` or `silent` |
+| Variable      | Default   | Meaning                                               |
+| ------------- | --------- | ----------------------------------------------------- |
+| `PORT`        | `8787`    | Port to listen on                                     |
+| `HOST`        | `0.0.0.0` | Address to listen on                                  |
+| `DATA_DIR`    | `./data`  | Where the pairing, names and rooms are saved          |
+| `LOG_LEVEL`   | `info`    | `debug`, `info`, `warn`, `error` or `silent`          |
+| `ZIGBEE_PORT` | none      | The Zigbee stick's serial port; without it, no Zigbee |
+
+## Zigbee bulbs on a USB stick
+
+Zigbee is an add-on: its packages are installed only if you want it, and it runs on Node 24.
+
+```sh
+brew install node@24                # beside the Node you have, which stays the default
+npm run zigbee:install              # the add-on's packages, for this folder only
+ls /dev/cu.usbserial-*              # the stick's port
+ZIGBEE_PORT=<the stick's port> npm run service:install
+```
+
+The service then runs on Node 24 by itself. To try it without the service:
+`ZIGBEE_PORT=<port> /opt/homebrew/opt/node@24/bin/node src/main.js`.
+
+To add a bulb, open **Settings**, tap **Add a device** on the Zigbee card, and reset the bulb near the
+stick within two minutes. For a Third Reality bulb: switch the bulb off and on 5 times, about a second
+apart, and leave it on; it flashes colours, then turns white. It appears on the page a few seconds
+later. A bulb taken over from the Hue bridge keeps its name, room, scenes and automations here once the
+bridge no longer reaches it. A bulb switched off at the wall reads unreachable after a while, and
+comes back by itself within seconds of getting power.
+
+The stick's network is made the first time. Its key is saved in `config.json`, and its bulbs in the
+`zigbee` folder next to it, in the data folder: keep both, as without them every bulb must be added
+again. The last five versions of the bulbs' files are kept in `zigbee/copies`.
+
+If the server was stopped or the stick unplugged, the bulbs may take up to 20 seconds to answer.
 
 ## Security
 
 There is no login. By default the server listens on every network interface, so anyone on your home
 network or tailnet can open the page and use its API to do everything it offers: control, rename and add lights,
-forget the bridge pairing and pair again. Pairing sends requests to whatever address is given, so they can
+open the Zigbee network for new devices to join, forget the bridge pairing and pair again. Pairing sends requests to whatever address is given, so they can
 also make this computer contact any address it can reach. Apart from that address, the server contacts
 nothing: it sends no request to the internet on its own. Set `HOST` to this computer's Tailscale IP to
 limit it to the tailnet. Traffic is plain HTTP: do not forward the port to the internet.
@@ -107,7 +140,8 @@ your automations through the page or the API, and change or delete them, so the 
 who can reach the port. The pairing is saved
 as `config.json` there: the bridge's address and the key the bridge gave
 this server, in plain text, in a file only your account can read. That key controls the lights without
-this server, so treat the file like a password.
+this server, so treat the file like a password. With a Zigbee stick, the Zigbee network's key is in
+`config.json` and in the files of the `zigbee` folder, which only your account can open.
 
 The server talks to the bridge over HTTPS and sends the key only to the bridge it paired with: the
 bridge's certificate must be signed by Signify (the maker of Hue) and carry that bridge's id. A pairing
@@ -143,14 +177,18 @@ are no longer printed at startup.
 
 The service runs with the `PORT`, `HOST`, `DATA_DIR` and `LOG_LEVEL` given to the install command, e.g.
 `HOST=100.x.y.z npm run service:install`. Every install starts afresh, so give them again each time you
-run it: a setting you leave out goes back to its default.
+run it: a setting you leave out goes back to its default. The one exception is `ZIGBEE_PORT`, which is kept
+from the last install, so that a plain `npm run service:install` never turns off the bulbs on the
+stick; `ZIGBEE_PORT= npm run service:install` does. With Zigbee on, the service runs on Homebrew's Node
+24 if your usual Node is not one the Zigbee packages support. The install prints both.
 
 ## Develop
 
 ```sh
-npm install      # dev tools only; the server itself has no dependencies
-npm run demo     # the page against a fake bridge, on http://localhost:8788
-npm run check    # lint, format check and tests
+npm install            # dev tools only; the server itself has no dependencies
+npm run demo           # the page against a fake bridge, on http://localhost:8788
+npm run check          # lint, format check and tests
+npm run check:zigbee   # the Zigbee add-on's own tests, on Node 24 after npm run zigbee:install
 ```
 
 The dev tools need a newer Node.js than the server does: 22.22.2 or later in the 22 line, 24.15 or

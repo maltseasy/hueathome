@@ -1,19 +1,23 @@
 # hueathome
 
 Self-hosted home lighting control: a Node server on the home Mac talks to devices on the LAN
-(Philips Hue and Govee LAN lamps today, other brands later) and serves a web page that any device on the tailnet can open.
+(Philips Hue, Govee LAN lamps and Zigbee bulbs on a USB stick, other brands later) and serves a web page that any device on the tailnet can open.
 Hobby project: keep it lean. Zero runtime dependencies; dev dependencies are only ESLint, Prettier and jsdom.
+The one exception is the opt-in Zigbee add-on: `src/drivers/zigbee` has a `package.json` of its own with the
+two Zigbee packages. Nothing loads them without `ZIGBEE_PORT`, and only its `stack.js` imports them.
 
 ## Commands
 
-| Command                   | What it does                                                                                                              |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `npm start`               | Run the server (port 8787). Env: `PORT`, `HOST`, `DATA_DIR`, `LOG_LEVEL`.                                                 |
-| `npm run demo`            | Run against a fake bridge on port 8788, never touching real lights. Modes: `-- unpaired`, `-- broken`.                    |
-| `npm run check`           | Lint + format check + all tests. **Must pass before every commit.**                                                       |
-| `npm test`                | Tests only (`node --test "test/**/*.test.js"`). One file: `node --test test/ui/states.test.js`.                           |
-| `npm run format`          | Apply Prettier.                                                                                                           |
-| `npm run service:install` | Run as a macOS login service (launchd); also `service:status`, `service:uninstall`. Logs: `~/Library/Logs/hueathome.log`. |
+| Command                   | What it does                                                                                                                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm start`               | Run the server (port 8787). Env: `PORT`, `HOST`, `DATA_DIR`, `LOG_LEVEL`, `ZIGBEE_PORT`.                                                                                 |
+| `npm run demo`            | Run against a fake bridge, lamp and Zigbee stick on port 8788, never touching real lights. Modes: `-- unpaired`, `-- broken`.                                            |
+| `npm run check`           | Lint + format check + all tests. **Must pass before every commit.**                                                                                                      |
+| `npm test`                | Tests only (`node --test "test/**/*.test.js"`). One file: `node --test test/ui/states.test.js`.                                                                          |
+| `npm run format`          | Apply Prettier.                                                                                                                                                          |
+| `npm run zigbee:install`  | Install the Zigbee add-on's packages.                                                                                                                                    |
+| `npm run check:zigbee`    | The add-on's tests against the real packages, on Node 24 (`PATH=/opt/homebrew/opt/node@24/bin:$PATH`). **Must pass before a commit that changes `src/drivers/zigbee/`.** |
+| `npm run service:install` | Run as a macOS login service (launchd); also `service:status`, `service:uninstall`. Logs: `~/Library/Logs/hueathome.log`.                                                |
 
 ## Layout
 
@@ -63,6 +67,14 @@ src/                     server (Node, ES modules)
     govee-model.js       the model table: parts, capabilities, scenes, ring segment order, the two-part rule
     govee-plan.js        pure: a Change to a lamp or part -> datagrams, and what the lamp shows after
     govee-frames.js      pure: the JSON commands and the 20-byte ptReal frames
+  drivers/zigbee/         ZigbeeDriver: the stick (start, retry, joining), status; a package.json of its own
+    zigbee-devices.js    ZigbeeDevices: the devices on its network, reads and commands through one pacer
+    zigbee-device.js     ZigbeeDevice: one device's commands, reads and reports, through its converters
+    zigbee-reach.js      ZigbeeReach: which devices answer (two failures, pings, the grace after a start)
+    zigbee-map.js        pure: the converters' exposes and values <-> neutral capabilities, state and Change
+    zigbee-network.js    the network's identity and key, made once; copies of its files before each start
+    node-version.js      which Node versions the Zigbee packages can run on (the service install asks too)
+    stack.js             the only file that imports the two packages; test/ holds its contract tests
 public/                  the web page (plain ES modules, no build step)
   js/app.js              App: the live state from the event stream, the Home, Automations and Settings tabs, the sheet
   js/home-view.js, settings-view.js   the two screens
@@ -81,8 +93,8 @@ public/                  the web page (plain ES modules, no build step)
   js/*-card.js, *-tile.js, *-panel.js   one class per visible component
 docs/api.md              the HTTP API; test/integration/api-docs.test.js runs its examples
 test/unit                pure logic          test/integration   real server + FakeBridge (Hue v2)
-test/ui                  the page in jsdom   test/support       fakes (FakeBridge, FakeLamp) and helpers
-scripts/demo.js          demo server (fake bridge and fake Govee lamp, both on localhost)
+test/ui                  the page in jsdom   test/support       fakes (FakeBridge, FakeLamp, FakeZigbee) and helpers
+scripts/demo.js          demo server (fake bridge, Govee lamp and Zigbee stick, nothing leaves localhost)
 scripts/service.js       install/remove the macOS login service (the launchd logic is login-service.js)
 ```
 
