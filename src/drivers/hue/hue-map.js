@@ -70,7 +70,9 @@ function nameOf(name, light) {
  * lights, n being the light's place among them from 1. v1 addresses were made the same way.
  */
 function address(mac, services, lightId) {
+  // Some firmware adds the endpoint to the address ("...:77-0b"), which is no part of it.
   const hex = String(mac ?? '')
+    .replace(/-.*$/, '')
     .replaceAll(':', '')
     .toLowerCase();
   if (!/^[0-9a-f]{16}$/.test(hex)) return null;

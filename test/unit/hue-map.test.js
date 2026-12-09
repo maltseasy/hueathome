@@ -95,6 +95,13 @@ test('reachable only while the Zigbee connection says connected', () => {
   assert.equal(only({ 1: { name: 'Lamp', reachable: false } }).reachable, false);
 });
 
+test('the hardware address is the same with the endpoint some firmware adds to it', () => {
+  const resources = bridgeWith({ 1: { name: 'Desk', on: true } });
+  const connectivity = [...resources.values()].find((each) => each.type === 'zigbee_connectivity');
+  connectivity.mac_address = '00:11:22:33:44:55:66:77-0b';
+  assert.equal(describeLights(resources)[0].address, 'zigbee:0011223344556677');
+});
+
 test('a fitting with two lights is two devices, told apart by /1 and /2 in their order on the fitting', () => {
   const lights = describeLights(
     bridgeWith({ 1: { name: 'Pendant' }, 2: { name: 'Pendant', sharesDeviceWith: 1 } }),
