@@ -2,6 +2,7 @@
 
 import { spawn } from 'node:child_process';
 import os from 'node:os';
+import path from 'node:path';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { GoveeDriver } from './drivers/govee/govee-driver.js';
@@ -16,6 +17,27 @@ import { reachableUrls } from './reachable-urls.js';
 const config = loadConfig();
 const logger = new Logger({ level: config.logLevel });
 
+/**
+ * The Zigbee add-on, whose packages are only there if they were installed for it.
+ * @returns {Promise<(deps: object) => import('./drivers/driver.js').Driver>} builds its driver
+ */
+async function loadZigbee() {
+  try {
+    const { openStack } = await import('./drivers/zigbee/stack.js');
+    const { ZigbeeDriver } = await import('./drivers/zigbee/zigbee-driver.js');
+    const folder = path.join(config.dataDir, 'zigbee');
+    return (deps) => new ZigbeeDriver({ ...deps, folder, openStack, portPath: config.zigbeePort });
+  } catch (err) {
+    if (err.code !== 'ERR_MODULE_NOT_FOUND') throw err;
+    throw new Error(
+      'ZIGBEE_PORT is set, but the Zigbee add-on is not installed. Run "npm run zigbee:install", or unset ZIGBEE_PORT',
+      { cause: err },
+    );
+  }
+}
+
+let zigbee = null;
+
 // Register new device brands here.
 const drivers = ({ settings, clock, logger: log }) => {
   const hueLogger = log.child('hue');
@@ -26,11 +48,14 @@ const drivers = ({ settings, clock, logger: log }) => {
     logger: log.child('govee'),
     lanAddress: lanAddress(os.networkInterfaces()),
   });
-  return [new HueDriver({ bridge, logger: hueLogger, clock }), govee];
+  const list = [new HueDriver({ bridge, logger: hueLogger, clock }), govee];
+  if (zigbee) list.push(zigbee({ settings, clock, logger: log.child('zigbee') }));
+  return list;
 };
 
 let app;
 try {
+  if (config.zigbeePort) zigbee = await loadZigbee();
   app = buildApp({ config, logger, drivers });
   await app.start();
 } catch (err) {

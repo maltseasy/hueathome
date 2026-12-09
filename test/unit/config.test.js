@@ -21,6 +21,12 @@ test('loadConfig: reads overrides from the environment', () => {
   );
 });
 
+test('loadConfig: no Zigbee unless it is given a port', () => {
+  assert.equal(loadConfig({}).zigbeePort, null);
+  assert.equal(loadConfig({ ZIGBEE_PORT: '' }).zigbeePort, null);
+  assert.equal(loadConfig({ ZIGBEE_PORT: '/dev/cu.fake' }).zigbeePort, '/dev/cu.fake');
+});
+
 test('loadConfig: rejects a bad port', () => {
   for (const PORT of ['abc', '0', '70000', '80.5']) {
     assert.throws(() => loadConfig({ PORT }), /PORT must be a whole number/, `PORT=${PORT}`);

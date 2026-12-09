@@ -1,7 +1,7 @@
 // src/main.js run as a command, paired to a bridge that answers only in plain HTTP.
 
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -11,7 +11,8 @@ import { after, before, test } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { FakeBridge } from '../support/fake-bridge.js';
 
-const MAIN = path.resolve(import.meta.dirname, '../../src/main.js');
+const ROOT = path.resolve(import.meta.dirname, '../..');
+const MAIN = path.join(ROOT, 'src/main.js');
 /** 100 tries 50 ms apart: long enough for a slow machine to start Node. */
 const START_TRIES = 100;
 const START_RETRY_MS = 50;
@@ -28,6 +29,15 @@ async function freePort() {
   await new Promise((resolve) => probe.close(resolve));
   return port;
 }
+
+/** Never the Zigbee stick of whoever runs the tests. */
+const environment = (settings) => ({
+  ...process.env,
+  ZIGBEE_PORT: '',
+  HOST: '127.0.0.1',
+  DATA_DIR: dataDir,
+  ...settings,
+});
 
 before(async () => {
   await bridge.start();
@@ -48,7 +58,7 @@ after(async () => {
 test('the server as started never sends the key to a bridge that does not speak HTTPS', async () => {
   const port = await freePort();
   server = spawn(process.execPath, [MAIN], {
-    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, LOG_LEVEL: 'silent' },
+    env: environment({ PORT: String(port), LOG_LEVEL: 'silent' }),
     stdio: 'ignore',
   });
 
@@ -66,4 +76,24 @@ test('the server as started never sends the key to a bridge that does not speak 
   assert.equal(hue.status, 'unreachable');
   assert.match(hue.message, /connection failed/);
   assert.deepEqual(bridge.received, []);
+});
+
+test('a Zigbee port without the add-on installed stops the start, saying what to run', () => {
+  // A copy without the add-on's packages, which may be installed here.
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'hueathome-test-'));
+  try {
+    const filter = (file) => path.basename(file) !== 'node_modules';
+    for (const part of ['src', 'package.json']) {
+      fs.cpSync(path.join(ROOT, part), path.join(copy, part), { recursive: true, filter });
+    }
+    const { status, stdout } = spawnSync(process.execPath, [path.join(copy, 'src/main.js')], {
+      encoding: 'utf8',
+      env: environment({ ZIGBEE_PORT: '/dev/cu.fake', LOG_LEVEL: 'info' }),
+      timeout: START_TRIES * START_RETRY_MS,
+    });
+    assert.equal(status, 1);
+    assert.match(stdout, /Could not start reason=.*npm run zigbee:install/);
+  } finally {
+    fs.rmSync(copy, { recursive: true, force: true });
+  }
 });

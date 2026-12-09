@@ -11,6 +11,7 @@ import { GoveeDriver } from '../../src/drivers/govee/govee-driver.js';
 import { BridgeConnection } from '../../src/drivers/hue/bridge-connection.js';
 import { HueClient } from '../../src/drivers/hue/hue-client.js';
 import { HueDriver } from '../../src/drivers/hue/hue-driver.js';
+import { ZigbeeDriver } from '../../src/drivers/zigbee/zigbee-driver.js';
 import { Logger } from '../../src/logger.js';
 
 export const API = '/api/v1';
@@ -33,6 +34,8 @@ export function counterIds() {
  * @param {boolean} [options.waitForBridge] wait for the first read of the bridge before returning
  * @param {import('./fake-clock.js').FakeClock} [options.clock] the real clock unless given
  * @param {import('./fake-lamp.js').FakeLamp} [options.lamp] adds the Govee driver, talking to this lamp
+ * @param {import('./fake-zigbee.js').FakeZigbee} [options.zigbee] adds the Zigbee driver, on this stick
+ * @param {string} [options.nodeVersion] the Node version the Zigbee driver takes itself to run on
  */
 export async function startTestApp({
   dataDir,
@@ -41,6 +44,8 @@ export async function startTestApp({
   waitForBridge = true,
   clock,
   lamp,
+  zigbee,
+  nodeVersion = '24.0.0',
 } = {}) {
   const ownsDataDir = !dataDir;
   dataDir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'hueathome-test-'));
@@ -72,9 +77,17 @@ export async function startTestApp({
       const hueLogger = log.child('hue');
       const bridge = new BridgeConnection({ store: settings, logger: hueLogger, client });
       hue = new HueDriver({ bridge, logger: hueLogger, clock });
-      if (!lamp) return [hue];
-      govee = new GoveeDriver({ settings, clock, logger: log.child('govee'), ports: lamp.ports });
-      return [hue, govee];
+      const list = [hue];
+      if (lamp) {
+        govee = new GoveeDriver({ settings, clock, logger: log.child('govee'), ports: lamp.ports });
+        list.push(govee);
+      }
+      if (zigbee) {
+        const folder = path.join(dataDir, 'zigbee');
+        const deps = { settings, clock, logger: log.child('zigbee'), folder, nodeVersion };
+        list.push(new ZigbeeDriver({ ...deps, portPath: '/dev/cu.fake', openStack: zigbee.open }));
+      }
+      return list;
     },
   });
   await app.start();

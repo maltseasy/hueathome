@@ -1,5 +1,5 @@
-// Runs the app against a fake Hue bridge and a fake Govee lamp, so the page can be tried and
-// developed without touching real lights or the saved pairing.
+// Runs the app against a fake Hue bridge, a fake Govee lamp and a bulb on a fake Zigbee stick, so
+// the page can be tried and developed without touching real lights or the saved pairing.
 //
 //   npm run demo               a paired home with a mix of lights
 //   npm run demo -- unpaired   the first-run pairing screen (first Pair attempt fails, second works)
@@ -16,10 +16,12 @@ import { GoveeDriver } from '../src/drivers/govee/govee-driver.js';
 import { BridgeConnection } from '../src/drivers/hue/bridge-connection.js';
 import { HueClient } from '../src/drivers/hue/hue-client.js';
 import { HueDriver } from '../src/drivers/hue/hue-driver.js';
+import { ZigbeeDriver } from '../src/drivers/zigbee/zigbee-driver.js';
 import { loadConfig } from '../src/config.js';
 import { Logger } from '../src/logger.js';
 import { FakeBridge } from '../test/support/fake-bridge.js';
 import { FakeLamp } from '../test/support/fake-lamp.js';
+import { FakeZigbee } from '../test/support/fake-zigbee.js';
 
 const MODES = ['paired', 'unpaired', 'broken'];
 const mode = process.argv[2] ?? 'paired';
@@ -88,6 +90,8 @@ const lamp = new FakeLamp();
 lamp.state.onOff = 1;
 await lamp.start();
 const govee = { lamps: [{ device: lamp.device, sku: lamp.sku, ip: '127.0.0.1' }] };
+const stick = new FakeZigbee();
+stick.add('0x0011223344556677');
 
 const config = loadConfig({ ...process.env, PORT: process.env.PORT || '8788', HOST: '127.0.0.1' });
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hueathome-demo-'));
@@ -110,6 +114,16 @@ const app = buildApp({
     return [
       new HueDriver({ bridge: hueBridge, logger: hueLogger, clock }),
       new GoveeDriver({ settings, clock, logger: log.child('govee'), ports: lamp.ports }),
+      new ZigbeeDriver({
+        settings,
+        clock,
+        logger: log.child('zigbee'),
+        portPath: '/dev/cu.fake',
+        folder: path.join(dataDir, 'zigbee'),
+        openStack: stick.open,
+        // A fake stick runs on any Node version.
+        nodeVersion: '24.0.0',
+      }),
     ];
   },
 });

@@ -10,6 +10,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
  *   DATA_DIR   where pairing details are saved (default ./data)
  *   LOG_LEVEL  debug | info | warn | error | silent (default info)
  *   KEEP_AWAKE 1 to hold the Mac awake while the server runs (set by `npm run service:install`)
+ *   ZIGBEE_PORT the Zigbee stick's serial port; without it nothing of Zigbee is loaded
  */
 export function loadConfig(env = process.env) {
   const port = Number(env.PORT || 8787);
@@ -23,5 +24,6 @@ export function loadConfig(env = process.env) {
     publicDir: path.join(ROOT, 'public'),
     logLevel: env.LOG_LEVEL || 'info',
     keepAwake: env.KEEP_AWAKE === '1',
+    zigbeePort: env.ZIGBEE_PORT || null,
   };
 }

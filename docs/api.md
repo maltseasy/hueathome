@@ -23,7 +23,7 @@ No CORS headers are ever sent, and every answer carries `Content-Security-Policy
 
 ## Conventions
 
-Ids are 12 lowercase hex characters minted by the server, except integrations (`hue`, `govee`) and the group
+Ids are 12 lowercase hex characters minted by the server, except integrations (`hue`, `govee`, `zigbee`) and the group
 `all`. Durations are whole milliseconds in fields ending in `Ms`. `brightness` is a whole percent,
 1 to 100. `kelvin` is in K. A colour is `"#rrggbb"` carrying hue and saturation only: the server scales
 it so its largest channel is 255, and refuses `#000000` (switch off with `"on": false`). The server
@@ -386,6 +386,13 @@ same with `gradient` of 2 to 8 colours, one per segment, a shorter list stretche
 to a part switches the lamp on too, and lighting a third part switches another off, which its state
 then shows. A lamp `color` or `kelvin` goes to every lit part that can show it. Whites are 2700 to
 6500 K. Commands go out about 150 ms apart.
+
+Zigbee is there only when the server was started with a Zigbee stick (`ZIGBEE_PORT`). Its actions are
+`join` ("Add a device": opens the network for two minutes, while `message` says how to reset a bulb) and,
+while it is open, `stopJoin`; a device that joins arrives as a new device. It is `unreachable` without
+actions while the stick does not answer, and it is tried again every 30 seconds. A bulb has at most `on`,
+`brightness`, `kelvin` in its own range and `color`, and one that does not answer a command fails after
+3 seconds. `DELETE` of a device tells it to leave the stick's network.
 
 A Change sent to all the reachable lights of one of the bridge's own rooms or zones, or of the whole
 bridge, goes to the bridge as one command when it holds only `on`, `brightness`, `kelvin` or `color`:
