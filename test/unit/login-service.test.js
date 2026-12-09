@@ -3,7 +3,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { LoginService, keptAwake, rememberedEnv, settingsSummary } from '../../scripts/login-service.js';
+import {
+  LoginService,
+  keptAwake,
+  rememberedEnv,
+  serviceNode,
+  settingsSummary,
+  zigbeePort,
+} from '../../scripts/login-service.js';
 
 /** Stands in for launchctl, including the way real launchd finishes unloading in the background. */
 class FakeLaunchd {
@@ -167,4 +174,33 @@ test('installing says which settings it was given and which are back at their de
     }),
     'Settings given: PORT=9000 HOST=100.101.102.103 DATA_DIR=/Users/me/lights LOG_LEVEL=debug.',
   );
+});
+
+test('the Zigbee port of the installed service is kept unless one is given, and an empty one turns Zigbee off', async () => {
+  assert.equal(service.installedEnv('ZIGBEE_PORT'), null, 'nothing is installed');
+  await service.install(JOB);
+  assert.equal(service.installedEnv('ZIGBEE_PORT'), null, 'installed without Zigbee');
+  await service.install({ ...JOB, env: { ZIGBEE_PORT: '/dev/cu.a&b' } });
+  const installed = service.installedEnv('ZIGBEE_PORT');
+  assert.equal(installed, '/dev/cu.a&b');
+  assert.deepEqual(zigbeePort({}, installed), { port: installed, kept: true });
+  assert.deepEqual(zigbeePort({ ZIGBEE_PORT: '/dev/cu.b' }, installed), { port: '/dev/cu.b', kept: false });
+  assert.deepEqual(zigbeePort({ ZIGBEE_PORT: '' }, installed), { port: null, kept: false });
+  assert.deepEqual(zigbeePort({}, null), { port: null, kept: false });
+});
+
+test('with Zigbee the service runs on Homebrew Node 24 when the node on PATH will not do', () => {
+  const NODE_24 = '/opt/homebrew/opt/node@24/bin/node';
+  const choose = (zigbee, onPath, installed) =>
+    serviceNode({
+      zigbee,
+      onPath: '/bin/node',
+      versionOf: (node) => (node === NODE_24 ? '24.23.0' : onPath),
+      exists: (file) => installed && file === NODE_24,
+    });
+  const unchanged = { path: '/bin/node', version: '26.14.0', listed: true };
+  assert.deepEqual(choose(false, '26.14.0', true), unchanged, 'without Zigbee nothing changes');
+  assert.deepEqual(choose(true, '26.14.0', true), { path: NODE_24, version: '24.23.0', listed: true });
+  assert.deepEqual(choose(true, '26.14.0', false), { ...unchanged, listed: false });
+  assert.deepEqual(choose(true, '24.1.0', true), { ...unchanged, version: '24.1.0' });
 });

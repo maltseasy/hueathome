@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { zigbeeNode } from '../src/drivers/zigbee/node-version.js';
 
 /** launchd unloads a service in the background and refuses to load it again until that has finished. */
 const UNLOAD_TIMEOUT_MS = 15_000;
@@ -8,6 +9,8 @@ const UNLOAD_POLL_MS = 200;
 
 /** The server's settings (see src/config.js). */
 const REMEMBERED_ENV = ['PORT', 'HOST', 'DATA_DIR', 'LOG_LEVEL'];
+/** Homebrew's Node 24, on Apple silicon and on Intel. It is not on PATH unless someone puts it there. */
+const NODE_24 = ['/opt/homebrew/opt/node@24/bin/node', '/usr/local/opt/node@24/bin/node'];
 
 /**
  * The settings in an environment that the service must be given again every time it starts,
@@ -46,7 +49,39 @@ export function keptAwake(env) {
   return { ...env, KEEP_AWAKE: '1' };
 }
 
+/**
+ * The Zigbee stick's port for this install. Unlike the other settings it is kept from the installed
+ * service when it is not given, so a plain reinstall does not switch off the bulbs on the stick; an
+ * empty ZIGBEE_PORT does.
+ * @param {Record<string, string|undefined>} env
+ * @param {string|null} installed the port the installed service has
+ * @returns {{port: string|null, kept: boolean}}
+ */
+export function zigbeePort(env, installed) {
+  if (env.ZIGBEE_PORT !== undefined) return { port: env.ZIGBEE_PORT || null, kept: false };
+  return { port: installed, kept: installed !== null };
+}
+
+/**
+ * The Node the service runs on: the one on PATH, unless the Zigbee stack does not list it and
+ * Homebrew's Node 24 is there to run it instead.
+ * @param {object} options
+ * @param {boolean} options.zigbee whether the service drives a Zigbee stick
+ * @param {string} options.onPath path of the node on PATH
+ * @param {(node: string) => string} options.versionOf runs a node to learn its version
+ * @param {(file: string) => boolean} [options.exists]
+ * @returns {{path: string, version: string, listed: boolean}} `listed`: fit for what it has to run
+ */
+export function serviceNode({ zigbee, onPath, versionOf, exists = fs.existsSync }) {
+  const version = versionOf(onPath);
+  if (!zigbee || zigbeeNode(version) === 'listed') return { path: onPath, version, listed: true };
+  const node24 = NODE_24.find(exists);
+  if (node24) return { path: node24, version: versionOf(node24), listed: true };
+  return { path: onPath, version, listed: false };
+}
+
 const xml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const fromXml = (text) => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 /** A macOS LaunchAgent for one program: it starts at login and is restarted if it ever stops. */
 export class LoginService {
@@ -98,6 +133,19 @@ export class LoginService {
     fs.mkdirSync(path.dirname(this.#plistFile), { recursive: true });
     fs.writeFileSync(this.#plistFile, this.#plist(job));
     this.#launchctl('bootstrap', this.#domain, this.#plistFile);
+  }
+
+  /** One of the environment variables the installed service starts with, or null. */
+  installedEnv(name) {
+    let plist;
+    try {
+      plist = fs.readFileSync(this.#plistFile, 'utf8');
+    } catch (err) {
+      if (err.code === 'ENOENT') return null;
+      throw err;
+    }
+    const value = plist.match(new RegExp(`<key>${name}</key><string>([^<]*)</string>`))?.[1];
+    return value ? fromXml(value) : null;
   }
 
   async uninstall() {

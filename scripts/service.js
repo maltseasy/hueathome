@@ -7,13 +7,21 @@
 //
 // The service keeps the Mac from idle-sleeping while it runs (caffeinate -i), so automations fire
 // on time. The service runs with the PORT, HOST, DATA_DIR and LOG_LEVEL given to that install. Every install
-// starts afresh: give them again each time, or the ones left out go back to their defaults.
+// starts afresh: give them again each time, or the ones left out go back to their defaults. Only
+// ZIGBEE_PORT is kept from the last install when it is left out; an empty one turns Zigbee off.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { LoginService, keptAwake, rememberedEnv, settingsSummary } from './login-service.js';
+import {
+  LoginService,
+  keptAwake,
+  rememberedEnv,
+  serviceNode,
+  settingsSummary,
+  zigbeePort,
+} from './login-service.js';
 
 const LABEL = 'com.hueathome.server';
 const projectDir = path.resolve(import.meta.dirname, '..');
@@ -28,6 +36,8 @@ function nodePath() {
   return process.execPath;
 }
 
+const versionOf = (node) => execFileSync(node, ['-p', 'process.versions.node'], { encoding: 'utf8' }).trim();
+
 const service = new LoginService({
   label: LABEL,
   domain: `gui/${os.userInfo().uid}`,
@@ -40,15 +50,27 @@ const service = new LoginService({
 const commands = {
   async install() {
     const env = rememberedEnv(process.env);
+    const { port, kept } = zigbeePort(process.env, service.installedEnv('ZIGBEE_PORT'));
+    const node = serviceNode({ zigbee: port !== null, onPath: nodePath(), versionOf });
     await service.install({
-      program: [nodePath(), path.join(projectDir, 'src', 'main.js')],
+      program: [node.path, path.join(projectDir, 'src', 'main.js')],
       workingDirectory: projectDir,
-      env: keptAwake(env),
+      env: keptAwake(port === null ? env : { ...env, ZIGBEE_PORT: port }),
     });
     console.log(
       'Installed and started. It will start again at every login, and keeps the Mac awake while it runs.',
     );
-    console.log(`${settingsSummary(env)}\nLogs: ${logFile}`);
+    console.log(settingsSummary(env));
+    console.log(
+      port === null ? 'Zigbee: off.' : `Zigbee: on, ${port}${kept ? ' (kept from the last install)' : ''}.`,
+    );
+    console.log(`Node: ${node.version} (${node.path}).`);
+    if (!node.listed) {
+      console.log(
+        'The Zigbee stack does not list this Node version. Run "brew install node@24", then install again.',
+      );
+    }
+    console.log(`Logs: ${logFile}`);
   },
   async uninstall() {
     await service.uninstall();
