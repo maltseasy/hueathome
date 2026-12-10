@@ -44,6 +44,9 @@ Everything is in the **Settings** tab.
   `data/config.json`; keep a copy of `data/` and the bulbs never need pairing again. A bulb moved from the
   bridge to the stick keeps its name, room and id. A presence sensor joins the same way: its tile shows
   whether someone is there, and an automation can run when it sees someone, or no one for some minutes.
+- **ESPHome** (made for a single-colour strip on an ESP32-C3): the board needs `web_server:` in its YAML.
+  Type its address (its name ending in `.local`, or its IP address) and tap **Add a board**. Its lights
+  show with power and brightness; colour strips, switches and sensors are not read.
 
 ## API
 

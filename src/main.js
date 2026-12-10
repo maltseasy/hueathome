@@ -5,6 +5,7 @@ import Fastify, { LogController } from 'fastify';
 import { JSONFilePreset } from 'lowdb/node';
 import { registerApi } from './api.js';
 import { createAutomations } from './automations.js';
+import { esphomeDriver } from './drivers/esphome.js';
 import { goveeDriver } from './drivers/govee.js';
 import { hueDriver } from './drivers/hue.js';
 import { createHome } from './home.js';
@@ -24,7 +25,11 @@ export async function buildApp({ dir, level = 'info', zigbeePort, makeDrivers })
   const app = Fastify({ logger: { level }, logController, forceCloseConnections: true });
   const config = await JSONFilePreset(`${dir}/config.json`, {});
   const options = { config: config.data, save: () => config.write(), log: app.log };
-  const drivers = makeDrivers?.(options) ?? [hueDriver(options), goveeDriver(options)];
+  const drivers = makeDrivers?.(options) ?? [
+    hueDriver(options),
+    goveeDriver(options),
+    esphomeDriver(options),
+  ];
   if (zigbeePort) {
     // Loaded only with a stick: the Zigbee packages bring a serial-port binary along.
     const { zigbeeDriver } = await import('./drivers/zigbee.js');

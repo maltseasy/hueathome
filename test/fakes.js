@@ -158,6 +158,38 @@ export async function startApp(t, { home, extraDrivers = [], lights } = {}) {
   return { app, dir, bridge, api, state, device, act };
 }
 
+/** An ESPHome board's web server: one dimmable light on its event stream, and the requests it was sent. */
+export async function fakeBoard() {
+  const light = { id: 'light/Shelf strip', state: 'ON', brightness: 153 };
+  const board = { got: [] };
+  const streams = new Set();
+  const send = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  const server = http.createServer((req, res) => {
+    if (req.url === '/events') {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      send(res, 'ping', { title: 'shelf' });
+      send(res, 'state', { ...light, name: 'Shelf strip', domain: 'light' });
+      streams.add(res);
+      return req.on('close', () => streams.delete(res));
+    }
+    board.got.push(`${req.method} ${req.url}`);
+    // A board reports what it now shows.
+    const { pathname, searchParams } = new URL(req.url, 'http://board');
+    light.state = pathname.endsWith('/turn_off') ? 'OFF' : 'ON';
+    if (searchParams.has('brightness')) light.brightness = Number(searchParams.get('brightness'));
+    for (const stream of streams) send(stream, 'state', light);
+    return res.end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  board.host = `127.0.0.1:${server.address().port}`;
+  board.close = () => {
+    for (const stream of streams) stream.destroy();
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  };
+  return board;
+}
+
 /** A Govee floor lamp on the loopback address: answers scans and status requests, keeps its commands. */
 export async function fakeLamp() {
   const socket = dgram.createSocket('udp4');

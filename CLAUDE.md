@@ -31,9 +31,10 @@ src/color.js         colour maths (chroma-js) and `fail`, the error a request an
 src/drivers/hue.js   the bridge's v2 API over verified TLS (undici), its event stream (eventsource)
 src/drivers/govee.js the LAN API over UDP: scans, status polling, the lamp's parts and their frames
 src/drivers/zigbee.js zigbee-herdsman and its converters on the stick; loaded only with ZIGBEE_PORT
+src/drivers/esphome.js ESPHome boards by their web server: its event stream, and requests for commands
 web/                 the page: React + Mantine, built by Vite. Home, LightSheet, Automations, Settings
 scripts/service.js   the launchd login service
-test/                the server against fakes (test/fakes.js): bridge, lamp, Zigbee controller
+test/                the server against fakes (test/fakes.js): bridge, lamp, Zigbee controller, ESPHome board
 ```
 
 ## Rules

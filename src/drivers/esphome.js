@@ -1,0 +1,155 @@
+import { EventSource } from 'eventsource';
+import { Agent, fetch } from 'undici';
+import { fail } from '../color.js';
+
+const REQUEST_MS = 5000;
+const WATCH_MS = 10_000;
+/** A board sends a ping every ten seconds; one silent for this long has lost power or Wi-Fi. */
+const AWAY_MS = 35_000;
+/** A `.local` name resolves in milliseconds when only IPv4 is asked for, and in five seconds otherwise. */
+const ipv4 = new Agent({ connect: { family: 4 } });
+const HOST = /^([a-z0-9-]+\.local|(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))(\.\d{1,3}){2})$/;
+const ADD = {
+  name: 'add',
+  label: 'Add a board',
+  fields: [{ name: 'host', label: 'Board address' }],
+};
+const ON = { type: 'boolean' };
+const PERCENT = { type: 'number', min: 1, max: 100, unit: '%' };
+
+/**
+ * ESPHome boards through the web server in their firmware (`web_server:` in the board's YAML): its event
+ * stream for live state, plain requests for commands. Lights only, with power and brightness.
+ * `config.esphome.boards` holds each board's address.
+ */
+export function esphomeDriver({ config, save, log }) {
+  const boards = (config.esphome ??= { boards: [] }).boards;
+  const links = new Map(); // host -> { stream, heard, up, title, lights: entity id -> what the board last said }
+  let report, changed, watch;
+
+  /** A board's lights as devices; the board counts brightness to 255. */
+  const sightings = (host, link) =>
+    [...link.lights].map(([id, light]) => {
+      const dims = light.brightness !== undefined;
+      const brightness = Math.max(1, Math.round(light.brightness / 2.55));
+      return {
+        nativeId: `${host}/${id}`,
+        address: link.title ? `esphome:${link.title}/${id}` : null,
+        name: light.name ?? id,
+        kind: 'light',
+        parent: null,
+        reachable: link.up,
+        capabilities: dims ? { on: ON, brightness: PERCENT } : { on: ON },
+        state: { on: light.state === 'ON', ...(dims ? { brightness } : {}) },
+      };
+    });
+
+  function mark(host, link, up) {
+    link.up = up;
+    log[up ? 'info' : 'warn']({ board: host }, up ? 'ESPHome board answers' : 'ESPHome board is away');
+    report(sightings(host, link));
+    changed();
+  }
+
+  function heard(host, link) {
+    link.heard = Date.now();
+    if (!link.up) mark(host, link, true);
+  }
+
+  function listen(host) {
+    const link = links.get(host) ?? { up: false, heard: 0, lights: new Map() };
+    links.set(host, link);
+    link.stream?.close();
+    link.stream = new EventSource(`http://${host}/events`, {
+      fetch: (url, init) => fetch(url, { ...init, dispatcher: ipv4 }),
+    });
+    link.stream.addEventListener('ping', ({ data }) => {
+      link.title = JSON.parse(data).title ?? link.title;
+      heard(host, link);
+    });
+    // The first event for a light carries its name; later ones only what changed.
+    link.stream.addEventListener('state', ({ data }) => {
+      heard(host, link);
+      const entity = JSON.parse(data);
+      if (!entity.id?.startsWith('light/')) return;
+      link.lights.set(entity.id, { ...link.lights.get(entity.id), ...entity });
+      report(sightings(host, link));
+    });
+  }
+
+  function check() {
+    for (const [host, link] of links) {
+      if (link.up && Date.now() - link.heard > AWAY_MS) {
+        mark(host, link, false);
+        listen(host); // a board that lost power leaves its connection open and silent
+      } else if (link.stream.readyState === EventSource.CLOSED) listen(host); // gave up on an HTTP error
+    }
+  }
+
+  async function set(nativeId, change) {
+    const [host, ...entity] = nativeId.split('/');
+    const verb = change.on === false ? 'turn_off' : 'turn_on';
+    const url = new URL(`http://${host}/${entity.join('/')}/${verb}`);
+    if (change.brightness !== undefined)
+      url.searchParams.set('brightness', Math.round(change.brightness * 2.55));
+    if (change.transitionMs !== undefined) url.searchParams.set('transition', change.transitionMs / 1000);
+    const signal = AbortSignal.timeout(REQUEST_MS);
+    const res = await fetch(url, { method: 'POST', dispatcher: ipv4, signal });
+    await res.arrayBuffer();
+    if (!res.ok) throw fail(502, 'device_refused', `The board said: HTTP ${res.status}`);
+  }
+
+  const actions = {
+    async add({ host }) {
+      const name = String(host ?? '')
+        .trim()
+        .toLowerCase();
+      if (!HOST.test(name))
+        throw fail(400, 'bad_request', "Enter the board's address on your home network, like strip.local.");
+      const signal = AbortSignal.timeout(REQUEST_MS);
+      const res = await fetch(`http://${name}/events`, { dispatcher: ipv4, signal }).catch(() => null);
+      await res?.body?.cancel();
+      if (!res?.headers.get('content-type')?.includes('text/event-stream')) {
+        const message =
+          'No ESPHome board answered there. It needs power, Wi-Fi and "web_server:" in its YAML.';
+        throw fail(502, 'device_unreachable', message);
+      }
+      if (!boards.some((board) => board.host === name)) boards.push({ host: name });
+      await save();
+      log.info({ board: name }, 'Added an ESPHome board');
+      listen(name);
+    },
+  };
+
+  return {
+    id: 'esphome',
+    name: 'ESPHome',
+    actions,
+    set,
+    /** Taking a light out forgets its board. */
+    remove(nativeId) {
+      const host = nativeId.split('/')[0];
+      links.get(host)?.stream.close();
+      links.delete(host);
+      const at = boards.findIndex((board) => board.host === host);
+      if (at >= 0) boards.splice(at, 1);
+      return save();
+    },
+    status() {
+      const setup = 'Type the address of an ESPHome board, like strip.local. Its YAML needs "web_server:".';
+      if (boards.length === 0) return { status: 'setup', message: setup, actions: [ADD] };
+      if ([...links.values()].some((link) => link.up)) return { status: 'ok', message: null, actions: [ADD] };
+      const message = 'The board is not answering. Check that it has power and Wi-Fi.';
+      return { status: 'unreachable', message, actions: [ADD] };
+    },
+    async start(onReport, onChanged) {
+      [report, changed] = [onReport, onChanged];
+      for (const { host } of boards) listen(host);
+      watch = setInterval(check, WATCH_MS);
+    },
+    async stop() {
+      clearInterval(watch);
+      for (const link of links.values()) link.stream.close();
+    },
+  };
+}
