@@ -78,8 +78,13 @@ export function zigbeeDriver({
     }
     if (main?.type === 'light')
       capabilities.color = feature('color_xy') ? { type: 'color' } : { type: 'color', access: 'r' };
+    // What a sensor reports can only be read.
+    const senses = (name) => exposes.some((each) => each.name === name);
+    if (senses('occupancy')) capabilities.occupied = { type: 'boolean', access: 'r' };
+    if (senses('illuminance')) capabilities.illuminance = { type: 'number', unit: 'lx', access: 'r' };
     const name = definition?.description ?? device.modelID ?? 'Zigbee device';
-    const kind = { light: 'light', switch: 'plug' }[main?.type] ?? 'other';
+    const kind =
+      { light: 'light', switch: 'plug' }[main?.type] ?? (capabilities.occupied ? 'sensor' : 'other');
     bulbs.set(device.ieeeAddr, {
       device,
       definition,
@@ -113,6 +118,8 @@ export function zigbeeDriver({
       if (color && (state.kelvin || color.access === 'r')) state.color = kelvinToHex(state.kelvin ?? 2700);
       else if (color)
         state.color = values.color?.x === undefined ? null : xyToHex(values.color.x, values.color.y);
+      if (capabilities.occupied) state.occupied = values.occupancy ?? null;
+      if (capabilities.illuminance) state.illuminance = values.illuminance ?? null;
     }
     const address = `zigbee:${id.replace(/^0x/, '').toLowerCase()}`;
     const reachable = bulb.failures < 2; // one lost answer is radio noise; two is a bulb without power

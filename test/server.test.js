@@ -278,3 +278,45 @@ test('a daily automation is due at its time in the home’s time zone, and sunse
   );
   assert.equal((await api('PATCH', `/automations/${wake.id}`, { enabled: false })).body.nextRunAt, null);
 });
+
+test('a presence sensor switches a light on when someone comes, and off only after no one for a while', async (t) => {
+  const stick = stubDriver();
+  const { api, device, bridge } = await startApp(t, { extraDrivers: [stick] });
+  const capabilities = { occupied: { type: 'boolean', access: 'r' } };
+  const sees = (occupied) =>
+    stick.report([
+      {
+        nativeId: 's1',
+        name: 'Hall sensor',
+        kind: 'sensor',
+        parent: null,
+        reachable: true,
+        capabilities,
+        state: { occupied },
+      },
+    ]);
+  sees(true);
+  const [sensor, lamp] = [(await device('Hall sensor')).id, (await device('Ceiling')).id];
+  const rule = (name, when, on) =>
+    api('POST', '/automations', { name, when, actions: [{ device: lamp, set: { on } }] });
+  await rule('In', { sensor, occupied: true }, true);
+  await rule('Out', { sensor, occupied: false, forMs: 300 }, false);
+  assert.equal((await rule('Bad', { sensor: lamp, occupied: true }, true)).status, 400);
+  await wait(100);
+  assert.equal(
+    bridge.puts.length,
+    0,
+    'what the sensor showed before the automations existed switches nothing',
+  );
+  sees(false);
+  await wait(100);
+  sees(true); // back before the time is up
+  await wait(500);
+  assert.deepEqual(
+    bridge.puts.map((put) => put.body.on),
+    [{ on: true }],
+  );
+  sees(false);
+  await until(() => bridge.puts.length === 2);
+  assert.deepEqual(bridge.puts[1].body.on, { on: false });
+});

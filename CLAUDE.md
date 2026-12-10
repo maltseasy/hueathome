@@ -25,7 +25,7 @@ Node 24 only (`PATH=/opt/homebrew/opt/node@24/bin:$PATH`): the Zigbee packages n
 ```
 src/main.js          buildApp: Fastify, the two lowdb files, the drivers; run directly, it listens
 src/home.js          everything the server owns: devices (ids, names), rooms, scenes, loops, actions
-src/automations.js   automations on croner: a time, sunrise/sunset (suncalc), a timer
+src/automations.js   automations on croner: a time, sunrise/sunset (suncalc), a timer; or a presence sensor
 src/api.js           /api/v1: zod schemas, the routes, the event stream, the Host/Origin guard
 src/color.js         colour maths (chroma-js) and `fail`, the error a request answers with
 src/drivers/hue.js   the bridge's v2 API over verified TLS (undici), its event stream (eventsource)

@@ -22,6 +22,10 @@ const KINDS = [
   { value: 'sunset', label: 'At sunset' },
   { value: 'timer', label: 'In a while, once' },
 ];
+const SENSING = [
+  { value: 'someone', label: 'When someone is there' },
+  { value: 'noone', label: 'When no one is there' },
+];
 const NEW = {
   name: '',
   kind: 'time',
@@ -29,14 +33,20 @@ const NEW = {
   days: DAYS,
   offsetMin: 0,
   minutes: 20,
+  sensor: null,
+  holdMin: 0,
   target: 'group:all',
   what: 'on',
   brightness: 100,
   fadeMin: 0,
 };
 
-/** "07:00 on mon, tue" / "30 min before sunset" / "Once at …". */
-function whenText({ time, sun, offsetMs = 0, at, days }) {
+/** "07:00 on mon, tue" / "30 min before sunset" / "Once at …" / "When Hall sees no one for 5 min". */
+function whenText({ time, sun, offsetMs = 0, at, days, sensor, occupied, forMs }, devices) {
+  if (sensor) {
+    const name = devices.find((device) => device.id === sensor)?.name ?? 'a removed sensor';
+    return `When ${name} sees ${occupied ? 'someone' : 'no one'}${forMs ? ` for ${forMs / 60000} min` : ''}`;
+  }
   const on = days?.length && days.length < 7 ? ` on ${days.join(', ')}` : '';
   if (at) return `Once at ${new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`;
   if (time) return `${time}${on}`;
@@ -61,6 +71,15 @@ function Form({ snap, onDone }) {
     ...snap.scenes.map((scene) => ({ value: `scene:${scene.id}`, label: `Scene: ${scene.name}` })),
   ];
   const sun = form.kind === 'sunrise' || form.kind === 'sunset';
+  const sensors = snap.devices
+    .filter((device) => device.capabilities.occupied)
+    .map((device) => ({ value: device.id, label: device.name }));
+  const sensing = form.kind === 'someone' || form.kind === 'noone';
+  const sensed = {
+    sensor: form.sensor ?? sensors[0]?.value,
+    occupied: form.kind === 'someone',
+    forMs: form.holdMin * 60000,
+  };
   async function save() {
     const days = form.days.length < 7 ? { days: form.days } : {};
     const when = sun
@@ -73,7 +92,7 @@ function Form({ snap, onDone }) {
     const action = form.what.startsWith('scene:') ? { scene: form.what.slice(6) } : { [type]: id, set };
     const body = {
       name: form.name.trim() || 'Automation',
-      when: form.kind === 'timer' ? { inMs: form.minutes * 60000 } : when,
+      when: sensing ? sensed : form.kind === 'timer' ? { inMs: form.minutes * 60000 } : when,
       actions: [action],
     };
     if (await call('POST', '/automations', body)) onDone();
@@ -81,7 +100,25 @@ function Form({ snap, onDone }) {
   return (
     <Stack>
       <TextInput label="Name" maxLength={32} value={form.name} onChange={put('name')} />
-      <Select label="When" data={KINDS} value={form.kind} allowDeselect={false} onChange={put('kind')} />
+      <Select
+        label="When"
+        data={sensors.length ? [...KINDS, ...SENSING] : KINDS}
+        value={form.kind}
+        allowDeselect={false}
+        onChange={put('kind')}
+      />
+      {sensing && (
+        <>
+          <Select
+            label="Sensor"
+            data={sensors}
+            value={sensed.sensor}
+            allowDeselect={false}
+            onChange={put('sensor')}
+          />
+          <NumberInput label="For minutes" min={0} max={60} value={form.holdMin} onChange={put('holdMin')} />
+        </>
+      )}
       {form.kind === 'time' && (
         <TextInput label="Time" type="time" value={form.time} onChange={put('time')} />
       )}
@@ -103,7 +140,7 @@ function Form({ snap, onDone }) {
           onChange={put('minutes')}
         />
       )}
-      {form.kind !== 'timer' && (
+      {(form.kind === 'time' || sun) && (
         <Chip.Group multiple value={form.days} onChange={put('days')}>
           <Group gap={4}>
             {DAYS.map((day) => (
@@ -152,13 +189,15 @@ export function Automations({ snap }) {
           <Group justify="space-between" wrap="nowrap">
             <div>
               <Text fw={600}>{automation.name}</Text>
-              <Text size="sm">{whenText(automation.when)}</Text>
+              <Text size="sm">{whenText(automation.when, snap.devices)}</Text>
               <Text size="xs" c="dimmed">
-                {automation.nextRunAt
-                  ? `Next: ${new Date(automation.nextRunAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
-                  : automation.when.sun && sunless
-                    ? 'Set where your home is in Settings first'
-                    : 'Not scheduled'}
+                {automation.when.sensor
+                  ? ''
+                  : automation.nextRunAt
+                    ? `Next: ${new Date(automation.nextRunAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
+                    : automation.when.sun && sunless
+                      ? 'Set where your home is in Settings first'
+                      : 'Not scheduled'}
               </Text>
             </div>
             <Switch

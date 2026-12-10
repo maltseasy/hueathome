@@ -41,6 +41,12 @@ const When = z.union([
   z.strictObject({ sun: z.enum(['sunrise', 'sunset']), offsetMs: z.int().optional(), days: days.optional() }),
   z.strictObject({ at: z.iso.datetime() }),
   z.strictObject({ inMs: z.int().min(1000).max(2_592_000_000) }),
+  // A presence sensor sees someone, or has seen no one for this long.
+  z.strictObject({
+    sensor: z.string(),
+    occupied: z.boolean(),
+    forMs: z.int().min(0).max(3_600_000).optional(),
+  }),
 ]);
 /** What a client may write to each collection; a POST may leave out what the second list names. */
 const WRITES = {

@@ -26,7 +26,12 @@ function Tile({ device, open }) {
       ? `color-mix(in srgb, ${device.state.color ?? '#ffd9a0'} 55%, var(--mantine-color-body))`
       : undefined,
   };
-  const status = !device.reachable ? 'Not answering' : lit ? `${device.state.brightness ?? 100}%` : 'Off';
+  const { occupied } = device.state;
+  const shows = [
+    device.capabilities.on && (lit ? `${device.state.brightness ?? 100}%` : 'Off'),
+    typeof occupied === 'boolean' && (occupied ? 'Someone here' : 'No one here'),
+  ];
+  const status = device.reachable ? shows.filter(Boolean).join(' · ') : 'Not answering';
   return (
     <Paper ref={setNodeRef} withBorder p="xs" radius="md" style={style}>
       <UnstyledButton w="100%" mih={44} onClick={() => act({ device: device.id, set: { on: !lit } })}>

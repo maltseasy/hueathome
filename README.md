@@ -42,7 +42,8 @@ Everything is in the **Settings** tab.
 - **Zigbee** (made for a SONOFF Dongle Plus MG24): start the server with `ZIGBEE_PORT=/dev/cu.usbserial-…`,
   tap **Add a device** and put the bulb in pairing mode. The network's key is made once and kept in
   `data/config.json`; keep a copy of `data/` and the bulbs never need pairing again. A bulb moved from the
-  bridge to the stick keeps its name, room and id.
+  bridge to the stick keeps its name, room and id. A presence sensor joins the same way: its tile shows
+  whether someone is there, and an automation can run when it sees someone, or no one for some minutes.
 
 ## API
 

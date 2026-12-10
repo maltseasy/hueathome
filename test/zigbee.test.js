@@ -35,12 +35,12 @@ class Endpoint {
   }
 }
 
-/** A Third Reality ZL1 as herdsman presents one. */
-function zl1() {
+/** A Third Reality device as herdsman presents one: the ZL1 bulb unless another model is named. */
+function zl1(modelID = '3RCB01057Z') {
   const device = {
     ieeeAddr: BULB,
     type: 'Router',
-    modelID: '3RCB01057Z',
+    modelID,
     manufacturerName: 'Third Reality, Inc',
   };
   Object.assign(device, { powerSource: 'Mains (single phase)', meta: {}, customClusters: {} });
@@ -50,9 +50,14 @@ function zl1() {
 }
 
 /** The driver started on a stick that holds one bulb; `seen` is the bulb's latest report. */
-async function started(t) {
-  const bulb = zl1();
+async function started(t, modelID) {
+  const bulb = zl1(modelID);
+  let stick;
   class Controller extends EventEmitter {
+    constructor() {
+      super();
+      stick = this;
+    }
     adapter = { stop: async () => {} };
     start = async () => 'resumed';
     stop = async () => {};
@@ -85,7 +90,7 @@ async function started(t) {
   t.after(() => (driver.stop(), fs.rmSync(folder, { recursive: true, force: true })));
   while (driver.status().status !== 'ok' || !seen.nativeId)
     await new Promise((resolve) => setTimeout(resolve, 10));
-  return { bulb, driver, seen, config, logged };
+  return { bulb, driver, seen, config, logged, stick };
 }
 
 test('the ZL1 is a colour bulb with its own white range, known by its hardware address', async (t) => {
@@ -146,4 +151,22 @@ test('the network key never reaches the log', async (t) => {
     `Key is ${Buffer.from(config.zigbee.networkKey).toString('hex')} or ${config.zigbee.networkKey.join(',')}`,
   );
   assert.equal(logged.at(-1), '["Key is HIDDEN or HIDDEN"]');
+});
+
+test('the presence sensor reports whether someone is there, beside its night light', async (t) => {
+  const { bulb, seen, stick } = await started(t, '3RPL01084Z');
+  assert.deepEqual(seen.capabilities.occupied, { type: 'boolean', access: 'r' });
+  assert.deepEqual([seen.kind, seen.capabilities.on], ['light', { type: 'boolean' }]);
+  const report = (occupancy) =>
+    stick.emit('message', {
+      device: bulb,
+      endpoint: bulb.endpoint,
+      cluster: 'msOccupancySensing',
+      type: 'attributeReport',
+      data: { occupancy },
+    });
+  report(1);
+  assert.equal(seen.state.occupied, true);
+  report(0);
+  assert.equal(seen.state.occupied, false);
 });
