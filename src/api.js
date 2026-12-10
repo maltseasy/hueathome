@@ -22,26 +22,33 @@ const Actions = z
   .array(z.union([target('device'), target('group')]))
   .min(1)
   .max(20);
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const When = z.union([
   z.strictObject({
-    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    time,
     days: z.array(z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])).optional(),
   }),
   z.strictObject({ at: z.iso.datetime() }),
   z.strictObject({ inMs: z.int().min(1000).max(2_592_000_000) }),
-  // A presence sensor sees someone, or has seen no one for this long.
-  z.strictObject({
-    sensor: z.string(),
-    occupied: z.boolean(),
-    forMs: z.int().min(0).max(3_600_000).optional(),
-  }),
 ]);
+/** How a room follows the presence sensor in it: on when someone comes (between two times, if given), off after no one. */
+const Presence = z.strictObject({
+  on: z.boolean(),
+  from: time.nullable(),
+  to: time.nullable(),
+  offAfterMs: z.int().min(0).max(3_600_000).nullable(),
+});
 /** What a client may write to each collection; a POST may leave out what the second list names. */
 const WRITES = {
   devices: [z.strictObject({ name })],
   groups: [
-    z.strictObject({ name, type: z.enum(['room', 'zone']), deviceIds: z.array(z.string()) }),
-    ['type', 'deviceIds'],
+    z.strictObject({
+      name,
+      type: z.enum(['room', 'zone']),
+      deviceIds: z.array(z.string()),
+      presence: Presence,
+    }),
+    ['type', 'deviceIds', 'presence'],
   ],
   automations: [z.strictObject({ name, enabled: z.boolean(), when: When, actions: Actions }), ['enabled']],
 };

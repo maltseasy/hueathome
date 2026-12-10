@@ -86,8 +86,10 @@ export function zigbeeDriver({
     if (senses('occupancy')) capabilities.occupied = { type: 'boolean', access: 'r' };
     if (senses('illuminance')) capabilities.illuminance = { type: 'number', unit: 'lx', access: 'r' };
     const name = definition?.description ?? device.modelID ?? 'Zigbee device';
-    const kind =
-      { light: 'light', switch: 'plug' }[main?.type] ?? (capabilities.occupied ? 'sensor' : 'other');
+    // A presence sensor is a sensor, also one with a night light of its own.
+    const kind = capabilities.occupied
+      ? 'sensor'
+      : ({ light: 'light', switch: 'plug' }[main?.type] ?? 'other');
     bulbs.set(device.ieeeAddr, {
       device,
       definition,
@@ -174,11 +176,12 @@ export function zigbeeDriver({
   async function read(id, keys) {
     const bulb = bulbs.get(id);
     if (!bulb) return;
-    const { on, brightness, kelvin, color } = bulb.capabilities;
+    const { on, brightness, kelvin, color, occupied } = bulb.capabilities;
     const all = [
       on && 'state',
       brightness && 'brightness',
       color && !color.access ? 'color' : kelvin && 'color_temp',
+      occupied && 'occupancy', // known from the start, so the first change after it is seen as a change
     ];
     try {
       for (const key of (bulb.asked && keys) || all.filter(Boolean)) {

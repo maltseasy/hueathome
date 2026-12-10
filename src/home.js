@@ -147,7 +147,9 @@ export function createHome({ db, drivers, log, version }) {
   const members = (groupId) =>
     groupId === 'all'
       ? data.devices.filter((d) => !d.parent && d.kind === 'light')
-      : find('groups', groupId).deviceIds.flatMap((id) => data.devices.filter((d) => d.id === id));
+      : find('groups', groupId).deviceIds.flatMap((id) =>
+          data.devices.filter((d) => d.id === id && d.kind !== 'sensor'),
+        );
 
   /** Runs actions in order, each finished before the next, and answers one entry per device. */
   async function act(actions) {

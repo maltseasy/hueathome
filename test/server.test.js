@@ -229,10 +229,11 @@ test('a daily automation is due at its time on its days, and not while it is swi
   assert.equal((await api('PATCH', `/automations/${wake.id}`, { enabled: false })).body.nextRunAt, null);
 });
 
-test('a presence sensor switches a light on when someone comes, and off only after no one for a while', async (t) => {
+test('a room follows its presence sensor: on when someone comes, off only after no one for a while', async (t) => {
   const stick = stubDriver();
   const { api, device, bridge } = await startApp(t, { extraDrivers: [stick] });
-  const capabilities = { occupied: { type: 'boolean', access: 'r' } };
+  // A sensor with a night light of its own, as the real one has.
+  const capabilities = { on: { type: 'boolean' }, occupied: { type: 'boolean', access: 'r' } };
   const sees = (occupied) =>
     stick.report([
       {
@@ -242,29 +243,22 @@ test('a presence sensor switches a light on when someone comes, and off only aft
         parent: null,
         reachable: true,
         capabilities,
-        state: { occupied },
+        state: { on: false, occupied },
       },
     ]);
   sees(true);
   const [sensor, lamp] = [(await device('Hall sensor')).id, (await device('Ceiling')).id];
-  const rule = (name, when, on) =>
-    api('POST', '/automations', { name, when, actions: [{ device: lamp, set: { on } }] });
-  await rule('In', { sensor, occupied: true }, true);
-  await rule('Out', { sensor, occupied: false, forMs: 300 }, false);
-  assert.equal((await rule('Bad', { sensor: lamp, occupied: true }, true)).status, 400);
+  const presence = { on: true, from: null, to: null, offAfterMs: 300 };
+  const room = (await api('POST', '/groups', { name: 'Hall', deviceIds: [sensor, lamp], presence })).body;
   await wait(100);
-  assert.equal(
-    bridge.puts.length,
-    0,
-    'what the sensor showed before the automations existed switches nothing',
-  );
+  assert.equal(bridge.puts.length, 0, 'what the sensor showed before the room followed it switches nothing');
   sees(false);
   await wait(100);
   sees(true); // back before the time is up
   await wait(100);
   sees(false);
   await wait(100);
-  sees(true); // lost and found again: the same visit, so nothing runs twice
+  sees(true); // lost and found again: the same visit, so the room is not switched on twice
   await wait(500);
   assert.deepEqual(
     bridge.puts.map((put) => put.body.on),
@@ -273,6 +267,22 @@ test('a presence sensor switches a light on when someone comes, and off only aft
   sees(false);
   await until(() => bridge.puts.length === 2);
   assert.deepEqual(bridge.puts[1].body.on, { on: false });
+  // Outside its hours nobody switches the room on; a command to the room leaves the sensor's own light alone.
+  const hour = (ahead) => `${String((new Date().getHours() + ahead + 24) % 24).padStart(2, '0')}:00`;
+  await api('PATCH', `/groups/${room.id}`, { presence: { ...presence, from: hour(2), to: hour(4) } });
+  sees(true);
+  await wait(200);
+  assert.equal(bridge.puts.length, 2);
+  sees(false);
+  await api('PATCH', `/groups/${room.id}`, { presence: { ...presence, from: hour(-1), to: hour(2) } });
+  sees(true);
+  await until(() => bridge.puts.length === 3);
+  assert.deepEqual([bridge.puts[2].body.on, stick.sets], [{ on: true }, []]);
+  // A countdown follows the time the room asks for now, not the one it began with.
+  sees(false);
+  await api('PATCH', `/groups/${room.id}`, { presence: { ...presence, offAfterMs: 60_000 } });
+  await wait(500);
+  assert.equal(bridge.puts.length, 3, 'a time made longer while counting is kept');
 });
 
 test('a bridge that only cuts its idle event stream is not shown as away', async (t) => {

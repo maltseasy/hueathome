@@ -1,24 +1,30 @@
 import { Cron } from 'croner';
-import { fail } from './color.js';
+
+/** Someone seen again sooner than this never left: the room is not switched on a second time. */
+const VISIT_MS = 5 * 60_000;
+const clock = () => new Date().toTimeString().slice(0, 5);
+/** Whether the wall clock is between two "HH:MM" times, also across midnight. Without both it always is. */
+const within = (from, to, at = clock()) =>
+  !from || !to || (from <= to ? from <= at && at < to : at >= from || at < to);
 
 /**
- * Runs automations: at a wall time on some days, once, or when a presence sensor sees someone or has seen
- * no one for a while.
+ * Runs what happens by itself: automations at a wall time on some days or once, and rooms that follow the
+ * presence sensor in them.
  */
 export function createAutomations({ home, log }) {
   const { data } = home;
   const jobs = new Map(); // automation id -> its croner job
-  const waiting = new Map(); // automation id -> the timer of a sensor automation that is counting down
+  const waiting = new Map(); // sensor id -> the countdown to switching its room off
   const occupied = new Map(); // sensor id -> what it last reported
-  const acted = new Map(); // sensor id -> the reading its automations last ran for
+  const left = new Map(); // sensor id -> when it last began to see no one
+  const lit = new Map(); // sensor id -> whether it last switched its room on or off
 
   function schedule(automation) {
     jobs.get(automation.id)?.stop();
     jobs.delete(automation.id);
-    clearTimeout(waiting.get(automation.id));
-    const { time, days, at, sensor } = automation.when;
-    // A sensor automation waits for its sensor, not for a time; one saved for sunrise or sunset no longer runs.
-    if (!automation.enabled || sensor || !(time || at)) return;
+    const { time, days, at } = automation.when;
+    // One saved for sunrise, sunset or a sensor, which the server no longer does, never runs.
+    if (!automation.enabled || !(time || at)) return;
     const [hour, minute] = (time ?? '').split(':').map(Number);
     const due = at ? new Date(at) : `${minute} ${hour} * * ${days?.join(',') || '*'}`;
     if (due instanceof Date && due <= Date.now()) return;
@@ -26,11 +32,34 @@ export function createAutomations({ home, log }) {
     jobs.set(automation.id, new Cron(due, options, () => run(automation)));
   }
 
-  /** Something changed. A sensor: its automations for the new reading start counting, the others are called off. */
+  const roomOf = (sensor) => data.groups.find((group) => group.deviceIds.includes(sensor));
+
+  function turn(sensor, on) {
+    const room = roomOf(sensor);
+    if (!room?.presence) return;
+    lit.set(sensor, on);
+    log.info({ room: room.name, on }, 'Presence switched a room');
+    home.act([{ group: room.id, set: { on } }]).catch((err) => log.error(err, 'Presence failed'));
+  }
+
+  /** Switches a sensor's room off once it has seen no one for as long as that room asks now: the time may
+   *  have been changed, or the sensor moved, while it counted. */
+  function countdown(sensor) {
+    const after = roomOf(sensor)?.presence?.offAfterMs;
+    if (typeof after !== 'number') return;
+    const remaining = left.get(sensor) + after - Date.now();
+    if (remaining > 0)
+      waiting.set(
+        sensor,
+        setTimeout(() => countdown(sensor), remaining),
+      );
+    else turn(sensor, false);
+  }
+
+  /** Something changed. A sensor that sees someone, or no one any more, switches the room it is in. */
   function sensed({ type, id, value }) {
-    // A room, light or sensor that was removed takes the automations that used it along.
-    const uses = ({ when, actions }) =>
-      when.sensor === id || actions.some((action) => (action.device ?? action.group) === id);
+    // A room or light that was removed takes the automations that used it along.
+    const uses = ({ actions }) => actions.some((action) => (action.device ?? action.group) === id);
     if (value === null && type !== 'automations')
       for (const automation of data.automations.filter(uses)) remove(automation.id);
     const now = value?.reachable ? value.state.occupied : undefined;
@@ -38,19 +67,15 @@ export function createAutomations({ home, log }) {
     const before = occupied.get(id);
     occupied.set(id, now);
     if (before === undefined || before === now) return; // the first report after a start switches nothing
-    const mine = data.automations.filter((each) => each.when.sensor === id);
-    // A sensor loses and finds a person within one visit. What ran for a reading does not run again until
-    // something has run for the other one, when there is anything for the other one.
-    const again = acted.get(id) === now && mine.some((each) => each.enabled && each.when.occupied !== now);
-    for (const automation of mine) {
-      clearTimeout(waiting.get(automation.id));
-      if (!automation.enabled || automation.when.occupied !== now || again) continue;
-      const ring = () => {
-        acted.set(id, now);
-        return run(automation).catch((err) => log.error(err, 'Automation failed'));
-      };
-      waiting.set(automation.id, setTimeout(ring, automation.when.forMs ?? 0));
+    clearTimeout(waiting.get(id));
+    if (!now) {
+      left.set(id, Date.now());
+      return countdown(id);
     }
+    const { on, from, to } = roomOf(id)?.presence ?? {};
+    // A sensor loses and finds a person within one visit, and a light switched off by hand stays off for it.
+    const sameVisit = lit.get(id) && Date.now() - (left.get(id) ?? 0) < VISIT_MS;
+    if (on && within(from, to) && !sameVisit) turn(id, true);
   }
 
   async function run(automation) {
@@ -73,8 +98,6 @@ export function createAutomations({ home, log }) {
     const automation = id
       ? home.find('automations', id)
       : { id: home.newId(), enabled: true, lastRunAt: null };
-    if (when?.sensor && !home.find('devices', when.sensor).capabilities.occupied)
-      throw fail(400, 'bad_request', 'That device is not a presence sensor.');
     Object.assign(automation, patch);
     // A timer is stored as the instant it rings at.
     if (when) automation.when = when.inMs ? { at: new Date(Date.now() + when.inMs).toISOString() } : when;
@@ -88,7 +111,6 @@ export function createAutomations({ home, log }) {
   function remove(id) {
     jobs.get(id)?.stop();
     jobs.delete(id);
-    clearTimeout(waiting.get(id));
     home.drop('automations', id);
   }
 

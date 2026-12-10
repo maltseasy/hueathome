@@ -187,7 +187,9 @@ test('the network key never reaches the log', async (t) => {
 test('the presence sensor reports whether someone is there, beside its night light', async (t) => {
   const { bulb, driver, seen, stick } = await started(t, '3RPL01084Z');
   assert.deepEqual(seen.capabilities.occupied, { type: 'boolean', access: 'r' });
-  assert.deepEqual([seen.kind, seen.capabilities.on], ['light', { type: 'boolean' }]);
+  assert.deepEqual([seen.kind, seen.capabilities.on], ['sensor', { type: 'boolean' }]);
+  // Asked at the start: after a restart the first change is then known to be a change.
+  await until(() => bulb.endpoint.reads.includes('msOccupancySensing'));
   const report = (occupancy) =>
     stick.emit('message', {
       device: bulb,
