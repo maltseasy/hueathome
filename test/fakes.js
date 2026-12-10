@@ -110,6 +110,8 @@ export async function fakeBridge(lights = LIGHTS, port = 0) {
     const event = `id: 1:0\ndata: ${JSON.stringify([{ type: 'update', data: [update] }])}\n\n`;
     for (const stream of streams) stream.write(event);
   };
+  /** Cuts the event stream and nothing else, as a bridge does to a stream that has been idle. */
+  bridge.endStream = () => streams.forEach((stream) => stream.destroy());
   bridge.close = () => {
     for (const stream of streams) stream.destroy();
     server.closeAllConnections();

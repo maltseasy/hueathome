@@ -150,7 +150,9 @@ export function hueDriver({ config, save, log }) {
     });
     // Every (re)connection starts from a full read, so nothing missed while away is lost.
     stream.onopen = () => load().catch((err) => setReachable(false, err));
-    stream.onerror = (err) => setReachable(false, err);
+    // A stream that ends is not a bridge that is away: an idle one is cut after five minutes and reopens.
+    // The bridge is away only when it does not answer a read either.
+    stream.onerror = (err) => load().catch(() => setReachable(false, err));
     stream.onmessage = ({ data }) => onEvents(JSON.parse(data));
   }
 

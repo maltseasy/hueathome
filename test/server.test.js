@@ -320,3 +320,13 @@ test('a presence sensor switches a light on when someone comes, and off only aft
   await until(() => bridge.puts.length === 2);
   assert.deepEqual(bridge.puts[1].body.on, { on: false });
 });
+
+test('a bridge that only cuts its idle event stream is not shown as away', async (t) => {
+  const { state, bridge } = await startApp(t);
+  bridge.endStream();
+  for (let sample = 0; sample < 15; sample++) {
+    const { integrations, devices } = await state();
+    assert.deepEqual([integrations[0].status, devices[0].reachable], ['ok', true]);
+    await wait(20);
+  }
+});

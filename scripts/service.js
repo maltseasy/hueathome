@@ -50,6 +50,15 @@ if (process.argv[2] === 'uninstall') {
 </dict></plist>
 `,
   );
-  launchctl('bootstrap', domain, plist);
+  // launchd takes a moment to let go of the old service, and refuses the new one until it has.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      launchctl('bootstrap', domain, plist);
+      break;
+    } catch (err) {
+      if (attempt === 15) throw err;
+      execFileSync('sleep', ['1']);
+    }
+  }
   console.log(`Installed with ${node}${stick ? ` and the Zigbee stick at ${stick}` : ''}. Log: ${log}`);
 }
