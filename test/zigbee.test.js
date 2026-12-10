@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { zigbeeDriver } from '../src/drivers/zigbee.js';
+import { until } from './fakes.js';
 
 const CLUSTERS = ['genBasic', 'genOnOff', 'genLevelCtrl', 'lightingColorCtrl'];
 const BULB = '0x0011223344556677';
@@ -15,6 +16,7 @@ class Endpoint {
   ID = 1;
   meta = {};
   sent = [];
+  reads = [];
   fails = false;
   constructor(device) {
     this.getDevice = () => device;
@@ -29,8 +31,9 @@ class Endpoint {
     const values = Object.entries({ level, colortemp, colorx, colory, transtime });
     this.sent.push([cluster, command, Object.fromEntries(values.filter(([, value]) => value !== undefined))]);
   }
-  async read() {
+  async read(cluster) {
     if (this.fails) throw new Error('no answer');
+    this.reads.push(cluster);
     return {};
   }
 }
@@ -50,8 +53,9 @@ function zl1(modelID = '3RCB01057Z') {
 }
 
 /** The driver started on a stick that holds one bulb; `seen` is the bulb's latest report. */
-async function started(t, modelID) {
+async function started(t, modelID, { fails = false, pingMs } = {}) {
   const bulb = zl1(modelID);
+  bulb.endpoint.fails = fails;
   let stick;
   class Controller extends EventEmitter {
     constructor() {
@@ -81,6 +85,7 @@ async function started(t, modelID) {
     folder,
     Controller,
     graceMs: 0,
+    pingMs,
   });
   const seen = {};
   await driver.start(
@@ -144,6 +149,30 @@ test('a bulb that twice does not answer reads unreachable, and reachable when it
   assert.equal(seen.reachable, true);
 });
 
+test('a bulb that did not answer when the stick started is asked again for all it shows', async (t) => {
+  const { bulb } = await started(t, undefined, { fails: true, pingMs: 20 });
+  bulb.endpoint.fails = false;
+  await until(
+    () =>
+      ['genOnOff', 'genLevelCtrl', 'lightingColorCtrl'].every((each) => bulb.endpoint.reads.includes(each)),
+    500,
+  );
+});
+
+test('a button press and the removal of a device the stick has lost end nothing', async (t) => {
+  const { bulb, driver, stick } = await started(t, 'TRADFRI on/off switch');
+  const meta = { zclTransactionSequenceNumber: 1 };
+  stick.emit('message', {
+    device: bulb,
+    endpoint: bulb.endpoint,
+    cluster: 'genOnOff',
+    type: 'commandOn',
+    data: {},
+    meta,
+  });
+  await driver.remove('0x0000000000000000');
+});
+
 test('the network key never reaches the log', async (t) => {
   const { config, logged } = await started(t);
   const { logger } = await import('zigbee-herdsman/dist/utils/logger.js');
@@ -154,7 +183,7 @@ test('the network key never reaches the log', async (t) => {
 });
 
 test('the presence sensor reports whether someone is there, beside its night light', async (t) => {
-  const { bulb, seen, stick } = await started(t, '3RPL01084Z');
+  const { bulb, driver, seen, stick } = await started(t, '3RPL01084Z');
   assert.deepEqual(seen.capabilities.occupied, { type: 'boolean', access: 'r' });
   assert.deepEqual([seen.kind, seen.capabilities.on], ['light', { type: 'boolean' }]);
   const report = (occupancy) =>
@@ -169,4 +198,7 @@ test('the presence sensor reports whether someone is there, beside its night lig
   assert.equal(seen.state.occupied, true);
   report(0);
   assert.equal(seen.state.occupied, false);
+  await driver.set(BULB, { on: true }); // a command to its night light does not hide what it senses next
+  report(1);
+  assert.equal(seen.state.occupied, true);
 });

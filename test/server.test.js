@@ -265,10 +265,37 @@ test('a presence sensor switches a light on when someone comes, and off only aft
 
 test('a bridge that only cuts its idle event stream is not shown as away', async (t) => {
   const { state, bridge } = await startApp(t);
+  const answering = async () => {
+    for (let sample = 0; sample < 10; sample++) {
+      const { integrations, devices } = await state();
+      assert.deepEqual([integrations[0].status, devices[0].reachable], ['ok', true]);
+      await wait(20);
+    }
+  };
   bridge.endStream();
-  for (let sample = 0; sample < 15; sample++) {
-    const { integrations, devices } = await state();
-    assert.deepEqual([integrations[0].status, devices[0].reachable], ['ok', true]);
-    await wait(20);
-  }
+  await answering();
+  // A read that hangs through the next cut and fails once the stream is back is no news about the bridge.
+  await until(() => bridge.streams.size === 1);
+  bridge.stall = true;
+  bridge.endStream();
+  await until(() => bridge.held.length > 0);
+  bridge.stall = false;
+  await until(() => bridge.streams.size === 1);
+  await wait(100);
+  bridge.fail();
+  await answering();
+});
+test('an older home.json still loads, and a light the bridge no longer lists can be removed', async (t) => {
+  const gone = { id: 'aaaaaaaaaaaa', name: 'Gone', kind: 'light', integration: 'hue', nativeId: 'light-9' };
+  const dusk = { id: 'bbbbbbbbbbbb', name: 'Dusk', enabled: true, when: { sun: 'sunset' }, actions: [] };
+  const home = {
+    devices: [{ ...gone, parent: null, capabilities: {} }],
+    scenes: [{ id: 'cccccccccccc', name: 'Evening', groupId: 'all', states: {} }],
+    settings: { latitude: 43.65, longitude: -79.38, timeZone: 'America/Toronto' },
+    automations: [dusk],
+  };
+  const { api, state } = await startApp(t, { home });
+  assert.equal((await api('DELETE', `/devices/${gone.id}`)).status, 204);
+  assert.equal((await api('PATCH', `/devices/${(await state()).devices[0].id}`, {})).body.name, 'Desk lamp');
+  assert.equal((await state()).devices.length, 3);
 });

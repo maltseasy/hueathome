@@ -185,8 +185,8 @@ export function createHome({ db, drivers, log, version }) {
     return group;
   }
 
-  function renameDevice(id, { name }) {
-    const device = Object.assign(find('devices', id), { name });
+  function renameDevice(id, patch) {
+    const device = Object.assign(find('devices', id), patch);
     emit('devices', id, serve(device));
     save();
     return serve(device);
@@ -196,8 +196,7 @@ export function createHome({ db, drivers, log, version }) {
   async function removeDevice(id) {
     const device = find('devices', id);
     if (device.parent) throw fail(409, 'conflict', 'A part of a lamp cannot be removed by itself.');
-    const driver = byDriver[device.integration];
-    if (driver?.status().status === 'ok') await driver.remove?.(device.nativeId);
+    await byDriver[device.integration]?.remove?.(device.nativeId);
     for (const gone of data.devices.filter((d) => d.id === id || d.parent === id)) {
       live.delete(gone.id);
       drop('devices', gone.id);

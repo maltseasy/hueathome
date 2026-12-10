@@ -16,6 +16,8 @@ const ANSWER_MS = 3000;
 const GRACE_MS = 20_000;
 const JOIN_SECONDS = 120;
 const FULL = 254;
+/** The clusters a fade is reported on. */
+const FADES = ['genOnOff', 'genLevelCtrl', 'lightingColorCtrl'];
 const JOIN = { name: 'join', label: 'Add a device' };
 const STOP_JOIN = { name: 'stopJoin', label: 'Stop adding' };
 const AWAY =
@@ -34,6 +36,7 @@ export function zigbeeDriver({
   folder,
   Controller = herdsman.Controller,
   graceMs = GRACE_MS,
+  pingMs = PING_MS,
 }) {
   const bulbs = new Map(); // IEEE address -> { device, definition, capabilities, values, failures, ... }
   let controller, report, changed, retry, pings;
@@ -157,7 +160,7 @@ export function zigbeeDriver({
         return answer;
       } catch (err) {
         log.debug({ device: bulb.name, error: err.message }, 'Zigbee request failed');
-        if (Date.now() - startedAt > graceMs || bulbs.get(id) !== bulb) {
+        if (Date.now() - startedAt >= graceMs || bulbs.get(id) !== bulb) {
           bulb.failures++;
           tell(id);
           throw fail(504, 'device_unreachable', `${bulb.name} did not answer. Check that it has power.`);
@@ -167,18 +170,21 @@ export function zigbeeDriver({
     }
   }
 
-  /** Asks a bulb for what it shows; the answers arrive as messages. */
+  /** Asks a bulb for all it shows, or only for `keys` once it has answered all; the answers arrive as messages. */
   async function read(id, keys) {
-    const { on, brightness, kelvin, color } = bulbs.get(id)?.capabilities ?? {};
+    const bulb = bulbs.get(id);
+    if (!bulb) return;
+    const { on, brightness, kelvin, color } = bulb.capabilities;
     const all = [
       on && 'state',
       brightness && 'brightness',
       color && !color.access ? 'color' : kelvin && 'color_temp',
     ];
     try {
-      for (const key of keys ?? all.filter(Boolean)) {
-        await ask(id, (bulb) => converter(bulb, key)?.convertGet?.(endpoint(bulb), key, meta(bulb, {})));
+      for (const key of (bulb.asked && keys) || all.filter(Boolean)) {
+        await ask(id, () => converter(bulb, key)?.convertGet?.(endpoint(bulb), key, meta(bulb, {})));
       }
+      bulb.asked = true;
     } catch {
       // ask() has already marked the bulb
     }
@@ -210,23 +216,28 @@ export function zigbeeDriver({
           Object.assign(bulb.values, result?.state);
         }
       } finally {
-        bulb.quietUntil = Date.now() + transitionMs + 1000; // reports during a fade are of values on the way
+        bulb.quietUntil = Date.now() + transitionMs + 1000;
       }
     });
     tell(id);
   }
 
-  function onMessage({ device, ...message }) {
-    const bulb = bulbs.get(device?.ieeeAddr);
+  function onMessage(message) {
+    const bulb = bulbs.get(message.device?.ieeeAddr);
     if (!bulb) return;
     bulb.failures = 0;
-    for (const each of bulb.definition?.fromZigbee ?? []) {
-      if (Date.now() < bulb.quietUntil) break;
+    // Reports during a fade are of values on the way. What a sensor senses is never held back.
+    const fading = Date.now() < bulb.quietUntil && FADES.includes(message.cluster);
+    for (const each of fading ? [] : (bulb.definition?.fromZigbee ?? [])) {
       if (each.cluster !== message.cluster || ![each.type].flat().includes(message.type)) continue;
       const context = { state: bulb.values, device: bulb.device, deviceExposesChanged() {} };
-      Object.assign(bulb.values, each.convert(bulb.definition, message, quiet, {}, context));
+      try {
+        Object.assign(bulb.values, each.convert(bulb.definition, message, quiet, {}, context));
+      } catch (err) {
+        log.debug({ device: bulb.name, error: err.message }, 'Zigbee message not understood');
+      }
     }
-    tell(device.ieeeAddr);
+    tell(message.device.ieeeAddr);
   }
 
   async function onInterview({ status, device }) {
@@ -288,7 +299,7 @@ export function zigbeeDriver({
   async function lost(err) {
     if (retry) return;
     retry = setTimeout(connect, RETRY_MS);
-    log.warn({ error: err.message }, 'Zigbee stick is not answering');
+    if (condition.message !== AWAY) log.warn({ error: err.message }, 'Zigbee stick is not answering');
     const gone = controller;
     controller = null;
     joining = false;
@@ -301,6 +312,7 @@ export function zigbeeDriver({
   async function remove(id) {
     const { device } = bulbs.get(id) ?? {};
     bulbs.delete(id);
+    if (!device) return; // the stick has already lost it
     await pTimeout(device.removeFromNetwork(), { milliseconds: ANSWER_MS }).catch(() =>
       device.removeFromDatabase(),
     );
@@ -324,7 +336,7 @@ export function zigbeeDriver({
     async start(onReport, onChanged) {
       [report, changed] = [onReport, onChanged];
       // A bulb switched off at the wall is noticed by asking, and one switched back on by its answer.
-      pings = setInterval(() => controller && bulbs.forEach((_bulb, id) => read(id, ['state'])), PING_MS);
+      pings = setInterval(() => controller && bulbs.forEach((_bulb, id) => read(id, ['state'])), pingMs);
       connect();
     },
     async stop() {

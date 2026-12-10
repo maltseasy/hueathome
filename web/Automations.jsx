@@ -24,6 +24,10 @@ const SENSING = [
   { value: 'someone', label: 'When someone is there' },
   { value: 'noone', label: 'When no one is there' },
 ];
+const WHATS = [
+  { value: 'on', label: 'Switch on' },
+  { value: 'off', label: 'Switch off' },
+];
 const NEW = {
   name: '',
   kind: 'time',
@@ -59,10 +63,6 @@ function Form({ snap, onDone }) {
     ...snap.devices
       .filter((device) => !device.parent)
       .map((device) => ({ value: `device:${device.id}`, label: device.name })),
-  ];
-  const whats = [
-    { value: 'on', label: 'Switch on' },
-    { value: 'off', label: 'Switch off' },
   ];
   const sensors = snap.devices
     .filter((device) => device.capabilities.occupied)
@@ -108,9 +108,6 @@ function Form({ snap, onDone }) {
           <NumberInput label="For minutes" min={0} max={60} value={form.holdMin} onChange={put('holdMin')} />
         </>
       )}
-      {form.kind === 'time' && (
-        <TextInput label="Time" type="time" value={form.time} onChange={put('time')} />
-      )}
       {form.kind === 'timer' && (
         <NumberInput
           label="Minutes from now"
@@ -121,17 +118,20 @@ function Form({ snap, onDone }) {
         />
       )}
       {form.kind === 'time' && (
-        <Chip.Group multiple value={form.days} onChange={put('days')}>
-          <Group gap={4}>
-            {DAYS.map((day) => (
-              <Chip key={day} value={day} size="xs">
-                {day}
-              </Chip>
-            ))}
-          </Group>
-        </Chip.Group>
+        <>
+          <TextInput label="Time" type="time" value={form.time} onChange={put('time')} />
+          <Chip.Group multiple value={form.days} onChange={put('days')}>
+            <Group gap={4}>
+              {DAYS.map((day) => (
+                <Chip key={day} value={day} size="xs">
+                  {day}
+                </Chip>
+              ))}
+            </Group>
+          </Chip.Group>
+        </>
       )}
-      <Select label="Do" data={whats} value={form.what} allowDeselect={false} onChange={put('what')} />
+      <Select label="Do" data={WHATS} value={form.what} allowDeselect={false} onChange={put('what')} />
       <Select
         label="To"
         data={targets}

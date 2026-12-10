@@ -17,12 +17,15 @@ const domain = `gui/${os.userInfo().uid}`;
 const launchctl = (...args) => execFileSync('launchctl', args, { stdio: 'pipe' });
 const string = (text) => `<string>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</string>`;
 
-try {
-  launchctl('bootout', `${domain}/${LABEL}`);
-} catch {
-  // it was not running
+function bootout() {
+  try {
+    launchctl('bootout', `${domain}/${LABEL}`);
+  } catch {
+    // it was not running
+  }
 }
 if (process.argv[2] === 'uninstall') {
+  bootout();
   fs.rmSync(plist, { force: true });
   console.log('Removed the login service.');
 } else {
@@ -35,6 +38,7 @@ if (process.argv[2] === 'uninstall') {
     cwd: root,
     stdio: 'inherit',
   });
+  bootout(); // only now: a build that fails leaves the old service running
   const pairs = Object.entries(env).map(([key, value]) => `<key>${key}</key>${string(value)}`);
   fs.writeFileSync(
     plist,

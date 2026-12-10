@@ -151,8 +151,9 @@ export function hueDriver({ config, save, log }) {
     // Every (re)connection starts from a full read, so nothing missed while away is lost.
     stream.onopen = () => load().catch((err) => setReachable(false, err));
     // A stream that ends is not a bridge that is away: an idle one is cut after five minutes and reopens.
-    // The bridge is away only when it does not answer a read either.
-    stream.onerror = (err) => load().catch(() => setReachable(false, err));
+    // The bridge is away only when it does not answer a read either, and the stream is not back by then.
+    stream.onerror = (err) =>
+      load().catch(() => stream.readyState !== EventSource.OPEN && setReachable(false, err));
     stream.onmessage = ({ data }) => onEvents(JSON.parse(data));
   }
 
@@ -226,8 +227,11 @@ export function hueDriver({ config, save, log }) {
     name: 'Philips Hue',
     actions,
     set,
-    remove: (nativeId) =>
-      call(`/clip/v2/resource/device/${resources.get(nativeId).owner.rid}`, { method: 'DELETE' }),
+    /** Deletes the light on the bridge, unless the bridge is away or has already lost it. */
+    async remove(nativeId) {
+      const owner = reachable && resources.get(nativeId)?.owner?.rid;
+      if (owner) await call(`/clip/v2/resource/device/${owner}`, { method: 'DELETE' });
+    },
     status() {
       if (!config.hue) {
         const message = 'Press the round button on the Hue bridge, then enter its IP address here.';

@@ -72,15 +72,16 @@ function resources(lights) {
 export async function fakeBridge(lights = LIGHTS, port = 0) {
   const data = resources(lights);
   const streams = new Set();
-  const bridge = { puts: [], keys: [] };
+  const bridge = { puts: [], keys: [], held: [], streams };
   const server = http.createServer((req, res) => {
     bridge.keys.push(req.headers['hue-application-key']);
     if (req.url === '/eventstream/clip/v2') {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.write(': hi\n\n');
+      res.write('retry: 50\n\n'); // tests do not wait three seconds for a reconnection
       streams.add(res);
       return req.on('close', () => streams.delete(res));
     }
+    if (bridge.stall && req.method === 'GET') return bridge.held.push(res); // a read that hangs
     let text = '';
     req.on('data', (chunk) => (text += chunk));
     return req.on('end', () => {
@@ -112,6 +113,8 @@ export async function fakeBridge(lights = LIGHTS, port = 0) {
   };
   /** Cuts the event stream and nothing else, as a bridge does to a stream that has been idle. */
   bridge.endStream = () => streams.forEach((stream) => stream.destroy());
+  /** Ends the reads that were left hanging, unanswered. */
+  bridge.fail = () => bridge.held.splice(0).forEach((res) => res.destroy());
   bridge.close = () => {
     for (const stream of streams) stream.destroy();
     server.closeAllConnections();
@@ -143,12 +146,14 @@ export async function startApp(t, { home, extraDrivers = [], lights } = {}) {
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ hue }));
   if (home) fs.writeFileSync(path.join(dir, 'home.json'), JSON.stringify(home));
   const makeDrivers = (options) => [hueDriver(options), ...extraDrivers];
-  const app = await buildApp({ dir, level: 'silent', makeDrivers });
+  const starting = buildApp({ dir, level: 'silent', makeDrivers });
+  // The bridge is closed even when the app does not start, or the test would never end.
   t.after(async () => {
-    await app.close();
+    await starting.then((app) => app.close()).catch(() => {});
     await bridge.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
+  const app = await starting;
   const api = async (method, url, payload, headers = {}) => {
     const res = await app.inject({ method, url: `/api/v1${url}`, payload, headers });
     return { status: res.statusCode, body: res.body ? res.json() : null };
@@ -169,6 +174,7 @@ export async function fakeBoard() {
   const server = http.createServer((req, res) => {
     if (req.url === '/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write('event: ping\ndata: \n\n'); // older firmware pings with nothing
       send(res, 'ping', { title: 'shelf' });
       send(res, 'state', { ...light, name: 'Shelf strip', domain: 'light' });
       streams.add(res);

@@ -16,7 +16,8 @@ export function createAutomations({ home, log }) {
     jobs.delete(automation.id);
     clearTimeout(waiting.get(automation.id));
     const { time, days, at, sensor } = automation.when;
-    if (!automation.enabled || sensor) return; // a sensor automation waits for its sensor, not for a time
+    // A sensor automation waits for its sensor, not for a time; one saved for sunrise or sunset no longer runs.
+    if (!automation.enabled || sensor || !(time || at)) return;
     const [hour, minute] = (time ?? '').split(':').map(Number);
     const due = at ? new Date(at) : `${minute} ${hour} * * ${days?.join(',') || '*'}`;
     if (due instanceof Date && due <= Date.now()) return;
@@ -41,8 +42,9 @@ export function createAutomations({ home, log }) {
 
   async function run(automation) {
     log.info({ automation: automation.name }, 'Running automation');
-    await home.act(automation.actions);
-    if (automation.when.at) return remove(automation.id); // a timer runs once
+    await home.act(automation.actions).catch((err) => log.error(err, 'Automation failed'));
+    if (!data.automations.includes(automation)) return; // deleted while its commands were on their way
+    if (automation.when.at) return remove(automation.id); // a timer runs once, even one that failed
     automation.lastRunAt = new Date().toISOString();
     schedule(automation);
     home.emit('automations', automation.id, serve(automation));

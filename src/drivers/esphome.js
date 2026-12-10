@@ -63,14 +63,19 @@ export function esphomeDriver({ config, save, log }) {
     link.stream = new EventSource(`http://${host}/events`, {
       fetch: (url, init) => fetch(url, { ...init, dispatcher: ipv4 }),
     });
-    link.stream.addEventListener('ping', ({ data }) => {
-      link.title = JSON.parse(data).title ?? link.title;
-      heard(host, link);
-    });
+    // An event that cannot be read is skipped (older firmware pings with nothing): a throw here ends the server.
+    const on = (kind, handle) =>
+      link.stream.addEventListener(kind, ({ data }) => {
+        try {
+          handle(data ? JSON.parse(data) : {});
+          heard(host, link);
+        } catch (err) {
+          log.debug({ board: host, error: err.message }, 'ESPHome event not understood');
+        }
+      });
+    on('ping', ({ title }) => (link.title = title ?? link.title));
     // The first event for a light carries its name; later ones only what changed.
-    link.stream.addEventListener('state', ({ data }) => {
-      heard(host, link);
-      const entity = JSON.parse(data);
+    on('state', (entity) => {
       if (!entity.id?.startsWith('light/')) return;
       link.lights.set(entity.id, { ...link.lights.get(entity.id), ...entity });
       report(sightings(host, link));

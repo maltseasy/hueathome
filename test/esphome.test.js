@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { esphomeDriver } from '../src/drivers/esphome.js';
 import { fakeBoard, until } from './fakes.js';
 
-const log = { info() {}, warn() {} };
+const log = { info() {}, warn() {}, debug() {} };
 
 test("a board's light shows in percent, and changes go out in the board's own scale", async (t) => {
   const board = await fakeBoard();

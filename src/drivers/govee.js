@@ -240,10 +240,8 @@ export function goveeDriver({ config, save, log, net = NET }) {
     name: 'Govee',
     set,
     remove(nativeId) {
-      lamps.splice(
-        lamps.findIndex((each) => each.device === nativeId),
-        1,
-      );
+      const at = lamps.findIndex((each) => each.device === nativeId);
+      if (at >= 0) lamps.splice(at, 1);
       return save();
     },
     actions: {
