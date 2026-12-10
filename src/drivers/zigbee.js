@@ -95,7 +95,7 @@ export function zigbeeDriver({
       name,
       kind,
       values: {},
-      failures: 0,
+      failures: 2, // away until it has answered
       quietUntil: 0,
     });
   }
@@ -185,6 +185,7 @@ export function zigbeeDriver({
         await ask(id, () => converter(bulb, key)?.convertGet?.(endpoint(bulb), key, meta(bulb, {})));
       }
       bulb.asked = true;
+      bulb.failures = 0; // also for a device there is nothing to ask
     } catch {
       // ask() has already marked the bulb
     }

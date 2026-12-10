@@ -25,8 +25,13 @@ export function createAutomations({ home, log }) {
     jobs.set(automation.id, new Cron(due, options, () => run(automation)));
   }
 
-  /** A sensor changed: its automations for the new reading start counting, the others are called off. */
+  /** Something changed. A sensor: its automations for the new reading start counting, the others are called off. */
   function sensed({ type, id, value }) {
+    // A room, light or sensor that was removed takes the automations that used it along.
+    const uses = ({ when, actions }) =>
+      when.sensor === id || actions.some((action) => (action.device ?? action.group) === id);
+    if (value === null && type !== 'automations')
+      for (const automation of data.automations.filter(uses)) remove(automation.id);
     const now = value?.reachable ? value.state.occupied : undefined;
     if (type !== 'devices' || typeof now !== 'boolean') return;
     const before = occupied.get(id);

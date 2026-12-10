@@ -149,14 +149,16 @@ test('a bulb that twice does not answer reads unreachable, and reachable when it
   assert.equal(seen.reachable, true);
 });
 
-test('a bulb that did not answer when the stick started is asked again for all it shows', async (t) => {
-  const { bulb } = await started(t, undefined, { fails: true, pingMs: 20 });
+test('a bulb that has not answered since the stick started reads unreachable, and is asked again for all it shows', async (t) => {
+  const { bulb, seen } = await started(t, undefined, { fails: true, pingMs: 20 });
+  assert.equal(seen.reachable, false);
   bulb.endpoint.fails = false;
   await until(
     () =>
       ['genOnOff', 'genLevelCtrl', 'lightingColorCtrl'].every((each) => bulb.endpoint.reads.includes(each)),
     500,
   );
+  await until(() => seen.reachable, 500);
 });
 
 test('a button press and the removal of a device the stick has lost end nothing', async (t) => {

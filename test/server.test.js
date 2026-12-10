@@ -180,7 +180,7 @@ test('a page on another site cannot drive the lights', async (t) => {
   );
 });
 
-test('a light is in one room at most', async (t) => {
+test('a light is in one room at most, and a removed room takes its automations along', async (t) => {
   const { api, device, state } = await startApp(t);
   const { id } = await device('Desk lamp');
   const bedroom = (await api('POST', '/groups', { name: 'Bedroom', deviceIds: [id] })).body;
@@ -190,8 +190,11 @@ test('a light is in one room at most', async (t) => {
     [bedroom.id, []],
     [office.id, [id]],
   ]);
+  const actions = [{ group: office.id, set: { on: false } }];
+  await api('POST', '/automations', { name: 'Office off', when: { time: '23:00' }, actions });
   assert.equal((await api('DELETE', `/groups/${office.id}`)).status, 204);
   assert.deepEqual(await rooms(), [[bedroom.id, []]]);
+  assert.deepEqual((await state()).automations, []);
 });
 
 test('a timer runs its actions once and is gone', async (t) => {
