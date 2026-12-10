@@ -1,7 +1,8 @@
 # hueathome
 
 Home lights from any phone or computer on your tailnet or home network. A small Node server on a Mac at
-home talks to a Philips Hue Bridge, Govee lamps (LAN API) and Zigbee bulbs on a USB stick, and serves one
+home talks to a Philips Hue Bridge, Govee lamps (LAN API), ESPHome boards and Zigbee bulbs on a USB stick
+(through [Zigbee2MQTT](https://www.zigbee2mqtt.io)), and serves one
 page: a card per room, a card per light inside it, power, brightness, white and colour, automations (a
 time, a timer) and rooms that follow a presence sensor. The page updates live when a light changes,
 wherever it was changed from.
@@ -19,7 +20,7 @@ npm start       # http://<this computer>:8787
 ```
 
 Settings: `PORT` (8787), `HOST` (all interfaces), `DATA_DIR` (`data/`), `LOG_LEVEL` (`info`),
-`ZIGBEE_PORT` (the stick's serial port; without it the Zigbee packages are never loaded).
+`MQTT_URL` (the broker Zigbee2MQTT talks to, like `mqtt://127.0.0.1:1883`; without it there is no Zigbee).
 
 As a macOS login service that restarts itself and keeps the Mac awake:
 
@@ -31,6 +32,20 @@ npm run service:uninstall
 The log is `~/Library/Logs/hueathome.log`. macOS asks once whether Node may find devices on the local
 network: allow it, or the bridge and lamps are never found.
 
+With a Zigbee stick, the first install names its serial port, and needs an MQTT broker on this Mac:
+
+```sh
+brew install mosquitto
+printf 'listener 1883 127.0.0.1\nallow_anonymous true\n' > "$(brew --prefix)/etc/mosquitto/mosquitto.conf"
+brew services start mosquitto
+ZIGBEE_PORT=/dev/cu.usbserial-… npm run service:install
+```
+
+That runs Zigbee2MQTT on the stick as a second login service, which later installs leave running. It
+keeps the Zigbee network (its key, its devices) in `data/zigbee2mqtt/`, logs to `data/zigbee2mqtt/log/`, and
+has a page of its own on http://127.0.0.1:8088 for what a single device can be set to, firmware updates and
+the map of the network.
+
 ## Adding lights
 
 Everything is in the **Settings** tab.
@@ -40,9 +55,9 @@ Everything is in the **Settings** tab.
 - **Govee** (made for the Uplighter Floor Lamp, H60B0): turn on **LAN Control** for the lamp in the Govee
   Home app, then tap **Look for lamps** within two minutes. The lamp shows as one light with three parts
   (ripple, ring, lower light). It lights two parts at most, so switching on the third turns another off.
-- **Zigbee** (made for a SONOFF Dongle Plus MG24): start the server with `ZIGBEE_PORT=/dev/cu.usbserial-…`,
-  tap **Add a device** and put the bulb in pairing mode. The network's key is made once and kept in
-  `data/config.json`; keep a copy of `data/` and the bulbs never need pairing again. A bulb moved from the
+- **Zigbee** (set up for a SONOFF Dongle Plus MG24; any device Zigbee2MQTT supports): tap **Add a device**
+  and put the bulb in pairing mode. The network's key is made once and kept in `data/zigbee2mqtt/`; keep a
+  copy of `data/` and the bulbs never need pairing again. A bulb moved from the
   bridge to the stick keeps its name, room and id. A presence sensor joins the same way. Tap it and choose the
   room it watches: the room's card then says whether someone is there, and the sensor's sheet sets
   whether the room switches on when someone comes in (always, or between two times) and after how many
@@ -80,5 +95,6 @@ npm run dev     # the page with hot reload, talking to the server on 8787
 npm run check   # lint, format check and the tests
 ```
 
-The tests run the real server against a fake bridge, a fake lamp on loopback and the real Zigbee bulb
-definitions with no stick. They never touch real lights.
+The tests run the real server against a fake bridge and a fake lamp on loopback; the Zigbee tests play
+Zigbee2MQTT with its real definitions of the bulbs in use, with no broker and no stick. They never touch
+real lights.

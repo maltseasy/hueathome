@@ -1,26 +1,32 @@
 # hueathome
 
-Home lighting on a Mac: a Node server talks to a Hue bridge, Govee LAN lamps and Zigbee bulbs on a USB
-stick, and serves a React page to the tailnet and the home network. Hobby project.
+Home lighting on a Mac: a Node server talks to a Hue bridge, Govee LAN lamps, ESPHome boards and Zigbee
+bulbs (through Zigbee2MQTT, which owns the USB stick), and serves a React page to the tailnet and the home
+network. Hobby project.
 
-**Keep it small, and use libraries.** The whole source is about 2,850 lines. Never hand-write what a
-library already does (HTTP, validation, storage, scheduling, colour, queues, UI components). Scenes, colour
+**Keep it small, and use libraries.** The whole source is about 2,870 lines. Never hand-write what a
+library already does (HTTP, validation, storage, scheduling, colour, queues, UI components), and where a
+maintained program does a whole job (Zigbee2MQTT for Zigbee), build on it, not on the libraries under it:
+the first Zigbee driver was written on zigbee-herdsman and a new bulb then had no colour. Scenes, colour
 loops, zones and sunrise/sunset automations were removed on 2026-12-10 because nothing had ever used them:
 do not bring a feature back, or add one, before someone needs it.
 A change that adds a lot of code needs a reason; say what it is.
 
 ## Commands
 
-| Command                   | What it does                                                                             |
-| ------------------------- | ---------------------------------------------------------------------------------------- |
-| `npm start`               | Run the server (port 8787). Env: `PORT`, `HOST`, `DATA_DIR`, `LOG_LEVEL`, `ZIGBEE_PORT`. |
-| `npm run build`           | Build the page into `dist/`, which the server serves.                                    |
-| `npm run dev`             | The page with hot reload (Vite), proxying `/api` to port 8787.                           |
-| `npm run check`           | Lint + format check + tests. **Must pass before every commit.**                          |
-| `npm test`                | Tests only. One file: `node --test test/govee.test.js`.                                  |
-| `npm run service:install` | Build and run as a macOS login service (launchd). Log: `~/Library/Logs/hueathome.log`.   |
+| Command                   | What it does                                                                           |
+| ------------------------- | -------------------------------------------------------------------------------------- |
+| `npm start`               | Run the server (port 8787). Env: `PORT`, `HOST`, `DATA_DIR`, `LOG_LEVEL`, `MQTT_URL`.  |
+| `npm run build`           | Build the page into `dist/`, which the server serves.                                  |
+| `npm run dev`             | The page with hot reload (Vite), proxying `/api` to port 8787.                         |
+| `npm run check`           | Lint + format check + tests. **Must pass before every commit.**                        |
+| `npm test`                | Tests only. One file: `node --test test/govee.test.js`.                                |
+| `npm run service:install` | Build and run as a macOS login service (launchd). Log: `~/Library/Logs/hueathome.log`. |
 
-Node 24 only (`PATH=/opt/homebrew/opt/node@24/bin:$PATH`): the Zigbee packages need it.
+Node 24 only (`PATH=/opt/homebrew/opt/node@24/bin:$PATH`): Zigbee2MQTT needs it. With a stick,
+`service:install` runs two services: the server, and Zigbee2MQTT (`com.hueathome.zigbee2mqtt`, data in
+`data/zigbee2mqtt/`, its own page on http://127.0.0.1:8088, log in `data/zigbee2mqtt/log/`), which an install
+leaves running. They meet on Mosquitto (`brew services start mosquitto`, on 127.0.0.1:1883 only).
 
 ## Layout
 
@@ -32,11 +38,11 @@ src/api.js           /api/v1: zod schemas, the routes, the event stream, the Hos
 src/color.js         colour maths (chroma-js) and `fail`, the error a request answers with
 src/drivers/hue.js   the bridge's v2 API over verified TLS (undici), its event stream (eventsource)
 src/drivers/govee.js the LAN API over UDP: scans, status polling, the lamp's parts and their frames
-src/drivers/zigbee.js zigbee-herdsman and its converters on the stick; loaded only with ZIGBEE_PORT
+src/drivers/zigbee.js Zigbee2MQTT over MQTT: its list of devices, what each says, whether each answers; with MQTT_URL
 src/drivers/esphome.js ESPHome boards by their web server: its event stream, and requests for commands
 web/                 the page: React + Mantine, built by Vite. Home, LightSheet, Automations, Settings, look
-scripts/service.js   the launchd login service
-test/                the server against fakes (test/fakes.js): bridge, lamp, Zigbee controller, ESPHome board
+scripts/service.js   the launchd login services: the server, and Zigbee2MQTT with its first settings
+test/                the server against fakes (test/fakes.js): bridge, lamp, ESPHome board; Zigbee2MQTT is played
 ```
 
 ## Rules
@@ -47,6 +53,10 @@ test/                the server against fakes (test/fakes.js): bridge, lamp, Zig
 - **`/api/v1` is a contract**: the iPhone app uses it. Do not change the shape of a snapshot, a device, an
   action result or an error without saying so.
 - **The saved files are a contract too**: `data/home.json` and `data/config.json` must keep loading.
+- **Zigbee is Zigbee2MQTT's**: the stick, the network and its key, pairing and what every model can do.
+  `zigbee.js` only turns the general things it lists (`exposes`: a light, a switch, occupancy, illuminance)
+  into capabilities, and a device stays known by its hardware address. A device that needs something of its
+  own gets it in Zigbee2MQTT, never in this code.
 - **Validate at the edge** with the zod schemas in `api.js`; drivers may assume a change is valid.
 - **Errors:** `fail(status, code, message)` for anything expected, with a message a person can act on.
   Anything else is a bug and answers 500.

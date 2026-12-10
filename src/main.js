@@ -8,6 +8,7 @@ import { createAutomations } from './automations.js';
 import { esphomeDriver } from './drivers/esphome.js';
 import { goveeDriver } from './drivers/govee.js';
 import { hueDriver } from './drivers/hue.js';
+import { zigbeeDriver } from './drivers/zigbee.js';
 import { createHome } from './home.js';
 
 const { version } = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url)));
@@ -15,9 +16,10 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 
 /**
  * The whole server on a data folder: `home.json` (devices, rooms, automations) and `config.json`
- * (the bridge's key, the lamps, the Zigbee network's key). Tests pass their own drivers.
+ * (the bridge's key, the lamps). Zigbee is there with the address of the MQTT broker that Zigbee2MQTT
+ * talks to. Tests pass their own drivers.
  */
-export async function buildApp({ dir, level = 'info', zigbeePort, makeDrivers }) {
+export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers }) {
   fs.mkdirSync(dir, { recursive: true });
   fs.chmodSync(dir, 0o700); // config.json holds keys
   // Open event streams must not hold up a restart.
@@ -30,11 +32,7 @@ export async function buildApp({ dir, level = 'info', zigbeePort, makeDrivers })
     goveeDriver(options),
     esphomeDriver(options),
   ];
-  if (zigbeePort) {
-    // Loaded only with a stick: the Zigbee packages bring a serial-port binary along.
-    const { zigbeeDriver } = await import('./drivers/zigbee.js');
-    drivers.push(zigbeeDriver({ ...options, port: zigbeePort, folder: `${dir}/zigbee` }));
-  }
+  if (mqttUrl) drivers.push(zigbeeDriver({ ...options, url: mqttUrl }));
   const home = createHome({
     db: await JSONFilePreset(`${dir}/home.json`, {}),
     drivers,
@@ -57,7 +55,7 @@ if (process.argv[1] === here('./main.js')) {
   const app = await buildApp({
     dir: env.DATA_DIR ?? here('../data'),
     level: env.LOG_LEVEL,
-    zigbeePort: env.ZIGBEE_PORT,
+    mqttUrl: env.MQTT_URL,
   });
   await app.listen({ port: Number(env.PORT ?? 8787), host: env.HOST ?? '::' });
   // The login service asks for this: the Mac must stay awake for automations to run on time.
