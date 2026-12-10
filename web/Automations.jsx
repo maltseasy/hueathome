@@ -18,8 +18,6 @@ import { Confirm, Level } from './controls.jsx';
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const KINDS = [
   { value: 'time', label: 'At a time' },
-  { value: 'sunrise', label: 'At sunrise' },
-  { value: 'sunset', label: 'At sunset' },
   { value: 'timer', label: 'In a while, once' },
 ];
 const SENSING = [
@@ -31,7 +29,6 @@ const NEW = {
   kind: 'time',
   time: '07:00',
   days: DAYS,
-  offsetMin: 0,
   minutes: 20,
   sensor: null,
   holdMin: 0,
@@ -41,17 +38,15 @@ const NEW = {
   fadeMin: 0,
 };
 
-/** "07:00 on mon, tue" / "30 min before sunset" / "Once at …" / "When Hall sees no one for 5 min". */
-function whenText({ time, sun, offsetMs = 0, at, days, sensor, occupied, forMs }, devices) {
+/** "07:00 on mon, tue" / "Once at …" / "When Hall sees no one for 5 min". */
+function whenText({ time, at, days, sensor, occupied, forMs }, devices) {
   if (sensor) {
     const name = devices.find((device) => device.id === sensor)?.name ?? 'a removed sensor';
     return `When ${name} sees ${occupied ? 'someone' : 'no one'}${forMs ? ` for ${forMs / 60000} min` : ''}`;
   }
   const on = days?.length && days.length < 7 ? ` on ${days.join(', ')}` : '';
   if (at) return `Once at ${new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`;
-  if (time) return `${time}${on}`;
-  const minutes = Math.abs(offsetMs) / 60000;
-  return `${minutes ? `${minutes} min ${offsetMs < 0 ? 'before' : 'after'} ` : 'At '}${sun}${on}`;
+  return `${time}${on}`;
 }
 
 function Form({ snap, onDone }) {
@@ -68,9 +63,7 @@ function Form({ snap, onDone }) {
   const whats = [
     { value: 'on', label: 'Switch on' },
     { value: 'off', label: 'Switch off' },
-    ...snap.scenes.map((scene) => ({ value: `scene:${scene.id}`, label: `Scene: ${scene.name}` })),
   ];
-  const sun = form.kind === 'sunrise' || form.kind === 'sunset';
   const sensors = snap.devices
     .filter((device) => device.capabilities.occupied)
     .map((device) => ({ value: device.id, label: device.name }));
@@ -81,19 +74,15 @@ function Form({ snap, onDone }) {
     forMs: form.holdMin * 60000,
   };
   async function save() {
-    const days = form.days.length < 7 ? { days: form.days } : {};
-    const when = sun
-      ? { sun: form.kind, offsetMs: form.offsetMin * 60000, ...days }
-      : { time: form.time, ...days };
+    const when = { time: form.time, ...(form.days.length < 7 ? { days: form.days } : {}) };
     const [type, id] = form.target.split(':');
     const fade = form.fadeMin ? { transitionMs: form.fadeMin * 60000 } : {};
     const set =
       form.what === 'off' ? { on: false, ...fade } : { on: true, brightness: form.brightness, ...fade };
-    const action = form.what.startsWith('scene:') ? { scene: form.what.slice(6) } : { [type]: id, set };
     const body = {
       name: form.name.trim() || 'Automation',
       when: sensing ? sensed : form.kind === 'timer' ? { inMs: form.minutes * 60000 } : when,
-      actions: [action],
+      actions: [{ [type]: id, set }],
     };
     if (await call('POST', '/automations', body)) onDone();
   }
@@ -122,15 +111,6 @@ function Form({ snap, onDone }) {
       {form.kind === 'time' && (
         <TextInput label="Time" type="time" value={form.time} onChange={put('time')} />
       )}
-      {sun && (
-        <NumberInput
-          label="Minutes after (negative: before)"
-          min={-180}
-          max={180}
-          value={form.offsetMin}
-          onChange={put('offsetMin')}
-        />
-      )}
       {form.kind === 'timer' && (
         <NumberInput
           label="Minutes from now"
@@ -140,7 +120,7 @@ function Form({ snap, onDone }) {
           onChange={put('minutes')}
         />
       )}
-      {(form.kind === 'time' || sun) && (
+      {form.kind === 'time' && (
         <Chip.Group multiple value={form.days} onChange={put('days')}>
           <Group gap={4}>
             {DAYS.map((day) => (
@@ -152,28 +132,24 @@ function Form({ snap, onDone }) {
         </Chip.Group>
       )}
       <Select label="Do" data={whats} value={form.what} allowDeselect={false} onChange={put('what')} />
-      {!form.what.startsWith('scene:') && (
-        <Select
-          label="To"
-          data={targets}
-          value={form.target}
-          allowDeselect={false}
-          searchable
-          onChange={put('target')}
-        />
-      )}
+      <Select
+        label="To"
+        data={targets}
+        value={form.target}
+        allowDeselect={false}
+        searchable
+        onChange={put('target')}
+      />
       {form.what === 'on' && (
         <Level label="Brightness" min={1} max={100} value={form.brightness} onSend={put('brightness')} />
       )}
-      {!form.what.startsWith('scene:') && (
-        <NumberInput
-          label="Fade over minutes"
-          min={0}
-          max={60}
-          value={form.fadeMin}
-          onChange={put('fadeMin')}
-        />
-      )}
+      <NumberInput
+        label="Fade over minutes"
+        min={0}
+        max={60}
+        value={form.fadeMin}
+        onChange={put('fadeMin')}
+      />
       <Button onClick={save}>Save</Button>
     </Stack>
   );
@@ -181,7 +157,6 @@ function Form({ snap, onDone }) {
 
 export function Automations({ snap }) {
   const [adding, setAdding] = useState(false);
-  const sunless = snap.home.latitude === null;
   return (
     <Stack>
       {snap.automations.map((automation) => (
@@ -191,13 +166,8 @@ export function Automations({ snap }) {
               <Text fw={600}>{automation.name}</Text>
               <Text size="sm">{whenText(automation.when, snap.devices)}</Text>
               <Text size="xs" c="dimmed">
-                {automation.when.sensor
-                  ? ''
-                  : automation.nextRunAt
-                    ? `Next: ${new Date(automation.nextRunAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
-                    : automation.when.sun && sunless
-                      ? 'Set where your home is in Settings first'
-                      : 'Not scheduled'}
+                {automation.nextRunAt &&
+                  `Next: ${new Date(automation.nextRunAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`}
               </Text>
             </div>
             <Switch

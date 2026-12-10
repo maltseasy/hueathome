@@ -28,7 +28,6 @@
     "vite": "^8.4.2"
   },
   "dependencies": {
-    "@dnd-kit/core": "^6.3.1",
     "@fastify/static": "^11.0.0",
     "@mantine/core": "^9.9.0",
     "@mantine/hooks": "^9.9.0",
@@ -42,7 +41,6 @@
     "p-timeout": "^8.1.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "suncalc": "^2.1.4",
     "undici": "^8.14.1",
     "zigbee-herdsman": "^11.3.0",
     "zigbee-herdsman-converters": "^26.139.0",

@@ -14,7 +14,7 @@ const { version } = JSON.parse(fs.readFileSync(new URL('../package.json', import
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 
 /**
- * The whole server on a data folder: `home.json` (devices, rooms, scenes, automations) and `config.json`
+ * The whole server on a data folder: `home.json` (devices, rooms, automations) and `config.json`
  * (the bridge's key, the lamps, the Zigbee network's key). Tests pass their own drivers.
  */
 export async function buildApp({ dir, level = 'info', zigbeePort, makeDrivers }) {

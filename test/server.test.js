@@ -133,14 +133,7 @@ test('the event stream sends everything first, then each light as the bridge rep
     return name === event ? JSON.parse(data) : next(event);
   };
   const snapshot = await next('state');
-  assert.deepEqual(Object.keys(snapshot), [
-    'home',
-    'integrations',
-    'devices',
-    'groups',
-    'scenes',
-    'automations',
-  ]);
+  assert.deepEqual(Object.keys(snapshot), ['home', 'integrations', 'devices', 'groups', 'automations']);
   bridge.push({ id: 'light-1', type: 'light', on: { on: false } });
   const change = await next('change');
   assert.deepEqual(
@@ -155,41 +148,6 @@ test('a slider drag sends few commands, in order, and ends on the last value', a
   await Promise.all(Array.from({ length: 20 }, (_, i) => act({ device: id, set: { brightness: i + 1 } })));
   assert.ok(bridge.puts.length <= 3, `${bridge.puts.length} commands`);
   assert.equal(bridge.puts.at(-1).body.dimming.brightness, 20);
-});
-
-test('a scene brings back each light as it was saved, off lights included', async (t) => {
-  const { act, api, device, bridge } = await startApp(t);
-  const scene = (await api('POST', '/scenes', { name: 'Evening', groupId: 'all' })).body;
-  const [desk, ceiling] = [await device('Desk lamp'), await device('Ceiling')];
-  assert.deepEqual(scene.states[desk.id], { on: true, brightness: 50, color: '#ff0000' });
-  assert.deepEqual(scene.states[ceiling.id], { on: false });
-  await act({ device: desk.id, set: { on: false } }, { device: ceiling.id, set: { on: true, kelvin: 4000 } });
-  bridge.puts.length = 0;
-  const { body } = await act({ scene: scene.id });
-  assert.equal(body.results.filter((result) => result.ok).length, 3);
-  const sent = Object.fromEntries(bridge.puts.map((put) => [put.id, put.body]));
-  assert.deepEqual(
-    [sent['light-1'].on, sent['light-1'].dimming, sent['light-2'].on],
-    [{ on: true }, { brightness: 50 }, { on: false }],
-  );
-  assert.ok(xyOf({ body: sent['light-1'] })[0] > 0.6, 'red again');
-});
-
-test('a loop keeps sending colours until the light is given one', async (t) => {
-  const { act, device, bridge } = await startApp(t);
-  const { id } = await device('Desk lamp');
-  await act({ device: id, set: { loop: { colors: ['#ff0000', '#0000ff'], periodMs: 5000 } } });
-  assert.deepEqual((await device('Desk lamp')).state.loop, {
-    colors: ['#ff0000', '#0000ff'],
-    periodMs: 5000,
-  });
-  await until(() => bridge.puts.length >= 2);
-  assert.ok(bridge.puts.every((put) => put.body.color && put.body.dynamics.duration === 2000));
-  await act({ device: id, set: { color: '#00ff00' } });
-  const sent = bridge.puts.length;
-  await wait(2200);
-  assert.equal(bridge.puts.length, sent, 'nothing more after the loop ended');
-  assert.equal((await device('Desk lamp')).state.loop, null);
 });
 
 test('a bridge that goes away is shown as unreachable, and found again when it is back', async (t) => {
@@ -222,24 +180,18 @@ test('a page on another site cannot drive the lights', async (t) => {
   );
 });
 
-test('a light is in one room at most, and a removed room takes its scenes along', async (t) => {
+test('a light is in one room at most', async (t) => {
   const { api, device, state } = await startApp(t);
   const { id } = await device('Desk lamp');
   const bedroom = (await api('POST', '/groups', { name: 'Bedroom', deviceIds: [id] })).body;
   const office = (await api('POST', '/groups', { name: 'Office', deviceIds: [id] })).body;
-  await api('POST', '/scenes', { name: 'Work', groupId: office.id });
-  let { groups, scenes } = await state();
-  assert.deepEqual(
-    groups.map((group) => [group.name, group.deviceIds]),
-    [
-      ['Bedroom', []],
-      ['Office', [id]],
-    ],
-  );
-  assert.equal(scenes.length, 1);
+  const rooms = async () => (await state()).groups.map((group) => [group.id, group.deviceIds]);
+  assert.deepEqual(await rooms(), [
+    [bedroom.id, []],
+    [office.id, [id]],
+  ]);
   assert.equal((await api('DELETE', `/groups/${office.id}`)).status, 204);
-  ({ groups, scenes } = await state());
-  assert.deepEqual([groups.map((group) => group.id), scenes], [[bedroom.id], []]);
+  assert.deepEqual(await rooms(), [[bedroom.id, []]]);
 });
 
 test('a timer runs its actions once and is gone', async (t) => {
@@ -252,30 +204,20 @@ test('a timer runs its actions once and is gone', async (t) => {
   await until(async () => (await state()).automations.length === 0);
 });
 
-test('a daily automation is due at its time in the home’s time zone, and sunset needs a place', async (t) => {
+test('a daily automation is due at its time on its days, and not while it is switched off', async (t) => {
   const { api } = await startApp(t);
-  const actions = [{ group: 'all', set: { on: true } }];
-  await api('PATCH', '/home', { timeZone: 'America/Toronto' });
-  const wake = (
-    await api('POST', '/automations', { name: 'Wake', when: { time: '06:30', days: ['mon'] }, actions })
-  ).body;
-  const local = new Date(wake.nextRunAt).toLocaleString('en-GB', {
-    timeZone: 'America/Toronto',
+  const body = {
+    name: 'Wake',
+    when: { time: '06:30', days: ['mon'] },
+    actions: [{ group: 'all', set: { on: true } }],
+  };
+  const wake = (await api('POST', '/automations', body)).body;
+  const due = new Date(wake.nextRunAt).toLocaleString('en-GB', {
     weekday: 'short',
     hour: '2-digit',
     minute: '2-digit',
   });
-  assert.equal(local, 'Mon 06:30');
-  const when = { sun: 'sunset', offsetMs: -1_800_000 };
-  const dusk = (await api('POST', '/automations', { name: 'Dusk', when, actions })).body;
-  assert.equal(dusk.nextRunAt, null);
-  const home = (await api('PATCH', '/home', { latitude: 43.65, longitude: -79.38 })).body;
-  const due = new Date((await api('GET', `/automations/${dusk.id}`)).body.nextRunAt);
-  const hoursAfterSunset = (due - new Date(home.sunsetAt)) / 3_600_000;
-  assert.ok(
-    [-0.5, 23.5].some((hours) => Math.abs(hoursAfterSunset - hours) < 0.1),
-    `${hoursAfterSunset} h`,
-  );
+  assert.equal(due, 'Mon 06:30');
   assert.equal((await api('PATCH', `/automations/${wake.id}`, { enabled: false })).body.nextRunAt, null);
 });
 

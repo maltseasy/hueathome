@@ -1,12 +1,9 @@
 import { Cron } from 'croner';
-import * as SunCalc from 'suncalc';
 import { fail } from './color.js';
 
-const DAY_MS = 86_400_000;
-
 /**
- * Runs automations: at a wall time on some days, at sunrise or sunset with an offset, once, or when a
- * presence sensor sees someone or has seen no one for a while.
+ * Runs automations: at a wall time on some days, once, or when a presence sensor sees someone or has seen
+ * no one for a while.
  */
 export function createAutomations({ home, log }) {
   const { data } = home;
@@ -14,36 +11,16 @@ export function createAutomations({ home, log }) {
   const waiting = new Map(); // automation id -> the timer of a sensor automation that is counting down
   const occupied = new Map(); // sensor id -> what it last reported
 
-  /** The next sunrise or sunset, with the offset, on one of the automation's days. */
-  function nextSun({ sun, offsetMs = 0, days }) {
-    const { latitude, longitude, timeZone } = home.homeDoc();
-    if (latitude === null || longitude === null) return null;
-    for (let ahead = 0; ahead < 8; ahead++) {
-      const times = SunCalc.getTimes(new Date(Date.now() + ahead * DAY_MS), latitude, longitude);
-      const at = new Date(times[sun].getTime() + offsetMs);
-      const day = at.toLocaleDateString('en-US', { weekday: 'short', timeZone }).toLowerCase();
-      if (at > Date.now() && (!days?.length || days.includes(day))) return at;
-    }
-    return null;
-  }
-
   function schedule(automation) {
     jobs.get(automation.id)?.stop();
     jobs.delete(automation.id);
     clearTimeout(waiting.get(automation.id));
-    const { time, days, sun, at, sensor } = automation.when;
+    const { time, days, at, sensor } = automation.when;
     if (!automation.enabled || sensor) return; // a sensor automation waits for its sensor, not for a time
     const [hour, minute] = (time ?? '').split(':').map(Number);
-    const due = sun
-      ? nextSun(automation.when)
-      : at
-        ? new Date(at)
-        : `${minute} ${hour} * * ${days?.join(',') || '*'}`;
-    if (!due || (due instanceof Date && due <= Date.now())) return;
-    const options = {
-      timezone: home.homeDoc().timeZone,
-      catch: (err) => log.error(err, 'Automation failed'),
-    };
+    const due = at ? new Date(at) : `${minute} ${hour} * * ${days?.join(',') || '*'}`;
+    if (due instanceof Date && due <= Date.now()) return;
+    const options = { catch: (err) => log.error(err, 'Automation failed') };
     jobs.set(automation.id, new Cron(due, options, () => run(automation)));
   }
 
@@ -100,7 +77,7 @@ export function createAutomations({ home, log }) {
     home.drop('automations', id);
   }
 
-  /** (Re)schedules everything: at startup, and when the home's place or time zone changes. */
+  /** Schedules everything saved, and drops the timers that rang while the server was not running. */
   function start() {
     home.events.on('change', sensed);
     for (const automation of [...data.automations]) {

@@ -5,40 +5,28 @@ import { fail } from './color.js';
 
 const API = '/api/v1';
 const PING_MS = 15_000;
-const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
 const name = z.string().trim().min(1).max(32);
-const days = z.array(z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']));
-const zone = z.string().refine((id) => Intl.supportedValuesOf('timeZone').includes(id), 'Not a time zone');
-const loop = z.strictObject({
-  colors: z.array(hex).min(2).max(9),
-  periodMs: z.int().min(5000).max(3_600_000),
-  phase: z.number().optional(),
-});
 const Change = z
   .strictObject({
     on: z.boolean(),
     brightness: z.int().min(1).max(100),
     kelvin: z.int().min(1000).max(10_000),
-    color: hex,
+    color: z.string().regex(/^#[0-9a-f]{6}$/i),
     effect: z.string(),
     speed: z.int().min(0).max(100),
-    loop: loop.nullable(),
     transitionMs: z.int().min(0).max(3_600_000),
   })
   .partial();
+const target = (key) => z.strictObject({ [key]: z.string(), set: Change });
 const Actions = z
-  .array(
-    z.union([
-      z.strictObject({ device: z.string(), set: Change }),
-      z.strictObject({ group: z.string(), set: Change }),
-      z.strictObject({ scene: z.string(), transitionMs: z.int().min(0).optional() }),
-    ]),
-  )
+  .array(z.union([target('device'), target('group')]))
   .min(1)
   .max(20);
 const When = z.union([
-  z.strictObject({ time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), days: days.optional() }),
-  z.strictObject({ sun: z.enum(['sunrise', 'sunset']), offsetMs: z.int().optional(), days: days.optional() }),
+  z.strictObject({
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    days: z.array(z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])).optional(),
+  }),
   z.strictObject({ at: z.iso.datetime() }),
   z.strictObject({ inMs: z.int().min(1000).max(2_592_000_000) }),
   // A presence sensor sees someone, or has seen no one for this long.
@@ -55,33 +43,14 @@ const WRITES = {
     z.strictObject({ name, type: z.enum(['room', 'zone']), deviceIds: z.array(z.string()) }),
     ['type', 'deviceIds'],
   ],
-  scenes: [
-    z.strictObject({ name, groupId: z.string(), states: z.record(z.string(), Change).nullable() }),
-    ['states'],
-  ],
   automations: [z.strictObject({ name, enabled: z.boolean(), when: When, actions: Actions }), ['enabled']],
 };
-const Home = z.strictObject({
-  latitude: z.number().nullable(),
-  longitude: z.number().nullable(),
-  timeZone: zone,
-});
 
 /** The /api/v1 routes, the event stream and the page, on a Fastify app. */
 export function registerApi(app, { home, automations, webDir }) {
   const snapshot = () => ({ ...home.snapshot(), automations: home.data.automations.map(automations.serve) });
-  const save = {
-    devices: home.renameDevice,
-    groups: home.saveGroup,
-    scenes: home.saveScene,
-    automations: automations.save,
-  };
-  const remove = {
-    devices: home.removeDevice,
-    groups: home.removeGroup,
-    scenes: home.removeScene,
-    automations: automations.remove,
-  };
+  const save = { devices: home.renameDevice, groups: home.saveGroup, automations: automations.save };
+  const remove = { devices: home.removeDevice, groups: home.removeGroup, automations: automations.remove };
   const collection = (req, writers) => {
     if (!(writers ?? snapshot())[req.params.collection])
       throw fail(404, 'not_found', 'There is no such thing here');
@@ -111,12 +80,7 @@ export function registerApi(app, { home, automations, webDir }) {
   });
 
   app.get(`${API}/state`, () => snapshot());
-  app.get(`${API}/home`, () => home.homeDoc());
-  app.patch(`${API}/home`, (req) => {
-    home.setHome(Home.partial().parse(req.body));
-    automations.start();
-    return home.homeDoc();
-  });
+  app.get(`${API}/home`, () => snapshot().home);
 
   // The live stream: the whole snapshot, then every document that changes, whole (value null: gone).
   app.get(`${API}/events`, (req, reply) => {

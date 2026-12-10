@@ -3,8 +3,10 @@
 Home lighting on a Mac: a Node server talks to a Hue bridge, Govee LAN lamps and Zigbee bulbs on a USB
 stick, and serves a React page to the tailnet and the home network. Hobby project.
 
-**Keep it small, and use libraries.** The whole source is about 2,500 lines. Never hand-write what a
-library already does (HTTP, validation, storage, scheduling, sun times, colour, queues, UI components).
+**Keep it small, and use libraries.** The whole source is about 2,400 lines. Never hand-write what a
+library already does (HTTP, validation, storage, scheduling, colour, queues, UI components). Scenes, colour
+loops, zones and sunrise/sunset automations were removed on 2026-12-10 because nothing had ever used them:
+do not bring a feature back, or add one, before someone needs it.
 A change that adds a lot of code needs a reason; say what it is.
 
 ## Commands
@@ -24,8 +26,8 @@ Node 24 only (`PATH=/opt/homebrew/opt/node@24/bin:$PATH`): the Zigbee packages n
 
 ```
 src/main.js          buildApp: Fastify, the two lowdb files, the drivers; run directly, it listens
-src/home.js          everything the server owns: devices (ids, names), rooms, scenes, loops, actions
-src/automations.js   automations on croner: a time, sunrise/sunset (suncalc), a timer; or a presence sensor
+src/home.js          everything the server owns: devices (ids, names), rooms, actions
+src/automations.js   automations: a time (croner), a timer or a presence sensor
 src/api.js           /api/v1: zod schemas, the routes, the event stream, the Host/Origin guard
 src/color.js         colour maths (chroma-js) and `fail`, the error a request answers with
 src/drivers/hue.js   the bridge's v2 API over verified TLS (undici), its event stream (eventsource)

@@ -15,6 +15,9 @@ const BAR = {
   paddingBottom: 'env(safe-area-inset-bottom)',
 };
 
+const TABS = ['home', 'automations', 'settings'];
+const hash = window.location.hash.slice(1);
+
 export function App() {
   const snap = useLive();
   const [sheet, setSheet] = useState(null); // {device: id} or {group: id}: what the sheet shows
@@ -27,7 +30,7 @@ export function App() {
   }
   return (
     <Container size="sm" p="sm" pb={90}>
-      <Tabs defaultValue="home" inverted keepMounted={false}>
+      <Tabs defaultValue={TABS.includes(hash) ? hash : 'home'} inverted keepMounted={false}>
         <Tabs.Panel value="home">
           <Home snap={snap} open={setSheet} />
         </Tabs.Panel>
@@ -38,8 +41,8 @@ export function App() {
           <Settings snap={snap} open={setSheet} />
         </Tabs.Panel>
         <Tabs.List grow style={BAR}>
-          {['Home', 'Automations', 'Settings'].map((tab) => (
-            <Tabs.Tab key={tab} value={tab.toLowerCase()} py="md">
+          {TABS.map((tab) => (
+            <Tabs.Tab key={tab} value={tab} py="md" tt="capitalize">
               {tab}
             </Tabs.Tab>
           ))}

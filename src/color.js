@@ -7,8 +7,6 @@ export const fail = (statusCode, code, message) => Object.assign(new Error(messa
 export const vivid = (hex) => chroma(hex).set('hsv.v', 1).hex();
 export const kelvinToHex = (kelvin) => chroma.temperature(kelvin).hex();
 export const rgb = (hex) => chroma(hex).rgb();
-/** The colour a loop shows `turn` (0-1) of the way round its colours. */
-export const loopColor = (colors, turn) => vivid(chroma.scale([...colors, colors[0]]).mode('lrgb')(turn % 1));
 
 const toLinear = (c) => (c > 0.04045 ? ((c + 0.055) / 1.055) ** 2.4 : c / 12.92);
 const toGamma = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);

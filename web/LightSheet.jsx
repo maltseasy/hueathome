@@ -1,16 +1,12 @@
 import {
-  Button,
   ColorPicker,
   Divider,
   Drawer,
-  Group,
   MultiSelect,
   SegmentedControl,
   Select,
   Stack,
   Switch,
-  Text,
-  TextInput,
 } from '@mantine/core';
 import { useThrottledCallback } from '@mantine/hooks';
 import { Fragment, useState } from 'react';
@@ -18,17 +14,6 @@ import { act, call, isLit } from './api.js';
 import { Confirm, Level, NameField, useHeld } from './controls.jsx';
 
 const SWATCHES = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#0a84ff', '#5e5ce6', '#ff2d92'];
-const PALETTES = {
-  Sunset: ['#ff7a1a', '#ff4d6d', '#7b2cbf'],
-  Ocean: ['#00b4d8', '#0057ff', '#00e0c6'],
-  Forest: ['#2dc653', '#b5e61d', '#00a896'],
-  Party: ['#ff0054', '#ffbd00', '#00e5ff', '#8f00ff'],
-};
-const PERIODS = [
-  { value: '15000', label: '15 s' },
-  { value: '60000', label: '1 min' },
-  { value: '300000', label: '5 min' },
-];
 const writable = (capability) => Boolean(capability) && capability.access !== 'r';
 
 /** What the sheet is about: a device with its parts, or a group with what its lights can do together. */
@@ -61,7 +46,6 @@ function Controls({ target, capabilities, state }) {
   const [mode, setMode] = useState(state.kelvin || !colourful ? 'White' : 'Colour');
   const [color, holdColor] = useHeld(state.color ?? '#ffffff');
   const sendColor = useThrottledCallback((next) => set({ color: next }), 250);
-  const [period, setPeriod] = useState(String(state.loop?.periodMs ?? 60000));
   const pick = (next) => {
     holdColor(next);
     sendColor(next);
@@ -111,100 +95,32 @@ function Controls({ target, capabilities, state }) {
           onChange={(effect) => set({ effect })}
         />
       )}
-      {capabilities.loop && (
-        <div>
-          <Text size="sm">Loop through colours</Text>
-          <Group gap="xs" mt={4}>
-            {Object.entries(PALETTES).map(([name, colors]) => (
-              <Button
-                key={name}
-                size="compact-md"
-                variant="light"
-                onClick={() => set({ on: true, loop: { colors, periodMs: Number(period) } })}
-              >
-                {name}
-              </Button>
-            ))}
-            <Select
-              w={100}
-              size="xs"
-              data={PERIODS}
-              value={period}
-              allowDeselect={false}
-              onChange={setPeriod}
-              aria-label="One turn takes"
-            />
-            {state.loop && (
-              <Button size="compact-md" color="red" variant="light" onClick={() => set({ loop: null })}>
-                Stop
-              </Button>
-            )}
-          </Group>
-        </div>
-      )}
     </Stack>
   );
 }
 
-/** A group's scenes, and for a room or zone its name, lights and removal. */
-function GroupExtras({ snap, group, onClose }) {
-  const [sceneName, setSceneName] = useState('');
+/** A room's name, its lights and its removal. */
+function Room({ snap, room, onClose }) {
   const lights = snap.devices
     .filter((device) => !device.parent)
     .map((device) => ({ value: device.id, label: device.name }));
-  const patch = (change) => call('PATCH', `/groups/${group.id}`, change);
-  const saveScene = () =>
-    call('POST', '/scenes', { name: sceneName.trim(), groupId: group.id }).then(() => setSceneName(''));
+  const patch = (change) => call('PATCH', `/groups/${room.id}`, change);
   return (
     <>
-      <Divider label="Scenes" />
-      {snap.scenes
-        .filter((scene) => scene.groupId === group.id)
-        .map((scene) => (
-          <Group key={scene.id} justify="space-between">
-            <Button variant="light" onClick={() => act({ scene: scene.id })}>
-              {scene.name}
-            </Button>
-            <Group gap="xs">
-              <Button variant="subtle" onClick={() => call('PATCH', `/scenes/${scene.id}`, { states: null })}>
-                Update
-              </Button>
-              <Confirm onConfirm={() => call('DELETE', `/scenes/${scene.id}`)}>Delete</Confirm>
-            </Group>
-          </Group>
-        ))}
-      <Group align="end">
-        <TextInput
-          flex={1}
-          placeholder="Save how it looks now as…"
-          maxLength={32}
-          value={sceneName}
-          onChange={(event) => setSceneName(event.currentTarget.value)}
-        />
-        <Button disabled={!sceneName.trim()} onClick={saveScene}>
-          Save scene
-        </Button>
-      </Group>
-      {group.id !== 'all' && (
-        <>
-          <Divider label={group.type === 'room' ? 'Room' : 'Zone'} />
-          <NameField name={group.name} onSave={(name) => patch({ name })} />
-          <MultiSelect
-            label="Lights"
-            data={lights}
-            value={group.deviceIds}
-            onChange={(deviceIds) => patch({ deviceIds })}
-          />
-          <Confirm onConfirm={() => call('DELETE', `/groups/${group.id}`).then(onClose)}>
-            Delete this {group.type}
-          </Confirm>
-        </>
-      )}
+      <Divider label="Room" />
+      <NameField name={room.name} onSave={(name) => patch({ name })} />
+      <MultiSelect
+        label="Lights"
+        data={lights}
+        value={room.deviceIds}
+        onChange={(deviceIds) => patch({ deviceIds })}
+      />
+      <Confirm onConfirm={() => call('DELETE', `/groups/${room.id}`).then(onClose)}>Delete this room</Confirm>
     </>
   );
 }
 
-/** The one sheet: everything a light, room, zone or `all` can do beyond its switch and brightness. */
+/** The one sheet: everything a light, room or `all` can do beyond its switch and brightness. */
 export function LightSheet({ snap, target, onClose }) {
   const it = target && subject(snap, target);
   const remove = () => call('DELETE', `/devices/${it.id}`).then(onClose);
@@ -219,7 +135,7 @@ export function LightSheet({ snap, target, onClose }) {
               <Controls target={{ device: part.id }} capabilities={part.capabilities} state={part.state} />
             </Fragment>
           ))}
-          {target.group && <GroupExtras snap={snap} group={it} onClose={onClose} />}
+          {target.group && it.id !== 'all' && <Room snap={snap} room={it} onClose={onClose} />}
           {target.device && (
             <>
               <Divider label="Light" />

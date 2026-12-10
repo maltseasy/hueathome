@@ -2,8 +2,8 @@
 
 Home lights from any phone or computer on your tailnet or home network. A small Node server on a Mac at
 home talks to a Philips Hue Bridge, Govee lamps (LAN API) and Zigbee bulbs on a USB stick, and serves one
-page: rooms, power, brightness, white and colour, scenes, colour loops and automations (a time, sunrise or
-sunset, a timer). The page updates live when a light changes, wherever it was changed from.
+page: rooms, power, brightness, white and colour, and automations (a time, a timer, a presence sensor). The
+page updates live when a light changes, wherever it was changed from.
 
 The server keeps its own names, rooms and ids in `data/home.json`; keys stay in `data/config.json`.
 
@@ -52,18 +52,17 @@ Everything is in the **Settings** tab.
 
 The page uses `/api/v1`, and so can anything else on the network.
 
-| Request                                              | What it does                                                             |
-| ---------------------------------------------------- | ------------------------------------------------------------------------ |
-| `GET /state`                                         | `home`, `integrations`, `devices`, `groups`, `scenes`, `automations`     |
-| `GET /events`                                        | Server-Sent Events: `state` once, then `change` `{type, id, value}`      |
-| `POST /actions`                                      | `{actions: [{device \| group, set} \| {scene, transitionMs?}]}`          |
-| `GET /devices`, `/groups`, `/scenes`, `/automations` | A collection, or one document with `/:id`                                |
-| `POST`, `PATCH`, `DELETE` on the same paths          | Rooms and zones, scenes (`{name, groupId}`), automations, a light's name |
-| `GET`, `PATCH /home`                                 | `latitude`, `longitude`, `timeZone`; answers today's sunrise and sunset  |
-| `POST /integrations/:id/:action`                     | `pair`, `search`, `unpair`, `scan`, `join`, `stopJoin`                   |
+| Request                                     | What it does                                                        |
+| ------------------------------------------- | ------------------------------------------------------------------- |
+| `GET /state`                                | `home`, `integrations`, `devices`, `groups`, `automations`          |
+| `GET /events`                               | Server-Sent Events: `state` once, then `change` `{type, id, value}` |
+| `POST /actions`                             | `{actions: [{device \| group, set}]}`                               |
+| `GET /devices`, `/groups`, `/automations`   | A collection, or one document with `/:id`                           |
+| `POST`, `PATCH`, `DELETE` on the same paths | Rooms, automations, a light's name                                  |
+| `POST /integrations/:id/:action`            | `pair`, `search`, `unpair`, `scan`, `join`, `stopJoin`              |
 
-`set` takes `on`, `brightness` (1–100), `kelvin`, `color` (`#rrggbb`), `effect`, `speed`, `loop`
-(`{colors, periodMs}`) and `transitionMs`. A group is a room or zone id, or `all`. Changing a light that is
+`set` takes `on`, `brightness` (1–100), `kelvin`, `color` (`#rrggbb`), `effect`, `speed` and
+`transitionMs`. A group is a room's id, or `all`. Changing a light that is
 off answers 409 unless the change says `on`; in a group such lights are left alone. Errors are
 `{error: {code, message, field?}}`.
 
