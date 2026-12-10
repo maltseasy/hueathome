@@ -18,10 +18,11 @@ export async function call(method, path, body) {
   }
 }
 
-/** Sends one action: `{device|group, set}` or `{scene}`. A light that did not take it is named. */
+/** Sends one action: `{device|group, set}`. In a room, a light that is not answering already says so on its tile. */
 export async function act(action) {
   const answer = await call('POST', '/actions', { actions: [action] });
-  const failed = answer?.results.find((result) => !result.ok);
+  const quiet = (result) => action.group && result.error.code === 'device_unreachable';
+  const failed = answer?.results.find((result) => !result.ok && !quiet(result));
   if (failed) tell(failed.error.message);
 }
 

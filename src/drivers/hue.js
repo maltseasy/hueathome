@@ -52,6 +52,13 @@ export function hueDriver({ config, save, log }) {
     });
     const json = await res.json();
     const refusal = json.errors?.[0]?.description ?? (res.ok ? null : `HTTP ${res.status}`);
+    // What the bridge answers for a lamp it has lost, most often one without power.
+    if (/communication issues/.test(refusal))
+      throw fail(
+        504,
+        'device_unreachable',
+        'The Hue bridge cannot reach this light. Check that it has power.',
+      );
     if (refusal) throw fail(502, 'device_refused', `The Hue bridge said: ${refusal}`);
     return json;
   }

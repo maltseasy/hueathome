@@ -96,8 +96,13 @@ export async function fakeBridge(lights = LIGHTS, port = 0) {
           update.color_temperature = { ...body.color_temperature, mirek_valid: true };
         bridge.push({ ...update, id: light.id, type: 'light' });
       }
+      // A real bridge answers this for a lamp without power.
+      const lost = req.method === 'PUT' && bridge.lost === light?.id;
+      const description = `device (light) ${light?.id} has communication issues, command (.on.on) may not have effect`;
       res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify({ errors: [], data: req.method === 'GET' ? data : [] }));
+      res.end(
+        JSON.stringify({ errors: lost ? [{ description }] : [], data: req.method === 'GET' ? data : [] }),
+      );
     });
   });
   await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));

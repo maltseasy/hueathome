@@ -117,6 +117,11 @@ test('a change to a light that is off is refused unless it says "on", and a room
   assert.deepEqual(bridge.puts.map((put) => put.id).sort(), ['light-1', 'light-3']);
   await act({ group: 'all', set: { on: false } });
   assert.equal(bridge.puts.length, 5, 'switching off goes to every light');
+  bridge.lost = 'light-3'; // a lamp without power: the rest of the room still switches
+  const { results } = (await act({ group: room.id, set: { on: true } })).body;
+  const failed = results.filter((result) => !result.ok);
+  assert.deepEqual([results.length, failed.length, failed[0].error.code], [3, 1, 'device_unreachable']);
+  assert.match(failed[0].error.message, /cannot reach this light/);
 });
 
 test('the event stream sends everything first, then each light as the bridge reports it', async (t) => {
