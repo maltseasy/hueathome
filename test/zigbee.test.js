@@ -26,9 +26,9 @@ class Endpoint {
   getClusterAttributeValue() {}
   saveClusterAttributeKeyValue() {}
   save() {}
-  async command(cluster, command, { level, colortemp, colorx, colory, transtime }) {
+  async command(cluster, command, { level, colortemp, colorx, colory, hue, saturation, transtime }) {
     if (this.fails) throw new Error('no answer');
-    const values = Object.entries({ level, colortemp, colorx, colory, transtime });
+    const values = Object.entries({ level, colortemp, colorx, colory, hue, saturation, transtime });
     this.sent.push([cluster, command, Object.fromEntries(values.filter(([, value]) => value !== undefined))]);
   }
   async read(cluster) {
@@ -38,14 +38,9 @@ class Endpoint {
   }
 }
 
-/** A Third Reality device as herdsman presents one: the ZL1 bulb unless another model is named. */
-function zl1(modelID = '3RCB01057Z') {
-  const device = {
-    ieeeAddr: BULB,
-    type: 'Router',
-    modelID,
-    manufacturerName: 'Third Reality, Inc',
-  };
+/** A device as herdsman presents one: Third Reality's ZL1 bulb unless another model or maker is named. */
+function zl1(modelID = '3RCB01057Z', manufacturerName = 'Third Reality, Inc') {
+  const device = { ieeeAddr: BULB, type: 'Router', modelID, manufacturerName };
   Object.assign(device, { powerSource: 'Mains (single phase)', meta: {}, customClusters: {} });
   const endpoint = new Endpoint(device);
   const more = { interviewState: 'SUCCESSFUL', endpoints: [endpoint], getEndpoint: () => endpoint, endpoint };
@@ -53,8 +48,8 @@ function zl1(modelID = '3RCB01057Z') {
 }
 
 /** The driver started on a stick that holds one bulb; `seen` is the bulb's latest report. */
-async function started(t, modelID, { fails = false, pingMs } = {}) {
-  const bulb = zl1(modelID);
+async function started(t, modelID, { fails = false, pingMs, maker } = {}) {
+  const bulb = zl1(modelID, maker);
   bulb.endpoint.fails = fails;
   let stick;
   class Controller extends EventEmitter {
@@ -135,6 +130,21 @@ test('each change is the Zigbee command it should be', async (t) => {
   assert.deepEqual([cluster, command, more], ['lightingColorCtrl', 'moveToColor', []]);
   assert.ok(payload.colorx > 40000 && payload.colory < 25000, JSON.stringify(payload));
   assert.equal(seen.state.kelvin, null);
+});
+
+test('a bulb that takes colour as hue and saturation is sent it that way, and shows what it reports', async (t) => {
+  const { bulb, driver, seen, stick } = await started(t, 'TS0505B', { maker: '_TZ3210_ffuna0nr' });
+  assert.deepEqual(seen.capabilities.color, { type: 'color' });
+  const data = { colorMode: 0, currentHue: 0, currentSaturation: 254 };
+  const report = { device: bulb, endpoint: bulb.endpoint, cluster: 'lightingColorCtrl', data };
+  stick.emit('message', { ...report, type: 'attributeReport' });
+  assert.equal(seen.state.color, '#ff0000');
+  bulb.sent.length = 0;
+  await driver.set(BULB, { color: '#0000ff', transitionMs: 0 });
+  assert.deepEqual(bulb.sent, [
+    ['lightingColorCtrl', 'moveToHueAndSaturation', { hue: 169, saturation: 254, transtime: 0 }],
+  ]);
+  assert.equal(seen.state.color, '#0000ff');
 });
 
 test('a bulb that twice does not answer reads unreachable, and reachable when it answers again', async (t) => {

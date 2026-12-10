@@ -21,6 +21,13 @@ export function hexToXy(hex) {
   return { x: Number((X / sum).toFixed(4)), y: Number((Y / sum).toFixed(4)) };
 }
 
+/** A colour as hue (0-360) and saturation (0-100), the form other Zigbee bulbs take it in. */
+export function hexToHs(hex) {
+  const [hue, saturation] = chroma(hex).hsv();
+  return { hue: Math.round(hue || 0), saturation: Math.round(saturation * 100) };
+}
+export const hsToHex = (hue, saturation = 100) => chroma.hsv(hue, saturation / 100, 1).hex();
+
 export function xyToHex(x, y) {
   if (!y) return '#ffffff';
   const X = x / y;

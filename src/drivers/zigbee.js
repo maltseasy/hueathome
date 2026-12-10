@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import pTimeout from 'p-timeout';
 import * as herdsman from 'zigbee-herdsman';
 import * as converters from 'zigbee-herdsman-converters';
-import { fail, hexToXy, kelvinToHex, xyToHex } from '../color.js';
+import { fail, hexToHs, hexToXy, hsToHex, kelvinToHex, xyToHex } from '../color.js';
 
 /** A SONOFF Dongle Plus MG24 (EmberZNet). Another stick may need another adapter here. */
 const STICK = { adapter: 'ember', baudRate: 115_200, rtscts: false };
@@ -79,8 +79,10 @@ export function zigbeeDriver({
       const range = { min: Math.ceil(1e6 / white.value_max), max: Math.floor(1e6 / white.value_min) };
       capabilities.kelvin = { type: 'number', ...range, unit: 'K' };
     }
+    // A bulb takes colour as xy or as hue and saturation; its description says which.
+    const colour = ['color_xy', 'color_hs'].find(feature);
     if (main?.type === 'light')
-      capabilities.color = feature('color_xy') ? { type: 'color' } : { type: 'color', access: 'r' };
+      capabilities.color = colour ? { type: 'color' } : { type: 'color', access: 'r' };
     // What a sensor reports can only be read.
     const senses = (name) => exposes.some((each) => each.name === name);
     if (senses('occupancy')) capabilities.occupied = { type: 'boolean', access: 'r' };
@@ -94,6 +96,7 @@ export function zigbeeDriver({
       device,
       definition,
       capabilities,
+      colour,
       name,
       kind,
       values: {},
@@ -121,8 +124,11 @@ export function zigbeeDriver({
           : null;
       }
       if (color && (state.kelvin || color.access === 'r')) state.color = kelvinToHex(state.kelvin ?? 2700);
-      else if (color)
-        state.color = values.color?.x === undefined ? null : xyToHex(values.color.x, values.color.y);
+      else if (color) {
+        const { x, y, hue, saturation } = values.color ?? {};
+        if (bulb.colour === 'color_hs') state.color = hue === undefined ? null : hsToHex(hue, saturation);
+        else state.color = x === undefined ? null : xyToHex(x, y);
+      }
       if (capabilities.occupied) state.occupied = values.occupancy ?? null;
       if (capabilities.illuminance) state.illuminance = values.illuminance ?? null;
     }
@@ -206,7 +212,8 @@ export function zigbeeDriver({
       if (change.brightness !== undefined)
         Object.assign(message, { state: message.state ?? null, brightness: level });
       if (change.kelvin !== undefined) message.color_temp = Math.round(1e6 / change.kelvin);
-      if (change.color !== undefined) message.color = hexToXy(change.color);
+      const hs = bulbs.get(id)?.colour === 'color_hs';
+      if (change.color !== undefined) message.color = hs ? hexToHs(change.color) : hexToXy(change.color);
     }
     await ask(id, async (bulb) => {
       const used = new Set(); // one converter sends power and brightness together, another white or colour
