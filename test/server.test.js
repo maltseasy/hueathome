@@ -256,6 +256,10 @@ test('a presence sensor switches a light on when someone comes, and off only aft
   sees(false);
   await wait(100);
   sees(true); // back before the time is up
+  await wait(100);
+  sees(false);
+  await wait(100);
+  sees(true); // lost and found again: the same visit, so nothing runs twice
   await wait(500);
   assert.deepEqual(
     bridge.puts.map((put) => put.body.on),

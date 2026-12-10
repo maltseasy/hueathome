@@ -10,6 +10,7 @@ export function createAutomations({ home, log }) {
   const jobs = new Map(); // automation id -> its croner job
   const waiting = new Map(); // automation id -> the timer of a sensor automation that is counting down
   const occupied = new Map(); // sensor id -> what it last reported
+  const acted = new Map(); // sensor id -> the reading its automations last ran for
 
   function schedule(automation) {
     jobs.get(automation.id)?.stop();
@@ -37,10 +38,17 @@ export function createAutomations({ home, log }) {
     const before = occupied.get(id);
     occupied.set(id, now);
     if (before === undefined || before === now) return; // the first report after a start switches nothing
-    for (const automation of data.automations.filter((each) => each.when.sensor === id)) {
+    const mine = data.automations.filter((each) => each.when.sensor === id);
+    // A sensor loses and finds a person within one visit. What ran for a reading does not run again until
+    // something has run for the other one, when there is anything for the other one.
+    const again = acted.get(id) === now && mine.some((each) => each.enabled && each.when.occupied !== now);
+    for (const automation of mine) {
       clearTimeout(waiting.get(automation.id));
-      if (!automation.enabled || automation.when.occupied !== now) continue;
-      const ring = () => run(automation).catch((err) => log.error(err, 'Automation failed'));
+      if (!automation.enabled || automation.when.occupied !== now || again) continue;
+      const ring = () => {
+        acted.set(id, now);
+        return run(automation).catch((err) => log.error(err, 'Automation failed'));
+      };
       waiting.set(automation.id, setTimeout(ring, automation.when.forMs ?? 0));
     }
   }
