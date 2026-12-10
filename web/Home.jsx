@@ -1,7 +1,8 @@
 import { ActionIcon, Group, SimpleGrid, Stack, Text, Title, UnstyledButton } from '@mantine/core';
+import { IconBulb, IconBulbFilled, IconChevronLeft, IconDots, IconUser } from '@tabler/icons-react';
 import { act, isLit, sees } from './api.js';
 import { Level, Power, useTap } from './controls.jsx';
-import { cx, glowing, Icon } from './look.jsx';
+import { cx, glowing } from './look.jsx';
 
 const isLight = (device) => device.kind !== 'sensor';
 const level = (lit) =>
@@ -19,7 +20,7 @@ function count(lights) {
 function Presence({ sensor, open }) {
   return (
     <UnstyledButton className="chip" mt={8} data-control onClick={() => open({ device: sensor.id })}>
-      <Icon name="person" size={14} />
+      <IconUser size={14} />
       {sees(sensor)}
     </UnstyledButton>
   );
@@ -68,7 +69,7 @@ function LightCard({ device, open }) {
   return (
     <div {...look} {...tap} className={cx(look.className, 'small', !device.reachable && 'away')}>
       <Group justify="space-between" wrap="nowrap" mb={10}>
-        <Icon name="bulb" size={24} />
+        {lit ? <IconBulbFilled size={24} /> : <IconBulb size={24} />}
         <Power name={device.name} on={lit} disabled={!device.reachable} onSend={(on) => set({ on })} />
       </Group>
       <Text fw={650} lh={1.2} lineClamp={2}>
@@ -159,7 +160,7 @@ export function Room({ snap, id, open, back }) {
     <Stack gap="sm">
       <Group justify="space-between" mt="xs">
         <ActionIcon variant="subtle" color="gray" size="xl" radius="xl" aria-label="Back" onClick={back}>
-          <Icon name="back" />
+          <IconChevronLeft />
         </ActionIcon>
         {room && (
           <ActionIcon
@@ -170,7 +171,7 @@ export function Room({ snap, id, open, back }) {
             aria-label={`More for ${room.name}`}
             onClick={() => open({ group: id })}
           >
-            <Icon name="more" />
+            <IconDots />
           </ActionIcon>
         )}
       </Group>

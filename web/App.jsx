@@ -1,15 +1,15 @@
 import { Center, Container, Loader, UnstyledButton } from '@mantine/core';
 import { useHash } from '@mantine/hooks';
-import { useRef, useState } from 'react';
+import { IconAdjustmentsHorizontal, IconClock, IconHome } from '@tabler/icons-react';
+import { createElement, useRef, useState } from 'react';
 import { useLive } from './api.js';
 import { Automations } from './Automations.jsx';
 import { Home, Room } from './Home.jsx';
 import { LightSheet } from './LightSheet.jsx';
-import { Icon } from './look.jsx';
 import { Settings } from './Settings.jsx';
 
 const TABS = { home: 'Home', automations: 'Automations', settings: 'Settings' };
-const ICONS = { home: 'home', automations: 'clock', settings: 'settings' };
+const ICONS = { home: IconHome, automations: IconClock, settings: IconAdjustmentsHorizontal };
 
 /** The page: three tabs, a room's own view at `#room/<id>`, and the one sheet over them. */
 export function App() {
@@ -44,7 +44,7 @@ export function App() {
             aria-current={key === tab ? 'page' : undefined}
             onClick={() => setHash(key)}
           >
-            <Icon name={ICONS[key]} />
+            {createElement(ICONS[key], { size: 22 })}
             {label}
           </UnstyledButton>
         ))}
