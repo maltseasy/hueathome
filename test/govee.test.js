@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { frame, goveeDriver } from '../src/drivers/govee.js';
+import { fakeLamp, until } from './fakes.js';
+
+const LAMP = 'AA:BB:CC:DD:EE:FF:00:11';
+const log = { info() {}, warn() {} };
+
+/** The driver with a fake lamp it has just found; `seen` holds the latest report of each device by name. */
+async function foundLamp(t) {
+  const lamp = await fakeLamp();
+  const config = {};
+  const driver = goveeDriver({ config, save() {}, log, net: lamp.net });
+  const seen = {};
+  await driver.start(
+    (sightings) => sightings.forEach((each) => (seen[each.name] = each)),
+    () => {},
+  );
+  t.after(() => (driver.stop(), lamp.close()));
+  await driver.actions.scan({});
+  await until(() => seen['Floor lamp']?.reachable);
+  return { lamp, driver, seen, config };
+}
+
+test('a frame is 20 bytes ending in the XOR of the rest', () => {
+  const bytes = [...Buffer.from(frame(0x30, 0x01, 0x01), 'base64')];
+  assert.deepEqual(
+    [bytes.length, ...bytes.slice(0, 4), bytes[19]],
+    [20, 0x33, 0x30, 0x01, 0x01, 0x33 ^ 0x30],
+  );
+});
+
+test('looking for lamps finds the floor lamp with its three parts, as the lamp reports itself', async (t) => {
+  const { seen, driver, config } = await foundLamp(t);
+  assert.deepEqual(Object.keys(seen), [
+    'Floor lamp',
+    'Floor lamp ripple',
+    'Floor lamp ring',
+    'Floor lamp lower light',
+  ]);
+  assert.deepEqual([seen['Floor lamp'].state.on, seen['Floor lamp'].state.brightness], [true, 70]);
+  assert.deepEqual(
+    [seen['Floor lamp ring'].parent, seen['Floor lamp ring'].nativeId],
+    [LAMP, `${LAMP}/ring`],
+  );
+  assert.equal(driver.status().status, 'ok');
+  assert.equal(config.govee.lamps[0].ip, '127.0.0.1');
+});
+
+test('lighting the ripple as the third part drops the lower light, then sends all the ripple shows', async (t) => {
+  const { lamp, driver, seen } = await foundLamp(t);
+  await driver.set(`${LAMP}/ripple`, { on: true, color: '#ff0000', brightness: 40 });
+  await until(() => lamp.frames().length === 6);
+  assert.deepEqual(lamp.frames(), [
+    '1 1', // lamp on
+    '48 3', // lower light off
+    '48 1 1', // ripple on
+    '5 44 1 1 255', // ripple red
+    '5 44 1 2 40', // ripple brightness
+    '5 44 1 3 50', // ripple speed
+  ]);
+  assert.deepEqual(
+    [seen['Floor lamp lower light'].state.on, seen['Floor lamp ripple'].state.color],
+    [false, '#ff0000'],
+  );
+});
+
+test('a white for the lamp goes to its lit parts, within what the lamp can show', async (t) => {
+  const { lamp, driver, seen } = await foundLamp(t);
+  await driver.set(LAMP, { kelvin: 2700, brightness: 30 });
+  await until(() => lamp.frames().length === 2);
+  assert.deepEqual(lamp.got[0], { cmd: 'brightness', data: { value: 30 } });
+  assert.deepEqual(
+    lamp.frames().map((bytes) => bytes.split(' ').slice(0, 4).join(' ')),
+    ['5 44 2 1', '5 44 3 1'],
+  );
+  assert.deepEqual(
+    [seen['Floor lamp ring'].state.kelvin, seen['Floor lamp lower light'].state.kelvin],
+    [2700, 2700],
+  );
+  await driver.set(LAMP, { effect: 'rainbow' });
+  await until(() => lamp.frames().at(-1) === '5 4 3');
+  assert.equal(seen['Floor lamp'].state.effect, 'rainbow');
+});
+
+test('a lamp that is not looked for is not taken', async (t) => {
+  const lamp = await fakeLamp();
+  const config = {};
+  const driver = goveeDriver({ config, save() {}, log, net: lamp.net });
+  await driver.start(
+    () => {},
+    () => {},
+  );
+  t.after(() => (driver.stop(), lamp.close()));
+  await new Promise((resolve) => setTimeout(resolve, 400)); // the scan at start has been answered by now
+  assert.deepEqual([config.govee.lamps, driver.status().status], [[], 'setup']);
+});
