@@ -1,9 +1,13 @@
-import { Badge, Button, Group, Paper, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Button, Group, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useState } from 'react';
 import { call } from './api.js';
 import { Confirm } from './controls.jsx';
 
-const STATUS_COLORS = { ok: 'green', setup: 'yellow', unreachable: 'red' };
+const STATUS = {
+  ok: ['#34c759', 'Working'],
+  setup: ['#ffb01c', 'Needs setting up'],
+  unreachable: ['#ff453a', 'Not answering'],
+};
 
 /** One driver: whether it works, what to do if not, and the things it can do right now. */
 function Integration({ integration }) {
@@ -11,12 +15,20 @@ function Integration({ integration }) {
   const run = (action) =>
     call('POST', `/integrations/${integration.id}/${action.name}`, action.fields ? fields : {});
   return (
-    <Paper withBorder p="sm" radius="md">
+    <div className="card" style={{ cursor: 'default' }}>
       <Group justify="space-between">
-        <Text fw={600}>{integration.name}</Text>
-        <Badge color={STATUS_COLORS[integration.status]}>{integration.status}</Badge>
+        <Text fw={650} fz="lg">
+          {integration.name}
+        </Text>
+        <Text className="chip" style={{ color: STATUS[integration.status][0] }}>
+          {STATUS[integration.status][1]}
+        </Text>
       </Group>
-      {integration.message && <Text size="sm">{integration.message}</Text>}
+      {integration.message && (
+        <Text size="sm" mt={4}>
+          {integration.message}
+        </Text>
+      )}
       <Group mt="xs" align="end">
         {integration.actions.flatMap((action) => [
           ...(action.fields ?? []).map((field) => (
@@ -32,13 +44,13 @@ function Integration({ integration }) {
               {action.label}
             </Confirm>
           ) : (
-            <Button key={action.name} variant="light" onClick={() => run(action)}>
+            <Button key={action.name} variant="default" onClick={() => run(action)}>
               {action.label}
             </Button>
           ),
         ])}
       </Group>
-    </Paper>
+    </div>
   );
 }
 
@@ -46,12 +58,16 @@ export function Settings({ snap, open }) {
   const [name, setName] = useState('');
   const add = () => call('POST', '/groups', { name: name.trim() }).then(() => setName(''));
   return (
-    <Stack>
-      <Title order={4}>Integrations</Title>
+    <Stack gap="sm">
+      <Title order={1} mt="xs" mb={4}>
+        Settings
+      </Title>
       {snap.integrations.map((integration) => (
         <Integration key={integration.id} integration={integration} />
       ))}
-      <Title order={4}>Rooms</Title>
+      <Title order={3} mt="md">
+        Rooms
+      </Title>
       <Group gap="xs">
         {snap.groups.map((group) => (
           <Button key={group.id} variant="default" onClick={() => open({ group: group.id })}>

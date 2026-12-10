@@ -1,110 +1,193 @@
-import {
-  ActionIcon,
-  Group,
-  Paper,
-  SimpleGrid,
-  Stack,
-  Switch,
-  Text,
-  Title,
-  UnstyledButton,
-} from '@mantine/core';
-import { act, isLit } from './api.js';
-import { Level } from './controls.jsx';
+import { ActionIcon, Group, SimpleGrid, Stack, Text, Title, UnstyledButton } from '@mantine/core';
+import { act, isLit, sees } from './api.js';
+import { Level, Power, useTap } from './controls.jsx';
+import { cx, glowing, Icon } from './look.jsx';
 
-const More = ({ name, onClick }) => (
-  <ActionIcon variant="subtle" color="gray" aria-label={`More for ${name}`} onClick={onClick}>
-    …
-  </ActionIcon>
-);
+const isLight = (device) => device.kind !== 'sensor';
+const level = (lit) =>
+  Math.round(lit.reduce((sum, light) => sum + (light.state.brightness ?? 100), 0) / (lit.length || 1));
 
-/** One light: tap its name to switch it, "…" for everything else. */
-function Tile({ device, open }) {
-  const lit = isLit(device);
-  const tint = `color-mix(in srgb, ${device.state.color ?? '#ffd9a0'} 55%, var(--mantine-color-body))`;
-  const { occupied } = device.state;
-  const shows = [
-    device.capabilities.on && (lit ? `${device.state.brightness ?? 100}%` : 'Off'),
-    typeof occupied === 'boolean' && (occupied ? 'Someone here' : 'No one here'),
-  ];
-  const status = device.reachable ? shows.filter(Boolean).join(' · ') : 'Not answering';
-  const style = { opacity: device.reachable ? 1 : 0.5, background: lit ? tint : undefined };
+/** "Off", "On", "All 3 on" or "2 of 5 on". */
+function count(lights) {
+  const on = lights.filter(isLit).length;
+  if (on === 0) return 'Off';
+  if (on < lights.length) return `${on} of ${lights.length} on`;
+  return on === 1 ? 'On' : `All ${on} on`;
+}
+
+/** What a room's sensor sees. A tap opens the sensor, where its room's presence rules are. */
+function Presence({ sensor, open }) {
   return (
-    <Paper withBorder p="xs" radius="md" style={style}>
-      <UnstyledButton w="100%" mih={44} onClick={() => act({ device: device.id, set: { on: !lit } })}>
-        <Text fw={600} lineClamp={2} lh={1.25}>
-          {device.name}
-        </Text>
-      </UnstyledButton>
-      <Group wrap="nowrap" gap={4}>
-        <Text size="xs" flex={1}>
-          {status}
-        </Text>
-        <More name={device.name} onClick={() => open({ device: device.id })} />
+    <UnstyledButton className="chip" mt={8} data-control onClick={() => open({ device: sensor.id })}>
+      <Icon name="person" size={14} />
+      {sees(sensor)}
+    </UnstyledButton>
+  );
+}
+
+/** A room, or all lights, as one card: what is on in it, its switch and its brightness. A tap opens it. */
+function RoomCard({ id, name, devices, onOpen, open }) {
+  const lights = devices.filter(isLight);
+  const lit = lights.filter(isLit);
+  const set = (change) => act({ group: id, set: change });
+  const away = lights.length > 0 && lights.every((light) => !light.reachable);
+  const look = glowing(lit);
+  const tap = useTap(onOpen);
+  return (
+    <div {...look} {...tap}>
+      <Group justify="space-between" wrap="nowrap" align="flex-start">
+        <div>
+          <Text fw={750} fz={22} lh={1.2}>
+            {name}
+          </Text>
+          <Text fz="sm" opacity={0.75}>
+            {away ? 'Not answering' : count(lights)}
+          </Text>
+          {devices
+            .filter((device) => !isLight(device))
+            .map((sensor) => (
+              <Presence key={sensor.id} sensor={sensor} open={open} />
+            ))}
+        </div>
+        <Power size="lg" name={name} on={lit.length > 0} disabled={away} onSend={(on) => set({ on })} />
       </Group>
+      {lit.length > 0 && (
+        <Level mt="lg" min={1} max={100} value={level(lit)} onSend={(brightness) => set({ brightness })} />
+      )}
+    </div>
+  );
+}
+
+/** One light as a card: its switch and brightness on it, everything else behind a tap. */
+function LightCard({ device, open }) {
+  const lit = isLit(device);
+  const look = glowing([device]);
+  const status = !device.reachable ? 'Not answering' : lit ? `${device.state.brightness ?? 100}%` : 'Off';
+  const set = (change) => act({ device: device.id, set: change });
+  const tap = useTap(() => open({ device: device.id }));
+  return (
+    <div {...look} {...tap} className={cx(look.className, 'small', !device.reachable && 'away')}>
+      <Group justify="space-between" wrap="nowrap" mb={10}>
+        <Icon name="bulb" size={24} />
+        <Power name={device.name} on={lit} disabled={!device.reachable} onSend={(on) => set({ on })} />
+      </Group>
+      <Text fw={650} lh={1.2} lineClamp={2}>
+        {device.name}
+      </Text>
+      <Text fz="xs" opacity={0.75}>
+        {status}
+      </Text>
       {lit && device.capabilities.brightness && (
         <Level
+          mt={10}
           min={1}
           max={100}
           value={device.state.brightness}
-          onSend={(brightness) => act({ device: device.id, set: { brightness } })}
+          onSend={(brightness) => set({ brightness })}
         />
       )}
-    </Paper>
+    </div>
   );
 }
 
-/** A room, `all` or the lights in no room: its switch and brightness, then its lights. */
-function Section({ id, name, lights, tiles = true, open }) {
-  const lit = lights.filter(isLit);
-  const set = (change) => act({ group: id, set: change });
-  const brightness = Math.round(
-    lit.reduce((sum, device) => sum + (device.state.brightness ?? 100), 0) / (lit.length || 1),
-  );
-  return (
-    <Paper withBorder p="sm" radius="lg">
-      <Group justify="space-between" mb="xs">
-        <Title order={4}>{name}</Title>
-        {id && (
-          <Group gap="xs">
-            <Switch
-              size="lg"
-              checked={lit.length > 0}
-              onChange={(event) => set({ on: event.currentTarget.checked })}
-              aria-label={name}
-            />
-            <More name={name} onClick={() => open({ group: id })} />
-          </Group>
-        )}
-      </Group>
-      <Stack gap="xs">
-        {id && lit.length > 0 && (
-          <Level min={1} max={100} value={brightness} onSend={(value) => set({ brightness: value })} />
-        )}
-        {tiles && (
-          <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="xs">
-            {lights.map((device) => (
-              <Tile key={device.id} device={device} open={open} />
-            ))}
-          </SimpleGrid>
-        )}
-      </Stack>
-    </Paper>
-  );
-}
+const Lights = ({ devices, open }) => (
+  <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="sm">
+    {devices.filter(isLight).map((device) => (
+      <LightCard key={device.id} device={device} open={open} />
+    ))}
+  </SimpleGrid>
+);
 
-export function Home({ snap, open }) {
+/** Every room that has something in it as a card, then whatever is in no room. */
+export function Home({ snap, open, go }) {
   const tops = snap.devices.filter((device) => !device.parent);
   const of = (room) => tops.filter((device) => room.deviceIds.includes(device.id));
-  const roomless = tops.filter((device) => !snap.groups.some((room) => room.deviceIds.includes(device.id)));
-  const lights = tops.filter((device) => device.kind === 'light');
+  const loose = tops.filter((device) => !snap.groups.some((room) => room.deviceIds.includes(device.id)));
+  const all = tops.filter((device) => device.kind === 'light');
   return (
-    <Stack>
-      <Section id="all" name="All lights" lights={lights} tiles={false} open={open} />
-      {snap.groups.map((room) => (
-        <Section key={room.id} id={room.id} name={room.name} lights={of(room)} open={open} />
-      ))}
-      {roomless.length > 0 && <Section name="Other lights" lights={roomless} open={open} />}
+    <Stack gap="sm">
+      <Group justify="space-between" mt="xs" mb={4}>
+        <Title order={1}>Home</Title>
+        <Group gap="sm">
+          <UnstyledButton fz="sm" fw={600} c="dimmed" onClick={() => open({ group: 'all' })}>
+            {all.some(isLit) ? count(all) : 'All off'}
+          </UnstyledButton>
+          <Power
+            size="lg"
+            name="All lights"
+            on={all.some(isLit)}
+            onSend={(on) => act({ group: 'all', set: { on } })}
+          />
+        </Group>
+      </Group>
+      {snap.groups
+        .filter((room) => of(room).length > 0)
+        .map((room) => (
+          <RoomCard
+            key={room.id}
+            id={room.id}
+            name={room.name}
+            devices={of(room)}
+            onOpen={() => go(`room/${room.id}`)}
+            open={open}
+          />
+        ))}
+      {loose.length > 0 && (
+        <>
+          <Text fw={650} mt="md" c="dimmed">
+            Not in a room
+          </Text>
+          <Group gap="xs">
+            {loose
+              .filter((device) => !isLight(device))
+              .map((sensor) => (
+                <Presence key={sensor.id} sensor={sensor} open={open} />
+              ))}
+          </Group>
+          <Lights devices={loose} open={open} />
+        </>
+      )}
+    </Stack>
+  );
+}
+
+/** One room: its card, then each of its lights. */
+export function Room({ snap, id, open, back }) {
+  const room = snap.groups.find((group) => group.id === id);
+  const devices = snap.devices.filter((device) => room?.deviceIds.includes(device.id));
+  return (
+    <Stack gap="sm">
+      <Group justify="space-between" mt="xs">
+        <ActionIcon variant="subtle" color="gray" size="xl" radius="xl" aria-label="Back" onClick={back}>
+          <Icon name="back" />
+        </ActionIcon>
+        {room && (
+          <ActionIcon
+            variant="subtle"
+            color="gray"
+            size="xl"
+            radius="xl"
+            aria-label={`More for ${room.name}`}
+            onClick={() => open({ group: id })}
+          >
+            <Icon name="more" />
+          </ActionIcon>
+        )}
+      </Group>
+      {room ? (
+        <>
+          <RoomCard
+            id={id}
+            name={room.name}
+            devices={devices}
+            onOpen={() => open({ group: id })}
+            open={open}
+          />
+          <Lights devices={devices} open={open} />
+        </>
+      ) : (
+        <Text c="dimmed">This room is gone.</Text>
+      )}
     </Stack>
   );
 }

@@ -1,0 +1,98 @@
+/* The page's own look, on top of Mantine: near-black, large rounded cards that glow with their lights. */
+:root {
+  --page: #f3f3f5;
+  --edge: rgb(0 0 0 / 7%);
+}
+:root[data-mantine-color-scheme='dark'] {
+  --page: var(--mantine-color-dark-9);
+  --edge: rgb(255 255 255 / 7%);
+}
+body {
+  background: var(--page);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.card {
+  display: block;
+  width: 100%;
+  padding: 16px;
+  border-radius: 24px;
+  background: var(--mantine-color-body);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  transition: background 0.4s ease;
+  cursor: pointer;
+}
+.card.small {
+  min-height: 136px;
+  padding: 14px;
+  border-radius: 20px;
+}
+.card.away {
+  opacity: 0.45;
+}
+/* A lit card is its lights' colours; everything on it is drawn in an ink that reads on them. */
+.card.lit {
+  color: var(--ink);
+  box-shadow: none;
+}
+.card.lit .mantine-Slider-root {
+  --slider-color: var(--ink);
+  --slider-track-bg: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+.card.lit .mantine-Slider-thumb {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+.card.lit .mantine-Switch-root {
+  --switch-color: var(--ink);
+}
+.card.lit .mantine-Switch-thumb {
+  --switch-thumb-bg: var(--paper);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px 3px 7px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 600;
+  background: color-mix(in srgb, currentcolor 14%, transparent);
+}
+
+/* The warmth slider shows what it sets. */
+.warmth .mantine-Slider-track::before {
+  background: linear-gradient(90deg, #ff9f46, #ffe2c2, #dbe8ff);
+}
+.warmth .mantine-Slider-bar {
+  background: transparent;
+}
+
+.tabs {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--edge);
+  background: color-mix(in srgb, var(--page) 82%, transparent);
+  backdrop-filter: blur(18px);
+}
+.tabs button {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  max-width: 180px;
+  padding: 10px 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mantine-color-dimmed);
+}
+.tabs button[aria-current] {
+  color: var(--mantine-color-text);
+}

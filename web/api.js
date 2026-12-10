@@ -27,6 +27,13 @@ export async function act(action) {
 
 export const isLit = (device) => device.reachable && device.state.on === true;
 
+/** What a presence sensor sees, in words. */
+export function sees({ reachable, state }) {
+  if (!reachable) return 'Sensor not answering';
+  if (typeof state.occupied !== 'boolean') return 'No reading yet';
+  return state.occupied ? 'Someone here' : 'Empty';
+}
+
 /** Everything the server knows, kept current from its event stream (which resends it all on reconnect). */
 export function useLive() {
   const [snap, setSnap] = useState(null);

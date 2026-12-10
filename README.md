@@ -2,8 +2,9 @@
 
 Home lights from any phone or computer on your tailnet or home network. A small Node server on a Mac at
 home talks to a Philips Hue Bridge, Govee lamps (LAN API) and Zigbee bulbs on a USB stick, and serves one
-page: rooms, power, brightness, white and colour, and automations (a time, a timer, a presence sensor). The
-page updates live when a light changes, wherever it was changed from.
+page: a card per room, a card per light inside it, power, brightness, white and colour, automations (a
+time, a timer) and rooms that follow a presence sensor. The page updates live when a light changes,
+wherever it was changed from.
 
 The server keeps its own names, rooms and ids in `data/home.json`; keys stay in `data/config.json`.
 
@@ -42,8 +43,10 @@ Everything is in the **Settings** tab.
 - **Zigbee** (made for a SONOFF Dongle Plus MG24): start the server with `ZIGBEE_PORT=/dev/cu.usbserial-…`,
   tap **Add a device** and put the bulb in pairing mode. The network's key is made once and kept in
   `data/config.json`; keep a copy of `data/` and the bulbs never need pairing again. A bulb moved from the
-  bridge to the stick keeps its name, room and id. A presence sensor joins the same way: its tile shows
-  whether someone is there, and an automation can run when it sees someone, or no one for some minutes.
+  bridge to the stick keeps its name, room and id. A presence sensor joins the same way. Tap it and choose the
+  room it watches: the room's card then says whether someone is there, and the sensor's sheet sets
+  whether the room switches on when someone comes in (always, or between two times) and after how many
+  minutes without anyone it switches off.
 - **ESPHome** (made for a single-colour strip on an ESP32-C3): the board needs `web_server:` in its YAML.
   Type its address (its name ending in `.local`, or its IP address) and tap **Add a board**. Its lights
   show with power and brightness; colour strips, switches and sensors are not read.
@@ -65,6 +68,10 @@ The page uses `/api/v1`, and so can anything else on the network.
 `transitionMs`. A group is a room's id, or `all`. Changing a light that is
 off answers 409 unless the change says `on`; in a group such lights are left alone. Errors are
 `{error: {code, message, field?}}`.
+
+A room may carry `presence: {on, from, to, offAfterMs}`: `on` switches the room on when its sensor (a
+device of `kind: "sensor"` among its `deviceIds`) sees someone, between `from` and `to` (`"HH:MM"`, or
+both `null` for always); `offAfterMs` switches it off after that long without anyone (`null` for never).
 
 ## Development
 

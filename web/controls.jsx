@@ -1,6 +1,29 @@
-import { Button, Slider, Text, TextInput } from '@mantine/core';
+import { Button, Slider, Switch, Text, TextInput } from '@mantine/core';
 import { useThrottledCallback } from '@mantine/hooks';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+
+/** A card opens on a tap, but not on one that began on a `data-control`: a slider let go of outside itself
+ *  still clicks its card, and a switch's track clicks twice. */
+export function useTap(open) {
+  const onControl = useRef(false);
+  const inControl = (event) => Boolean(event.target.closest('[data-control]'));
+  return {
+    onPointerDown: (event) => {
+      onControl.current = inControl(event);
+    },
+    onClick: (event) => onControl.current || inControl(event) || open(),
+  };
+}
+
+/** A power switch that can sit on a card. */
+export function Power({ name, on, onSend, ...props }) {
+  const send = (event) => onSend(event.currentTarget.checked);
+  return (
+    <div data-control>
+      <Switch checked={on} onChange={send} aria-label={name} {...props} />
+    </div>
+  );
+}
 
 /** A control shows what the finger set for a moment, then the server's value again. */
 export function useHeld(value) {
@@ -14,7 +37,7 @@ export function useHeld(value) {
 }
 
 /** A slider that follows the finger and sends about five values a second while it moves. */
-export function Level({ label, value, onSend, ...props }) {
+export function Level({ label, value, onSend, className, ...props }) {
   const [shown, hold] = useHeld(value ?? props.min);
   const send = useThrottledCallback(onSend, 200);
   const move = (next) => {
@@ -22,15 +45,19 @@ export function Level({ label, value, onSend, ...props }) {
     send(next);
   };
   return (
-    <div>
-      {label && <Text size="sm">{label}</Text>}
-      <Slider value={shown} onChange={move} size="lg" {...props} />
+    <div className={className} data-control>
+      {label && (
+        <Text size="sm" fw={500} mb={6}>
+          {label}
+        </Text>
+      )}
+      <Slider value={shown} onChange={move} size={10} thumbSize={24} label={null} {...props} />
     </div>
   );
 }
 
 /** A button that asks once more before it acts. */
-export function Confirm({ onConfirm, children }) {
+export function Confirm({ onConfirm, children, ...props }) {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     if (!armed) return undefined;
@@ -40,8 +67,10 @@ export function Confirm({ onConfirm, children }) {
   return (
     <Button
       color="red"
-      variant={armed ? 'filled' : 'subtle'}
+      variant={armed ? 'filled' : 'default'}
+      c={armed ? undefined : 'red.6'}
       onClick={() => (armed ? onConfirm() : setArmed(true))}
+      {...props}
     >
       {armed ? 'Tap again to confirm' : children}
     </Button>

@@ -3,7 +3,7 @@
 Home lighting on a Mac: a Node server talks to a Hue bridge, Govee LAN lamps and Zigbee bulbs on a USB
 stick, and serves a React page to the tailnet and the home network. Hobby project.
 
-**Keep it small, and use libraries.** The whole source is about 2,400 lines. Never hand-write what a
+**Keep it small, and use libraries.** The whole source is about 2,850 lines. Never hand-write what a
 library already does (HTTP, validation, storage, scheduling, colour, queues, UI components). Scenes, colour
 loops, zones and sunrise/sunset automations were removed on 2026-12-10 because nothing had ever used them:
 do not bring a feature back, or add one, before someone needs it.
@@ -27,14 +27,14 @@ Node 24 only (`PATH=/opt/homebrew/opt/node@24/bin:$PATH`): the Zigbee packages n
 ```
 src/main.js          buildApp: Fastify, the two lowdb files, the drivers; run directly, it listens
 src/home.js          everything the server owns: devices (ids, names), rooms, actions
-src/automations.js   automations: a time (croner), a timer or a presence sensor
+src/automations.js   automations: a time (croner) or a timer; and rooms that follow their presence sensor
 src/api.js           /api/v1: zod schemas, the routes, the event stream, the Host/Origin guard
 src/color.js         colour maths (chroma-js) and `fail`, the error a request answers with
 src/drivers/hue.js   the bridge's v2 API over verified TLS (undici), its event stream (eventsource)
 src/drivers/govee.js the LAN API over UDP: scans, status polling, the lamp's parts and their frames
 src/drivers/zigbee.js zigbee-herdsman and its converters on the stick; loaded only with ZIGBEE_PORT
 src/drivers/esphome.js ESPHome boards by their web server: its event stream, and requests for commands
-web/                 the page: React + Mantine, built by Vite. Home, LightSheet, Automations, Settings
+web/                 the page: React + Mantine, built by Vite. Home, LightSheet, Automations, Settings, look
 scripts/service.js   the launchd login service
 test/                the server against fakes (test/fakes.js): bridge, lamp, Zigbee controller, ESPHome board
 ```
@@ -53,8 +53,14 @@ test/                the server against fakes (test/fakes.js): bridge, lamp, Zig
 - **Logging** is how a headless server gets diagnosed. Use the given `log` (pino):
   `log.info({ device }, 'Short fixed sentence')`. Log a transition once, never once per retry. Never log
   the bridge key or the Zigbee network key.
-- **The page is for fingers first**: tap a tile's name for power, sliders send while dragging (throttled),
-  everything else is in the sheet behind "…", removing sits behind a second tap. British spelling.
+- **A presence sensor** (a device that reports `occupied`) is `kind: 'sensor'`, also one with a night
+  light. It sits in a room's `deviceIds`; a room's commands skip it. What the room does with it is the
+  room's `presence` (`{on, from, to, offAfterMs}`), run by `automations.js`. Presence switches on once
+  per visit and never undoes what a hand switched off during it.
+- **The page is for fingers first**: Home is a card per room, a room opens to a card per light. A card
+  glows with its lights' colours (`look.jsx`); its switch is power, its slider sends while dragging
+  (throttled), a tap on it opens the room or the sheet. A sensor shows as a chip on its room; its sheet
+  holds the room's presence rule. Removing sits behind a second tap. British spelling.
 
 ## Testing
 
