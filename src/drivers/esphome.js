@@ -3,9 +3,8 @@ import { Agent, fetch } from 'undici';
 import { fail } from '../color.js';
 
 const REQUEST_MS = 5000;
-const WATCH_MS = 10_000;
-/** A board sends a ping every ten seconds; one silent for this long has lost power or Wi-Fi. */
-const AWAY_MS = 35_000;
+/** How often a board sends a ping, and how often here is looked whether it did. */
+const PING_MS = 10_000;
 /** A `.local` name resolves in milliseconds when only IPv4 is asked for, and in five seconds otherwise. */
 const ipv4 = new Agent({ connect: { family: 4 } });
 const HOST = /^([a-z0-9-]+\.local|(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))(\.\d{1,3}){2})$/;
@@ -22,7 +21,7 @@ const PERCENT = { type: 'number', min: 1, max: 100, unit: '%' };
  * stream for live state, plain requests for commands. Lights only, with power and brightness.
  * `config.esphome.boards` holds each board's address.
  */
-export function esphomeDriver({ config, save, log }) {
+export function esphomeDriver({ config, save, log, pingMs = PING_MS }) {
   const boards = (config.esphome ??= { boards: [] }).boards;
   const links = new Map(); // host -> { stream, heard, up, title, lights: entity id -> what the board last said }
   let report, changed, watch;
@@ -85,10 +84,11 @@ export function esphomeDriver({ config, save, log }) {
 
   function check() {
     for (const [host, link] of links) {
-      if (link.up && Date.now() - link.heard > AWAY_MS) {
-        mark(host, link, false);
-        listen(host); // a board that lost power leaves its connection open and silent
-      } else if (link.stream.readyState === EventSource.CLOSED) listen(host); // gave up on an HTTP error
+      const silent = Date.now() - link.heard;
+      if (link.up && silent > pingMs * 4.5) mark(host, link, false);
+      // On weak Wi-Fi a connection stalls while the board is there: a new one mostly answers within a second.
+      // One that lost its power leaves its connection open and silent too; CLOSED gave up on an HTTP error.
+      if (silent > pingMs * 2.5 || link.stream.readyState === EventSource.CLOSED) listen(host);
     }
   }
 
@@ -151,7 +151,7 @@ export function esphomeDriver({ config, save, log }) {
     async start(onReport, onChanged) {
       [report, changed] = [onReport, onChanged];
       for (const { host } of boards) listen(host);
-      watch = setInterval(check, WATCH_MS);
+      watch = setInterval(check, pingMs);
     },
     async stop() {
       clearInterval(watch);

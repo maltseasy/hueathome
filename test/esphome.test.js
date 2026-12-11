@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { esphomeDriver } from '../src/drivers/esphome.js';
-import { fakeBoard, until } from './fakes.js';
+import { fakeBoard, until, wait } from './fakes.js';
 
 const log = { info() {}, warn() {}, debug() {} };
 
@@ -28,4 +28,22 @@ test("a board's light shows in percent, and changes go out in the board's own sc
   ]);
   await until(() => seen.state.on === false);
   assert.deepEqual([seen.state.brightness, driver.status().status], [40, 'ok']);
+});
+
+test('a board whose connection stalls is asked again before it is called away', async (t) => {
+  const board = await fakeBoard(); // pings once on each connection, then never again
+  const config = { esphome: { boards: [{ host: board.host }] } };
+  const driver = esphomeDriver({ config, save() {}, log, pingMs: 60 });
+  const reachable = [];
+  await driver.start(
+    ([light]) => reachable.push(light.reachable),
+    () => {},
+  );
+  t.after(() => (driver.stop(), board.close()));
+  await until(() => reachable.at(-1));
+  const before = reachable.length;
+  await wait(60 * 12);
+  assert.ok(!reachable.slice(before).includes(false), 'it was called away while it was there');
+  await board.close();
+  await until(() => reachable.at(-1) === false); // and one that is gone still is
 });
