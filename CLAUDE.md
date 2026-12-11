@@ -19,7 +19,7 @@ A change that adds a lot of code needs a reason; say what it is.
 | `npm start`               | Run the server (port 8787). Env: `PORT`, `HOST`, `DATA_DIR`, `LOG_LEVEL`, `MQTT_URL`.  |
 | `npm run build`           | Build the page into `dist/`, which the server serves.                                  |
 | `npm run dev`             | The page with hot reload (Vite), proxying `/api` to port 8787.                         |
-| `npm run demo`            | The server on a fake Hue bridge with rooms, port 8788: no real light is touched.       |
+| `npm run demo`            | The server on fakes with rooms, port 8788: no real light is touched.                   |
 | `npm run check`           | Lint + format check + tests. **Must pass before every commit.**                        |
 | `npm test`                | Tests only. One file: `node --test test/govee.test.js`.                                |
 | `npm run service:install` | Build and run as a macOS login service (launchd). Log: `~/Library/Logs/hueathome.log`. |
@@ -46,15 +46,18 @@ web/                 the page: React + Mantine, built by Vite. Home, Tile, Light
 scripts/service.js   the launchd login services: the server, and Zigbee2MQTT with its first settings
 scripts/demo.js      the server on test/fakes.js with a few rooms: what the iPhone app's UI tests run against
 test/                the server against fakes (test/fakes.js): bridge, lamp, ESPHome board; Zigbee2MQTT is played
-ios/                 the iPhone app (SwiftUI, Swift 6, iOS 18+): Home native, the rest opens the page inside it
+ios/                 the iPhone app (SwiftUI, Swift 6, iOS 18+): all native, over /api/v1, never opens the page
 ```
 
-The iPhone app draws Home itself (rooms, tiles with power and brightness, the sheet with brightness, colour,
-white and a room's lights) and opens the page inside itself for the rest, on a tab by its address
-(`/#automations`, `/#settings`). It leaves sensors and lamp parts out of its tiles, and has no drag-across
-tiles or ring segments yet. Its code belongs to the main actor by default; a closure a framework
-may call from another thread (a dynamic `UIColor`, a `Shape`'s path) must be `@Sendable` and touch nothing
-isolated, because SwiftUI draws off the main thread while something animates.
+The iPhone app is native throughout and follows the page, whose rules (`web/*.jsx`) are its spec: Home (a
+block per room, tiles that glow in their lights' colours and dim by a drag across them, sensor chips with the
+countdown to off, the lights not answering on a line), the sheet (brightness, white, a colour field, a lamp's
+ring segments and parts, effects, a sensor's readings, last hour and reports, presence rules, renaming and
+rooms, the history), Automations and Settings. What the page decides (what a tile says, what a sheet offers,
+how a change merges) is worked out in `ios/HueAtHome/State` and `Model` as pure functions with tests: a rule
+that changes in the page changes there too. Its code belongs to the main actor by default; a closure a
+framework may call from another thread (a dynamic `UIColor`, a `Shape`'s path) must be `@Sendable` and touch
+nothing isolated, because SwiftUI draws off the main thread while something animates.
 
 ## Rules
 
@@ -97,7 +100,7 @@ command to a device, a lost id, a merge that sends the wrong last value, a key i
 change that could break the lights comes with one; a bug fix starts with one that fails. Tests never
 contact real devices or bind the real Govee port. For a visual change, look at the page in a browser at
 phone and desktop widths, light and dark. The iPhone app's tests are not in `npm run check`; with
-`npm run build` done and `npm run demo` (the server on a fake bridge, port 8788) running:
+`npm run demo` (the server on fakes, port 8788) running, whose UI tests leave it as they found it:
 `xcodebuild test -project ios/HueAtHome.xcodeproj -scheme HueAtHome -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ios/build`.
 
 ## Repo hygiene and git
