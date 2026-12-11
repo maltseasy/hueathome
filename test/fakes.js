@@ -41,7 +41,7 @@ const LIGHTS = [
 ];
 
 function resources(lights) {
-  return lights.flatMap(({ id, name, mac, on, brightness, xy }) => [
+  return lights.flatMap(({ id, name, mac, on, brightness, xy, away }) => [
     {
       ...{ id, type: 'light', owner: { rid: `device-${id}` }, on: { on }, dimming: { brightness } },
       color_temperature: {
@@ -56,7 +56,7 @@ function resources(lights) {
       type: 'zigbee_connectivity',
       owner: { rid: `device-${id}` },
       mac_address: mac,
-      status: 'connected',
+      status: away ? 'connectivity_issue' : 'connected',
     },
     {
       ...{ id: `device-${id}`, type: 'device', metadata: { name } },
