@@ -194,6 +194,12 @@ test('the presence sensor reports whether someone is there, beside its night lig
   await driver.set(BULB, { on: true }); // a command to its night light does not hide what it senses next
   client.say(BULB, { state: 'ON', occupancy: true });
   assert.equal(seen.state.occupied, true);
+  // What it only measures is a reading, never something a command could be sent to.
+  const air = { type: 'number', unit: 'ppb', label: 'Total volatile organic compounds', access: 'r' };
+  assert.deepEqual(seen.capabilities.total_volatile_organic_compounds, air);
+  client.say(BULB, { total_volatile_organic_compounds: 158 });
+  assert.equal(seen.state.total_volatile_organic_compounds, 158);
+  assert.equal(seen.capabilities.linkquality, undefined);
 });
 
 test('joining and removing are requests to Zigbee2MQTT, and what it says that cannot be read ends nothing', async (t) => {

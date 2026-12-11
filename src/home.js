@@ -5,6 +5,8 @@ import { fail, kelvinToHex, vivid } from './color.js';
 
 /** A driver that has not answered a command by now is treated as away. */
 const ANSWER_MS = 5000;
+/** How far back a sensor's changes are kept, for its chart. */
+const HOUR = 3_600_000;
 /** What a light shows is one of these; a new one replaces the others. */
 const LOOKS = ['color', 'kelvin', 'effect', 'segments'];
 const newId = () => randomBytes(6).toString('hex');
@@ -12,8 +14,8 @@ const writable = (capability) => Boolean(capability) && capability.access !== 'r
 const hasValues = (change) => Object.keys(change).some((key) => key !== 'transitionMs');
 /** What a device reports for a while after a command is that command settling, not a change made elsewhere. */
 const SETTLE_MS = 3000;
-/** Readings that change by themselves all day: not history. */
-const READINGS = ['illuminance'];
+/** A number a device only measures (light, air): it changes by itself all day, so it is not history. */
+const reading = (capability) => capability?.type === 'number' && capability.access === 'r';
 
 /**
  * Everything the server owns: devices (matched to what the drivers report) and rooms.
@@ -28,6 +30,8 @@ export function createHome({ db, drivers, log, version, history }) {
   const slots = new Map(); // device id -> the command on its way and the one waiting behind it
   const commanded = new Map(); // device id -> when a command was last sent to it
   const answered = new Set(); // devices that have answered since the server started
+  const since = new Map(); // sensor id -> when it last began or stopped seeing someone (not kept over a restart)
+  const hours = new Map(); // sensor id -> [{at, reachable, state}], its changes over the last hour, in memory
   const save = () => db.write().catch((err) => log.error(err, 'Saving failed'));
 
   function find(type, id) {
@@ -41,6 +45,13 @@ export function createHome({ db, drivers, log, version, history }) {
     const text = JSON.stringify(value);
     if (said.get(type + id) === text) return;
     said.set(type + id, text);
+    if (type === 'devices' && value?.kind === 'sensor') {
+      const kept = hours.get(id) ?? [];
+      kept.push({ at: new Date().toISOString(), reachable: value.reachable, state: value.state });
+      // The last change before the hour stays: it is what the sensor said when the hour began.
+      while (kept.length > 1 && Date.parse(kept[1].at) < Date.now() - HOUR) kept.shift();
+      hours.set(id, kept.slice(-2000));
+    } else if (value === null) hours.delete(id);
     events.emit('change', { type, id, value });
   }
 
@@ -55,7 +66,13 @@ export function createHome({ db, drivers, log, version, history }) {
   function serve(device) {
     const { nativeId: _nativeId, ...doc } = device;
     const { state = {}, reachable = false } = live.get(device.id) ?? {};
-    return { ...doc, reachable: reachable && byDriver[device.integration]?.status().status === 'ok', state };
+    const sensor = device.kind === 'sensor' && { since: since.get(device.id) ?? null };
+    return {
+      ...doc,
+      reachable: reachable && byDriver[device.integration]?.status().status === 'ok',
+      state,
+      ...sensor,
+    };
   }
 
   const integration = (driver) => ({ id: driver.id, name: driver.name, ...driver.status() });
@@ -89,6 +106,13 @@ export function createHome({ db, drivers, log, version, history }) {
       stored.model = seen.model || null;
       Object.assign(device, stored, { capabilities });
       remember(device, live.get(device.id), seen);
+      const was = live.get(device.id)?.state?.occupied;
+      if (
+        typeof was === 'boolean' &&
+        typeof seen.state?.occupied === 'boolean' &&
+        was !== seen.state.occupied
+      )
+        since.set(device.id, new Date().toISOString());
       live.set(device.id, { state: seen.state, reachable: seen.reachable });
       emit('devices', device.id, serve(device));
     }
@@ -146,7 +170,9 @@ export function createHome({ db, drivers, log, version, history }) {
     const set = Object.fromEntries(
       Object.entries(seen.state ?? {}).filter(
         ([key, value]) =>
-          !READINGS.includes(key) && told(key) && JSON.stringify(before.state[key]) !== JSON.stringify(value),
+          !reading(device.capabilities[key]) &&
+          told(key) &&
+          JSON.stringify(before.state[key]) !== JSON.stringify(value),
       ),
     );
     if (Object.keys(set).length) history.record(device.id, 'changed', null, { set });
@@ -275,6 +301,8 @@ export function createHome({ db, drivers, log, version, history }) {
   const removeGroup = (id) => drop('groups', id);
   const documents = { saveGroup, removeGroup, renameDevice, removeDevice };
   const past = (query) => history?.list(query) ?? [];
+  /** What a sensor said over the last hour, oldest first. */
+  const hour = (id) => (find('devices', id), hours.get(id) ?? []);
   return {
     data,
     events,
@@ -286,6 +314,7 @@ export function createHome({ db, drivers, log, version, history }) {
     snapshot,
     act,
     past,
+    hour,
     runAction,
     start,
     stop,

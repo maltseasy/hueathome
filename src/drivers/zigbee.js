@@ -75,6 +75,10 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     const senses = (name) => exposes.some((each) => each.name === name);
     if (senses('occupancy')) capabilities.occupied = { type: 'boolean', access: 'r' };
     if (senses('illuminance')) capabilities.illuminance = { type: 'number', unit: 'lx', access: 'r' };
+    // Any other number it only measures (air quality, temperature…) is a reading, as Zigbee2MQTT names it.
+    for (const { type, name, label, unit, access } of exposes)
+      if (type === 'numeric' && !(access & 2) && !capabilities[name] && name !== 'linkquality')
+        capabilities[name] = { type: 'number', ...(unit && { unit }), label, access: 'r' };
     // A presence sensor is a sensor, also one with a night light of its own.
     const kind = capabilities.occupied
       ? 'sensor'
@@ -140,6 +144,8 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
       }
       if (capabilities.occupied) state.occupied = values.occupancy ?? null;
       if (capabilities.illuminance) state.illuminance = values.illuminance ?? null;
+      for (const [key, { label }] of Object.entries(capabilities))
+        if (label) state[key] = values[key] ?? null;
     }
     const address = `zigbee:${id.replace(/^0x/, '').toLowerCase()}`;
     const { name, kind, model } = device;

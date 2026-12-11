@@ -117,6 +117,8 @@ export function registerApi(app, { home, automations, webDir, hostname }) {
     });
   });
 
+  app.get(`${API}/devices/:id/hour`, (req) => ({ hour: home.hour(req.params.id) }));
+
   app.post(`${API}/actions`, async (req, reply) => {
     const results = await home.act(z.strictObject({ actions: Actions }).parse(req.body).actions, by(req));
     const failed = results.length > 0 && results.every((result) => !result.ok);

@@ -1,8 +1,9 @@
 import { Group, Stack, Text, Title, UnstyledButton } from '@mantine/core';
 import { IconUser } from '@tabler/icons-react';
-import { act, isLit, sees } from './api.js';
+import { act, isLit } from './api.js';
 import { Power } from './controls.jsx';
 import { cx } from './look.jsx';
+import { Seen } from './Sensor.jsx';
 import { Tile } from './Tile.jsx';
 
 const isLight = (device) => device.kind !== 'sensor';
@@ -33,7 +34,7 @@ function Chip({ device, open, picked, children }) {
  * A room in one block: the room itself as a tile, its lights as theirs, and on a line at the end the ones
  * that are not answering. A room with one light is that light. Without an id, the devices in no room.
  */
-function Room({ id, name, devices, open, picked }) {
+function Room({ id, name, devices, presence, open, picked }) {
   const lights = devices.filter(isLight).sort(byName);
   const here = lights.filter((light) => light.reachable);
   const away = lights.filter((light) => !light.reachable);
@@ -44,7 +45,7 @@ function Room({ id, name, devices, open, picked }) {
     .map((sensor) => (
       <Chip key={sensor.id} device={sensor} open={open} picked={picked}>
         <IconUser size={14} />
-        {sees(sensor)}
+        <Seen sensor={sensor} offAfterMs={here.some(isLit) && presence?.offAfterMs} />
       </Chip>
     ));
   return (
@@ -126,8 +127,8 @@ export function Home({ snap, open, picked }) {
       <div className="blocks">
         {rooms
           .filter((room) => room.devices.length > 0)
-          .map(({ id, name, devices }) => (
-            <Room key={id} id={id} name={name} devices={devices} open={open} picked={picked} />
+          .map(({ id, name, devices, presence }) => (
+            <Room key={id} {...{ id, name, devices, presence, open, picked }} />
           ))}
         {loose.length > 0 && <Room name="Not in a room" devices={loose} open={open} picked={picked} />}
       </div>

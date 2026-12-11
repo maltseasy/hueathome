@@ -4,7 +4,7 @@ Home lighting on a Mac: a Node server talks to a Hue bridge, Govee LAN lamps, ES
 bulbs (through Zigbee2MQTT, which owns the USB stick), and serves a React page to the tailnet and the home
 network. `ios/` is an iPhone app over the same `/api/v1`. Hobby project.
 
-**Keep it small, and use libraries.** The whole source is about 3,250 lines. Never hand-write what a
+**Keep it small, and use libraries.** The whole source is about 3,650 lines. Never hand-write what a
 library already does (HTTP, validation, storage, scheduling, colour, queues, UI components), and where a
 maintained program does a whole job (Zigbee2MQTT for Zigbee), build on it, not on the libraries under it:
 the first Zigbee driver was written on zigbee-herdsman and a new bulb then had no colour. Scenes, colour
@@ -42,7 +42,7 @@ src/drivers/hue.js   the bridge's v2 API over verified TLS (undici), its event s
 src/drivers/govee.js the LAN API over UDP: scans, status polling, the lamp's parts and their frames
 src/drivers/zigbee.js Zigbee2MQTT over MQTT: its list of devices, what each says, whether each answers; with MQTT_URL
 src/drivers/esphome.js ESPHome boards by their web server: its event stream, and requests for commands
-web/                 the page: React + Mantine, built by Vite. Home, Tile, LightSheet, Automations, Settings, look
+web/                 the page: React + Mantine, built by Vite. Home, Tile, LightSheet, Sensor, Automations, Settings, look
 scripts/service.js   the launchd login services: the server, and Zigbee2MQTT with its first settings
 scripts/demo.js      the server on test/fakes.js with a few rooms: what the iPhone app's UI tests run against
 test/                the server against fakes (test/fakes.js): bridge, lamp, ESPHome board; Zigbee2MQTT is played
@@ -65,9 +65,10 @@ isolated, because SwiftUI draws off the main thread while something animates.
   action result or an error without saying so.
 - **The saved files are a contract too**: `data/home.json` and `data/config.json` must keep loading.
 - **Zigbee is Zigbee2MQTT's**: the stick, the network and its key, pairing and what every model can do.
-  `zigbee.js` only turns the general things it lists (`exposes`: a light, a switch, occupancy, illuminance)
-  into capabilities, and a device stays known by its hardware address. A device that needs something of its
-  own gets it in Zigbee2MQTT, never in this code.
+  `zigbee.js` only turns the general things it lists (`exposes`: a light, a switch, occupancy, illuminance,
+  and any other number a device only measures, as a reading with Zigbee2MQTT's name and label) into
+  capabilities, and a device stays known by its hardware address. A device that needs something of its own
+  gets it in Zigbee2MQTT, never in this code.
 - **Validate at the edge** with the zod schemas in `api.js`; drivers may assume a change is valid.
 - **Errors:** `fail(status, code, message)` for anything expected, with a message a person can act on.
   Anything else is a bug and answers 500.
@@ -83,7 +84,8 @@ isolated, because SwiftUI draws off the main thread while something animates.
   as names on a line below. A tile glows with its lights' colours (`look.jsx`) and says what bulb it is; its
   round button is power, a drag across it dims it (throttled; up and down still scrolls), a tap opens the
   panel: from the bottom on a phone, at the right on a laptop (`useWide`, 62em) with the page still in use
-  beside it. A sensor shows as a chip on its room; its panel, and its room's, hold the room's presence
+  beside it. A sensor shows as a chip on its room (what it sees, and the countdown to off); its panel shows
+  its readings, its last hour as a chart and what it reported, and, like its room's, holds the room's presence
   rule. Removing sits behind a second tap. British spelling.
 - **No dropdowns, number boxes or pop-up dialogs**: every choice is in view and one tap (`Choice`, a
   segmented control, a slider).

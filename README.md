@@ -73,15 +73,16 @@ Everything is in the **Settings** tab.
 
 The page uses `/api/v1`, and so can anything else on the network.
 
-| Request                                     | What it does                                                        |
-| ------------------------------------------- | ------------------------------------------------------------------- |
-| `GET /state`                                | `home`, `integrations`, `devices`, `groups`, `automations`          |
-| `GET /events`                               | Server-Sent Events: `state` once, then `change` `{type, id, value}` |
-| `POST /actions`                             | `{actions: [{device \| group, set}]}`                               |
-| `GET /history`                              | What happened, latest first: `?device=<id>&limit=<n>` (see below)   |
-| `GET /devices`, `/groups`, `/automations`   | A collection, or one document with `/:id`                           |
-| `POST`, `PATCH`, `DELETE` on the same paths | Rooms, automations, a light's name                                  |
-| `POST /integrations/:id/:action`            | `pair`, `search`, `unpair`, `scan`, `join`, `stopJoin`              |
+| Request                                     | What it does                                                            |
+| ------------------------------------------- | ----------------------------------------------------------------------- |
+| `GET /state`                                | `home`, `integrations`, `devices`, `groups`, `automations`              |
+| `GET /events`                               | Server-Sent Events: `state` once, then `change` `{type, id, value}`     |
+| `POST /actions`                             | `{actions: [{device \| group, set}]}`                                   |
+| `GET /history`                              | What happened, latest first: `?device=<id>&limit=<n>` (see below)       |
+| `GET /devices`, `/groups`, `/automations`   | A collection, or one document with `/:id`                               |
+| `GET /devices/:id/hour`                     | A sensor's changes in the last hour: `{hour: [{at, reachable, state}]}` |
+| `POST`, `PATCH`, `DELETE` on the same paths | Rooms, automations, a light's name                                      |
+| `POST /integrations/:id/:action`            | `pair`, `search`, `unpair`, `scan`, `join`, `stopJoin`                  |
 
 `set` takes `on`, `brightness` (1–100), `kelvin`, `color` (`#rrggbb`), `effect`, `speed`, `segments` and
 `transitionMs`. `segments` is a colour for each segment, for a light with a `colors` capability of that
@@ -101,6 +102,10 @@ same place within 3 seconds are one entry. Each entry is `{at, device, what, by,
 A room may carry `presence: {on, from, to, offAfterMs}`: `on` switches the room on when its sensor (a
 device of `kind: "sensor"` among its `deviceIds`) sees someone, between `from` and `to` (`"HH:MM"`, or
 both `null` for always); `offAfterMs` switches it off after that long without anyone (`null` for never).
+A sensor also has `since`: when it last began or stopped seeing someone (`null` until it has, after a
+start). Besides `occupied` and `illuminance` it reports any other number it measures (air quality, say) as
+a read-only capability with a `label`, under Zigbee2MQTT's name. A sensor's hour is kept in
+memory, readings included (the history leaves them out), and starts with the last change from before it.
 
 ## iPhone app
 

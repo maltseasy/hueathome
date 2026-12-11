@@ -11,9 +11,10 @@ import {
 } from '@mantine/core';
 import { useMove, useThrottledCallback } from '@mantine/hooks';
 import { useEffect, useState } from 'react';
-import { act, call, isLit, sees } from './api.js';
+import { act, call, isLit } from './api.js';
 import { Choice, Confirm, Level, NameField, Power, Sheet, useHeld } from './controls.jsx';
 import { glow } from './look.jsx';
+import { SensorLive } from './Sensor.jsx';
 
 const SWATCHES = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#0a84ff', '#5e5ce6', '#ff2d92'];
 const AFTER = [null, 1, 2, 5, 10, 15, 30, 60].map((minutes) => ({
@@ -400,6 +401,7 @@ export function LightSheet({ snap, target, onClose }) {
   const sensor = it?.kind === 'sensor';
   const room = it && snap.groups.find(({ id, deviceIds }) => id === it.id || deviceIds.includes(it.id));
   const watched = snap.devices.some(({ id, kind }) => kind === 'sensor' && room?.deviceIds.includes(id));
+  const lit = snap.devices.some((device) => room?.deviceIds.includes(device.id) && isLit(device));
   const power = (on) => act({ ...target, set: { on } });
   const gone = Boolean(target) && !it; // removed, here or by someone else
   useEffect(() => {
@@ -435,14 +437,7 @@ export function LightSheet({ snap, target, onClose }) {
       {it && (
         // Keyed: the panel can go from one light straight to the next, and nothing half-done goes along.
         <Stack key={it.id} gap="sm" pb="xl" style={glow([it])}>
-          {sensor && (
-            <Text className="block text" fw={650} fz="lg">
-              {sees(it)}
-              {it.reachable &&
-                typeof it.state.illuminance === 'number' &&
-                ` · ${Math.round(it.state.illuminance)} lx`}
-            </Text>
-          )}
+          {sensor && <SensorLive sensor={it} offAfterMs={lit && room.presence?.offAfterMs} />}
           {!it.reachable && target.device && (
             <Text className="block text">{it.trouble ?? 'Not answering'}</Text>
           )}
