@@ -1,7 +1,6 @@
 import {
   ColorSwatch,
   convertHsvaTo,
-  Divider,
   Group,
   parseColor,
   SegmentedControl,
@@ -11,9 +10,10 @@ import {
   TextInput,
 } from '@mantine/core';
 import { useMove, useThrottledCallback } from '@mantine/hooks';
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { act, call, isLit, sees } from './api.js';
 import { Choice, Confirm, Level, NameField, Power, Sheet, useHeld } from './controls.jsx';
+import { glow } from './look.jsx';
 
 const SWATCHES = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#0a84ff', '#5e5ce6', '#ff2d92'];
 const AFTER = [null, 1, 2, 5, 10, 15, 30, 60].map((minutes) => ({
@@ -21,15 +21,15 @@ const AFTER = [null, 1, 2, 5, 10, 15, 30, 60].map((minutes) => ({
   label: !minutes ? 'Never' : minutes === 60 ? '1 hour' : `${minutes} min`,
 }));
 const writable = (capability) => Boolean(capability) && capability.access !== 'r';
-const titled = (word) => word[0].toUpperCase() + word.slice(1);
+const titled = (word) => word[0].toUpperCase() + word.slice(1).replaceAll('_', ' ');
 
 /** What the panel is about: a device with its parts, or a group with what its lights can do together. */
 function subject(snap, target) {
   if (target.device) {
     const device = snap.devices.find((each) => each.id === target.device);
-    const via = snap.integrations.find((each) => each.id === device?.integration)?.name;
+    const { name: via, message } = snap.integrations.find((each) => each.id === device?.integration) ?? {};
     const parts = snap.devices.filter((part) => part.parent === device?.id);
-    return device && { ...device, parts, via, about: [device.model, via].filter(Boolean).join(' · ') };
+    return device && { ...device, parts, via, trouble: message, about: device.model ?? via };
   }
   const lights = snap.devices.filter((device) => device.kind !== 'sensor');
   const all = {
@@ -41,14 +41,15 @@ function subject(snap, target) {
   };
   const group = target.group === 'all' ? all : snap.groups.find((each) => each.id === target.group);
   if (!group) return null;
-  const mine = lights.filter((device) => group.deviceIds.includes(device.id));
+  const mine = lights.filter((device) => device.reachable && group.deviceIds.includes(device.id));
   const capabilities = {};
   for (const [key, capability] of mine.flatMap((device) => Object.entries(device.capabilities))) {
     if (!writable(capabilities[key])) capabilities[key] = capability;
   }
   const shown = mine.find(isLit) ?? mine[0];
-  const about = `${mine.filter(isLit).length} of ${mine.length} on`;
-  return { ...group, capabilities, about, state: { ...shown?.state, on: mine.some(isLit) } };
+  const about = mine.length ? `${mine.filter(isLit).length} of ${mine.length} on` : 'No light answers here';
+  const state = { ...shown?.state, on: mine.some(isLit) };
+  return { ...group, capabilities, about, state, reachable: mine.length > 0 };
 }
 
 /** Colour as swatches and a field to put a finger in: hue across, pale at the bottom, vivid at the top.
@@ -193,7 +194,9 @@ function Presence({ room }) {
   return (
     <>
       <Group justify="space-between" wrap="nowrap">
-        <Text fw={650}>Switch {room.name} on when someone comes in</Text>
+        <Text fw={650} lh={1.25}>
+          Switch {room.name} on when someone comes in
+        </Text>
         <Switch
           size="lg"
           checked={rule.on}
@@ -255,7 +258,7 @@ function About({ device: { model, via, address, capabilities } }) {
   );
 }
 
-/** A room's name, what is in it and its removal. */
+/** A room's name and what is in it. */
 function RoomSettings({ snap, room }) {
   const devices = snap.devices
     .filter((device) => !device.parent)
@@ -264,7 +267,6 @@ function RoomSettings({ snap, room }) {
   const [inside, hold] = useHeld(room.deviceIds);
   return (
     <>
-      <Divider label="Settings" />
       <NameField name={room.name} onSave={(name) => patch({ name })} />
       <Choice
         multiple
@@ -276,7 +278,6 @@ function RoomSettings({ snap, room }) {
           patch({ deviceIds });
         }}
       />
-      <Confirm onConfirm={() => call('DELETE', `/groups/${room.id}`)}>Delete this room</Confirm>
     </>
   );
 }
@@ -285,14 +286,15 @@ function RoomSettings({ snap, room }) {
 export function LightSheet({ snap, target, onClose }) {
   const it = target && subject(snap, target);
   const sensor = it?.kind === 'sensor';
-  const room = sensor && snap.groups.find((group) => group.deviceIds.includes(it.id));
+  const room = it && snap.groups.find(({ id, deviceIds }) => id === it.id || deviceIds.includes(it.id));
+  const watched = snap.devices.some(({ id, kind }) => kind === 'sensor' && room?.deviceIds.includes(id));
   const power = (on) => act({ ...target, set: { on } });
   const gone = Boolean(target) && !it; // removed, here or by someone else
   useEffect(() => {
     if (gone) onClose();
   }, [gone, onClose]);
   const title = it && (
-    <Group justify="space-between" wrap="nowrap" pr="sm">
+    <Group justify="space-between" wrap="nowrap" pr="sm" style={glow([it])}>
       <div>
         <Text fw={750} fz={22} lh={1.2}>
           {it.name}
@@ -301,58 +303,70 @@ export function LightSheet({ snap, target, onClose }) {
           {it.about}
         </Text>
       </div>
-      {!sensor && it.capabilities.on && (
-        <Power size="lg" name={it.name} on={it.state.on === true} onSend={power} />
+      {!sensor && it.reachable && (
+        <Power key={it.id} big name={it.name} on={it.state.on === true} onSend={power} />
       )}
     </Group>
+  );
+  const controls = (part, name) => (
+    <div key={part.id} className="block text" style={glow([part])}>
+      <Controls
+        target={part === it ? target : { device: part.id }}
+        capabilities={part.capabilities}
+        state={part.state}
+        name={name}
+      />
+    </div>
   );
   return (
     <Sheet beside opened={Boolean(it)} onClose={onClose} title={title}>
       {it && (
         // Keyed: the panel can go from one light straight to the next, and nothing half-done goes along.
-        <Stack key={it.id} pb="xl">
+        <Stack key={it.id} gap="sm" pb="xl" style={glow([it])}>
           {sensor && (
-            <>
-              <Text fw={650} fz="lg">
-                {sees(it)}
-                {it.reachable &&
-                  typeof it.state.illuminance === 'number' &&
-                  ` · ${Math.round(it.state.illuminance)} lx`}
-              </Text>
-              <Where snap={snap} device={it} />
-              {room && <Presence key={room.id} room={room} />}
-              <Divider />
-            </>
+            <Text className="block text" fw={650} fz="lg">
+              {sees(it)}
+              {it.reachable &&
+                typeof it.state.illuminance === 'number' &&
+                ` · ${Math.round(it.state.illuminance)} lx`}
+            </Text>
           )}
-          <Controls
-            target={target}
-            capabilities={it.capabilities}
-            state={it.state}
-            name={sensor ? 'Its night light' : undefined}
-          />
-          {it.parts?.map((part) => (
-            <Fragment key={part.id}>
-              <Divider />
-              <Controls
-                target={{ device: part.id }}
-                capabilities={part.capabilities}
-                state={part.state}
-                name={titled(part.name.replace(`${it.name} `, ''))}
-              />
-            </Fragment>
-          ))}
-          {target.group && it.id !== 'all' && <RoomSettings snap={snap} room={it} />}
+          {!it.reachable && target.device && (
+            <Text className="block text">{it.trouble ?? 'Not answering'}</Text>
+          )}
+          {it.reachable &&
+            Object.keys(it.capabilities).some((key) => writable(it.capabilities[key])) &&
+            controls(it, sensor ? 'Its night light' : undefined)}
+          {it.reachable &&
+            it.parts?.map((part) => controls(part, titled(part.name.replace(`${it.name} `, ''))))}
+          {(sensor || target.group) && room && watched && (
+            <Stack className="block text">
+              <Presence key={room.id} room={room} />
+            </Stack>
+          )}
+          {target.group && room && (
+            <Stack className="block text">
+              <RoomSettings snap={snap} room={room} />
+            </Stack>
+          )}
           {target.device && (
             <>
-              <Divider label={`About this ${sensor ? 'sensor' : 'light'}`} />
-              <About device={it} />
-              <Divider label="Settings" />
-              <NameField name={it.name} onSave={(name) => call('PATCH', `/devices/${it.id}`, { name })} />
-              {!sensor && <Where snap={snap} device={it} />}
-              <Confirm onConfirm={() => call('DELETE', `/devices/${it.id}`)}>
-                Remove this {sensor ? 'sensor' : 'light'}
-              </Confirm>
+              <Stack className="block text">
+                <NameField name={it.name} onSave={(name) => call('PATCH', `/devices/${it.id}`, { name })} />
+                <Where snap={snap} device={it} />
+              </Stack>
+              <div className="block text">
+                <About device={it} />
+              </div>
             </>
+          )}
+          {target.device && (
+            <Confirm onConfirm={() => call('DELETE', `/devices/${it.id}`)}>
+              Remove this {sensor ? 'sensor' : 'light'}
+            </Confirm>
+          )}
+          {target.group && room && (
+            <Confirm onConfirm={() => call('DELETE', `/groups/${room.id}`)}>Delete this room</Confirm>
           )}
         </Stack>
       )}

@@ -15,12 +15,13 @@ function Integration({ integration }) {
   const run = (action) =>
     call('POST', `/integrations/${integration.id}/${action.name}`, action.fields ? fields : {});
   return (
-    <div className="card" style={{ cursor: 'default' }}>
+    <div className="block text">
       <Group justify="space-between">
         <Text fw={650} fz="lg">
           {integration.name}
         </Text>
-        <Text className="chip" style={{ color: STATUS[integration.status][0] }}>
+        <Text className="chip">
+          <span className="dot" style={{ background: STATUS[integration.status][0] }} />
           {STATUS[integration.status][1]}
         </Text>
       </Group>
@@ -65,28 +66,30 @@ export function Settings({ snap, open }) {
       {snap.integrations.map((integration) => (
         <Integration key={integration.id} integration={integration} />
       ))}
-      <Title order={3} mt="md">
-        Rooms
-      </Title>
-      <Group gap="xs">
-        {snap.groups.map((group) => (
-          <Button key={group.id} variant="default" onClick={() => open({ group: group.id })}>
-            {group.name}
+      <Stack className="block text">
+        <Text fw={650} fz="lg">
+          Rooms
+        </Text>
+        <Group gap="xs">
+          {snap.groups.map((group) => (
+            <Button key={group.id} variant="default" onClick={() => open({ group: group.id })}>
+              {group.name}
+            </Button>
+          ))}
+        </Group>
+        <Group align="end">
+          <TextInput
+            flex={1}
+            placeholder="New room"
+            maxLength={32}
+            value={name}
+            onChange={(event) => setName(event.currentTarget.value)}
+          />
+          <Button disabled={!name.trim()} onClick={add}>
+            Add
           </Button>
-        ))}
-      </Group>
-      <Group align="end">
-        <TextInput
-          flex={1}
-          placeholder="New room"
-          maxLength={32}
-          value={name}
-          onChange={(event) => setName(event.currentTarget.value)}
-        />
-        <Button disabled={!name.trim()} onClick={add}>
-          Add
-        </Button>
-      </Group>
+        </Group>
+      </Stack>
       <Text size="xs" c="dimmed">
         hueathome {snap.home.version}
       </Text>

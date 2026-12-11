@@ -4,7 +4,7 @@ Home lighting on a Mac: a Node server talks to a Hue bridge, Govee LAN lamps, ES
 bulbs (through Zigbee2MQTT, which owns the USB stick), and serves a React page to the tailnet and the home
 network. Hobby project.
 
-**Keep it small, and use libraries.** The whole source is about 3,100 lines. Never hand-write what a
+**Keep it small, and use libraries.** The whole source is about 3,250 lines. Never hand-write what a
 library already does (HTTP, validation, storage, scheduling, colour, queues, UI components), and where a
 maintained program does a whole job (Zigbee2MQTT for Zigbee), build on it, not on the libraries under it:
 the first Zigbee driver was written on zigbee-herdsman and a new bulb then had no colour. Scenes, colour
@@ -40,7 +40,7 @@ src/drivers/hue.js   the bridge's v2 API over verified TLS (undici), its event s
 src/drivers/govee.js the LAN API over UDP: scans, status polling, the lamp's parts and their frames
 src/drivers/zigbee.js Zigbee2MQTT over MQTT: its list of devices, what each says, whether each answers; with MQTT_URL
 src/drivers/esphome.js ESPHome boards by their web server: its event stream, and requests for commands
-web/                 the page: React + Mantine, built by Vite. Home, LightSheet, Automations, Settings, look
+web/                 the page: React + Mantine, built by Vite. Home, Tile, LightSheet, Automations, Settings, look
 scripts/service.js   the launchd login services: the server, and Zigbee2MQTT with its first settings
 test/                the server against fakes (test/fakes.js): bridge, lamp, ESPHome board; Zigbee2MQTT is played
 ```
@@ -67,12 +67,13 @@ test/                the server against fakes (test/fakes.js): bridge, lamp, ESP
   light. It sits in a room's `deviceIds`; a room's commands skip it. What the room does with it is the
   room's `presence` (`{on, from, to, offAfterMs}`), run by `automations.js`. Presence switches on once
   per visit and never undoes what a hand switched off during it.
-- **The page suits a phone and a laptop alike.** On a phone: a card per room, which opens to a card per
-  light; the panel comes up from the bottom. On a laptop (`useWide`, 62em): every room with its lights on
-  one screen, the tabs at the left, the panel at the right with the page still in use beside it. A card
-  glows with its lights' colours (`look.jsx`) and says what bulb it is; its switch is power, its slider
-  sends while dragging (throttled), a tap on it opens the room or the panel. A sensor shows as a chip on
-  its room; its panel holds the room's presence rule. Removing sits behind a second tap. British spelling.
+- **The page suits a phone and a laptop alike**, and is one thing on both: Home has a block per room, and in
+  it a tile (`Tile.jsx`) for the room and one for each of its lights, with the lights that are not answering
+  as names on a line below. A tile glows with its lights' colours (`look.jsx`) and says what bulb it is; its
+  round button is power, a drag across it dims it (throttled; up and down still scrolls), a tap opens the
+  panel: from the bottom on a phone, at the right on a laptop (`useWide`, 62em) with the page still in use
+  beside it. A sensor shows as a chip on its room; its panel, and its room's, hold the room's presence
+  rule. Removing sits behind a second tap. British spelling.
 - **No dropdowns, number boxes or pop-up dialogs**: every choice is in view and one tap (`Choice`, a
   segmented control, a slider).
 

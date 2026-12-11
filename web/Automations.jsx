@@ -1,4 +1,15 @@
-import { Button, Group, SegmentedControl, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
+import {
+  Button,
+  Group,
+  SegmentedControl,
+  Stack,
+  Switch,
+  Text,
+  TextInput,
+  Title,
+  UnstyledButton,
+} from '@mantine/core';
+import { IconChevronRight } from '@tabler/icons-react';
 import { useState } from 'react';
 import { call } from './api.js';
 import { Choice, Confirm, Level, Sheet } from './controls.jsx';
@@ -25,6 +36,17 @@ function whenText({ time, at, days }) {
   const on = days?.length && days.length < 7 ? ` on ${days.join(', ')}` : '';
   if (at) return `Once at ${new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`;
   return time ? `${time}${on}` : 'No longer runs';
+}
+
+/** What a room does when its sensor sees someone come, or no one for a while. */
+function presenceText({ presence }) {
+  const { on, from, to, offAfterMs } = presence ?? {};
+  const hours = from && to ? ` between ${from} and ${to}` : '';
+  const does = [
+    on && `On when someone comes in${hours}`,
+    offAfterMs && `off after no one for ${span(offAfterMs / 60000)}`,
+  ].filter(Boolean);
+  return does.join(', ') || 'Nothing happens when someone comes or goes';
 }
 
 /** A new automation, every choice in view: when, on or off, which lights, how bright, how slowly. */
@@ -106,15 +128,33 @@ function Form({ snap, onDone }) {
   );
 }
 
-export function Automations({ snap }) {
+/** Everything that runs by itself: rooms that follow their sensor, then what runs at a time. */
+export function Automations({ snap, open }) {
   const [adding, setAdding] = useState(false);
+  const sensors = snap.devices.filter((device) => device.kind === 'sensor');
+  const watched = snap.groups.filter((room) => sensors.some(({ id }) => room.deviceIds.includes(id)));
   return (
     <Stack gap="sm">
       <Title order={1} mt="xs" mb={4}>
         Automations
       </Title>
+      {watched.map((room) => (
+        <UnstyledButton key={room.id} className="block text" onClick={() => open({ group: room.id })}>
+          <Group justify="space-between" wrap="nowrap">
+            <div>
+              <Text fw={650} fz="lg">
+                {room.name}
+              </Text>
+              <Text size="sm" c="dimmed">
+                {presenceText(room)}
+              </Text>
+            </div>
+            <IconChevronRight size={20} />
+          </Group>
+        </UnstyledButton>
+      ))}
       {snap.automations.map((automation) => (
-        <div key={automation.id} className="card" style={{ cursor: 'default' }}>
+        <div key={automation.id} className="block text">
           <Group justify="space-between" wrap="nowrap">
             <div>
               <Text fw={650} fz="lg">
@@ -141,9 +181,8 @@ export function Automations({ snap }) {
         </div>
       ))}
       {snap.automations.length === 0 && (
-        <Text c="dimmed">
-          Nothing runs at a set time yet. What a room does when someone walks in is set on its presence
-          sensor.
+        <Text c="dimmed" px={6}>
+          Nothing runs at a set time yet.
         </Text>
       )}
       <Button size="md" onClick={() => setAdding(true)}>

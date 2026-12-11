@@ -1,29 +1,8 @@
-import { Button, Chip, Drawer, Group, Slider, Switch, Text, TextInput } from '@mantine/core';
+import { Button, Chip, Drawer, Group, Slider, Text, TextInput, UnstyledButton } from '@mantine/core';
 import { useMediaQuery, useThrottledCallback } from '@mantine/hooks';
-import { useEffect, useRef, useState } from 'react';
-
-/** A card opens on a tap, but not on one that began on a `data-control`: a slider let go of outside itself
- *  still clicks its card, and a switch's track clicks twice. */
-export function useTap(open) {
-  const onControl = useRef(false);
-  const inControl = (event) => Boolean(event.target.closest('[data-control]'));
-  return {
-    onPointerDown: (event) => {
-      onControl.current = inControl(event);
-    },
-    onClick: (event) => onControl.current || inControl(event) || open(),
-  };
-}
-
-/** A power switch that can sit on a card. */
-export function Power({ name, on, onSend, ...props }) {
-  const send = (event) => onSend(event.currentTarget.checked);
-  return (
-    <div data-control>
-      <Switch checked={on} onChange={send} aria-label={name} {...props} />
-    </div>
-  );
-}
+import { IconPower } from '@tabler/icons-react';
+import { useEffect, useState } from 'react';
+import { cx } from './look.jsx';
 
 /** A control shows what the finger set for a moment, then the server's value again. */
 export function useHeld(value) {
@@ -36,8 +15,31 @@ export function useHeld(value) {
   return [held ?? value, setHeld];
 }
 
+/** The round power button, lit in the colour of what it switches. */
+export function Power({ name, on, onSend, big }) {
+  const [shown, hold] = useHeld(on);
+  const press = (event) => {
+    event.stopPropagation(); // not also a tap on the tile it sits on
+    hold(!shown);
+    onSend(!shown);
+  };
+  return (
+    <UnstyledButton
+      className={cx('power', big && 'big', shown && 'on')}
+      role="switch"
+      aria-checked={shown}
+      aria-label={name}
+      onClick={press}
+    >
+      <IconPower size={big ? 24 : 20} stroke={2.25} />
+    </UnstyledButton>
+  );
+}
+
 /** Wider than a phone: room for every light on one screen, and for the panel beside them. */
 export const useWide = () => useMediaQuery('(min-width: 62em)');
+
+const PAGE = { background: 'var(--page)' };
 
 /**
  * The panel: up from the bottom on a phone, at the right on anything wider. With `beside` the page stays
@@ -57,7 +59,7 @@ export function Sheet({ opened, onClose, title, children, beside = false }) {
       withOverlay={over}
       lockScroll={over}
       shadow="xl"
-      styles={{ title: { flex: 1 } }}
+      styles={{ title: { flex: 1 }, header: PAGE, content: PAGE }}
       trapFocus={false}
     >
       {children}
@@ -96,7 +98,7 @@ export function Level({ label, hint, value, onSend, className, ...props }) {
     send(next);
   };
   return (
-    <div className={className} data-control>
+    <div className={className}>
       {label && (
         <Group justify="space-between" mb={6}>
           <Text size="sm" fw={600}>
@@ -107,7 +109,7 @@ export function Level({ label, hint, value, onSend, className, ...props }) {
           </Text>
         </Group>
       )}
-      <Slider value={shown} onChange={move} size={10} thumbSize={24} label={null} {...props} />
+      <Slider value={shown} onChange={move} size={12} radius={12} thumbSize={6} label={null} {...props} />
     </div>
   );
 }

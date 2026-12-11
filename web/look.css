@@ -1,90 +1,244 @@
-/* The page's own look, on top of Mantine: near-black, large rounded cards that glow with their lights. */
+/* The page's own look, on top of Mantine: a block per room, and in it tiles filled with their lights' colours. */
 :root {
-  --page: #f3f3f5;
+  --page: #f2f2f5;
+  --block: #ffffff;
+  --tile: #f1f1f4;
   --edge: rgb(0 0 0 / 7%);
+  --shine: 0.85;
 }
 :root[data-mantine-color-scheme='dark'] {
   --page: var(--mantine-color-dark-9);
-  --edge: rgb(255 255 255 / 7%);
+  --block: #16161a;
+  --tile: #232329;
+  --edge: rgb(255 255 255 / 8%);
+  --shine: 0.75;
 }
 body {
   background: var(--page);
   -webkit-tap-highlight-color: transparent;
 }
 
-.card {
-  display: block;
-  width: 100%;
-  padding: 16px;
-  border-radius: 24px;
-  background: var(--mantine-color-body);
+/* Under the page the tabs on a phone; on a laptop the tabs at its left and the panel at its right. */
+.page {
+  max-width: 720px;
+  margin-inline: auto;
+  padding: calc(12px + env(safe-area-inset-top)) 12px 110px;
+}
+
+/* A room, or anything else that belongs together. */
+.block {
+  padding: 10px;
+  border-radius: 28px;
+  background: var(--block);
   box-shadow: inset 0 0 0 1px var(--edge);
-  transition: background 0.4s ease;
+}
+.block.text {
+  padding: 16px;
+}
+.blocks,
+.tiles {
+  display: grid;
+  gap: 14px;
+}
+.tiles {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+.tile.big + .tiles {
+  margin-top: 8px;
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 124px;
+  padding: 12px;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--tile);
   cursor: pointer;
+  user-select: none;
+  touch-action: pan-y; /* a drag sideways is the tile's, a drag up or down scrolls the page */
 }
-.card.small {
-  min-height: 136px;
-  padding: 14px;
-  border-radius: 20px;
+.tile > * {
+  position: relative;
 }
-.card.away {
-  opacity: 0.45;
+/* The glow of what is on, stronger the brighter it is, fading towards the name. */
+.tile .glow {
+  position: absolute;
+  inset: 0;
+  background: var(--glow);
+  opacity: calc(var(--shine) * (0.4 + 0.006 * var(--level)));
+  mask-image: linear-gradient(165deg, #000 10%, transparent 95%);
+  transition: opacity 0.3s ease;
 }
-@media (hover: hover) {
-  .card:hover {
-    filter: brightness(1.06);
-  }
+/* How bright it is. */
+.tile .bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--edge);
 }
-/* The card the panel is about. */
-.card.picked {
+.tile .bar::before {
+  content: '';
+  display: block;
+  width: calc(var(--level) * 1%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--glow);
+  transition: width 0.3s ease;
+}
+.tile.dragging .bar::before {
+  transition: none;
+}
+.tile .top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.tile .label {
+  min-width: 0;
+  margin-top: auto;
+}
+.tile .name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.2;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.tile .about {
+  font-size: 12px;
+  opacity: 0.65;
+}
+.tile .chip {
+  margin-top: 8px;
+}
+.tile.big .name {
+  font-size: 24px;
+  font-weight: 750;
+}
+.tile.big .about {
+  font-size: 14px;
+}
+/* What the panel is about. */
+.picked {
   outline: 3px solid var(--mantine-color-text);
   outline-offset: 2px;
   scroll-margin: 16px;
 }
+@media (hover: hover) {
+  .tile:hover,
+  .power:hover,
+  .chip:hover {
+    filter: brightness(1.04);
+  }
+}
 
-/* The page: under it the tabs on a phone; on a laptop the tabs at its left and the panel at its right. */
-.page {
-  max-width: 720px;
-  margin-inline: auto;
-  padding: 16px 16px 110px;
+/* Power: lit in the colour of what it switches. */
+.power {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--edge);
+  transition: background 0.2s ease;
 }
-/* A lit card is its lights' colours; everything on it is drawn in an ink that reads on them. */
-.card.lit {
-  color: var(--ink);
-  box-shadow: none;
+.power.big {
+  width: 48px;
+  height: 48px;
 }
-.card.lit .mantine-Slider-root {
-  --slider-color: var(--ink);
-  --slider-track-bg: color-mix(in srgb, var(--ink) 22%, transparent);
-}
-.card.lit .mantine-Slider-thumb {
-  border-color: var(--ink);
-  background: var(--ink);
-}
-.card.lit .mantine-Switch-root {
-  --switch-color: var(--ink);
-}
-.card.lit .mantine-Switch-thumb {
-  --switch-thumb-bg: var(--paper);
+.power.on {
+  color: var(--ink, #17171b);
+  background: var(--solid, var(--mantine-color-amber-5));
+  box-shadow: 0 1px 4px rgb(0 0 0 / 22%);
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 10px 3px 7px;
+  padding: 5px 11px;
   border-radius: 99px;
   font-size: 12px;
   font-weight: 600;
-  background: color-mix(in srgb, currentcolor 14%, transparent);
+  background: var(--edge);
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.away {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 6px 2px;
+}
+.away .chip {
+  color: var(--mantine-color-dimmed);
 }
 
+/* A slider is a bar to grab anywhere, in the colour of its light. */
+.mantine-Slider-root {
+  --slider-color: var(--solid, var(--mantine-color-amber-5));
+  height: 34px;
+  margin-block: 2px;
+}
+.mantine-Slider-trackContainer,
+.mantine-Slider-track {
+  height: 34px;
+}
+.mantine-Slider-bar {
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.mantine-Slider-thumb {
+  width: 6px;
+  height: 20px;
+  border: 0;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 0 4px rgb(0 0 0 / 55%);
+}
 /* The warmth slider shows what it sets. */
 .warmth .mantine-Slider-track::before {
   background: linear-gradient(90deg, #ff9f46, #ffe2c2, #dbe8ff);
 }
 .warmth .mantine-Slider-bar {
   background: transparent;
+  box-shadow: none;
+}
+
+/* Colour as a place to put a finger: hue across, pale at the bottom, vivid at the top. */
+.field {
+  position: relative;
+  height: 190px;
+  border-radius: 18px;
+  background:
+    linear-gradient(to bottom, transparent, #fff),
+    linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  cursor: crosshair;
+  touch-action: none;
+}
+.pin {
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  margin: -15px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 45%);
+  pointer-events: none;
 }
 
 .tabs {
@@ -115,45 +269,7 @@ body {
   color: var(--mantine-color-text);
 }
 
-/* A room's card and its lights in one grid: two columns on a phone, as many as fit on a laptop. */
-.grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-@media (min-width: 36em) {
-  .grid {
-    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  }
-}
-.grid > .room {
-  grid-column: span 2;
-}
-
-/* Colour as a place to put a finger: hue across, pale at the bottom, vivid at the top. */
-.field {
-  position: relative;
-  height: 190px;
-  border-radius: 20px;
-  background:
-    linear-gradient(to bottom, transparent, #fff),
-    linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
-  box-shadow: inset 0 0 0 1px var(--edge);
-  cursor: crosshair;
-  touch-action: none;
-}
-.pin {
-  position: absolute;
-  width: 30px;
-  height: 30px;
-  margin: -15px;
-  border: 3px solid #fff;
-  border-radius: 50%;
-  box-shadow: 0 1px 6px rgb(0 0 0 / 45%);
-  pointer-events: none;
-}
-
-/* On a laptop the tabs are a rail at the left. */
+/* On a laptop the tabs are a rail at the left, and a big room has its own tile beside its lights'. */
 @media (min-width: 62em) {
   .page {
     max-width: 1480px;
@@ -164,6 +280,29 @@ body {
   }
   .page.narrow > :not(.tabs) {
     max-width: 640px;
+  }
+  .blocks {
+    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+    align-items: start;
+  }
+  .page:not(.beside) .block.wide {
+    display: grid;
+    grid-template-columns: 250px 1fr;
+    grid-template-rows: auto 1fr;
+    column-gap: 8px;
+  }
+  .block.wide {
+    grid-column: 1 / -1;
+  }
+  .page:not(.beside) .block.wide .big {
+    grid-row: 1 / span 2;
+  }
+  .page:not(.beside) .block.wide .tiles {
+    grid-column: 2;
+    margin-top: 0;
+  }
+  .page:not(.beside) .block.wide .away {
+    grid-column: 2;
   }
   .tabs {
     inset: 0 auto 0 0;

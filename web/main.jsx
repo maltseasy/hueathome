@@ -8,7 +8,7 @@ import { App } from './App.jsx';
 
 // Mantine fills with shade 6 on light and 8 on dark, and steps one darker when pressed.
 const amber = '#fff7e6 #ffecc7 #ffdc97 #ffcb63 #ffbc38 #ffb01c #f5a300 #e39200 #ffb01c #e39200'.split(' ');
-const dark = '#d4d4d8 #b4b4bb #85858d #63636b #3f3f46 #33333a #26262b #1a1a1e #131316 #0b0b0d'.split(' ');
+const dark = '#ececf0 #b4b4bb #85858d #63636b #3f3f46 #33333a #26262b #1a1a1e #131316 #0b0b0d'.split(' ');
 const theme = createTheme({
   colors: { amber, dark },
   primaryColor: 'amber',
