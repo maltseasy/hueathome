@@ -81,6 +81,8 @@ test('a white for the lamp goes to its lit parts, within what the lamp can show'
   await driver.set(LAMP, { effect: 'rainbow' });
   await until(() => lamp.frames().at(-1) === '5 4 3');
   assert.equal(seen['Floor lamp'].state.effect, 'rainbow');
+  await driver.set(LAMP, { effect: 'christmas_carol' });
+  await until(() => lamp.frames().at(-1) === '5 4 24');
 });
 
 test('a lamp that is not looked for is not taken', async (t) => {

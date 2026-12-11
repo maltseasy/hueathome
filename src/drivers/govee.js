@@ -19,11 +19,31 @@ const SCAN = { name: 'scan', label: 'Look for lamps' };
 const PARTS = { ripple: 1, ring: 2, lower: 3 };
 /** The lamp lights two parts at most: with the ring lit, the ripple and the lower light push each other out. */
 const DROPPED_WHEN_LIT = { lower: 'ripple', ripple: 'lower' };
-/** Built-in scenes by id; only rainbow and moonlight have been watched and named. */
-const SCENE_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 17, 18, 19, 20, 21, 22, 99];
-const SCENES = Object.fromEntries(
-  SCENE_IDS.map((id) => [{ 3: 'rainbow', 21: 'moonlight' }[id] ?? `scene_${id}`, id]),
-);
+/**
+ * The scenes built into the lamp, by their id, named as Govee's list for the H60B0 names them. Its other
+ * scenes are animations the Govee app sends to the lamp first.
+ */
+const SCENES = {
+  gradient: 1,
+  breathe: 2,
+  rainbow: 3,
+  twinkle: 4,
+  graffiti: 5,
+  flow: 6,
+  alternate: 7,
+  gleam: 8,
+  cover: 9,
+  colourful: 10,
+  leisure: 17,
+  colourful_clouds: 18,
+  moonlight_sprinkles: 19,
+  blue_sky_and_white_clouds: 20,
+  moonlight: 21,
+  dense_fog: 22,
+  cosy_holiday: 23,
+  christmas_carol: 24,
+  white_light: 99,
+};
 const assumed = (capability) => ({ ...capability, assumed: true });
 const ON = { type: 'boolean' };
 const PERCENT = { type: 'number', min: 1, max: 100, unit: '%' };
