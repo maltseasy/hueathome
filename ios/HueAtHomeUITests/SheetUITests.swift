@@ -1,57 +1,59 @@
 import XCTest
 
-/// The sheet behind "…", against the demo server.
+/// The sheet over Home, against the demo server: a colour light, a white one, the floor lamp with its
+/// parts, the bedroom with its sensor, and what can be changed about a light itself.
 final class SheetUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         try XCTSkipUnless(DemoHome.isRunning, "Start the demo server first: npm run demo")
     }
 
+    /// Opens a light's or a room's sheet with a tap on its tile.
+    @MainActor
+    private func open(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let tile = app.tile(name)
+        app.reveal(tile, file: file, line: line)
+        tile.tap()
+        XCTAssertTrue(
+            app.element(id: "close-sheet").waitForExistence(timeout: DemoHome.patience), "\(name) did not open",
+            file: file, line: line)
+    }
+
     // ---- colour ----
 
     @MainActor
-    func testDraggingOnTheWheelSetsTheColourAndNeverMovesTheSheet() {
+    func testDraggingOnTheColourFieldSetsTheColourAndNeverMovesTheSheet() {
         let app = DemoHome.launch()
-        app.buttons["Reading light: more controls"].tap()
-        let wheel = app.control("Reading light colour")
-        XCTAssertTrue(wheel.waitForExistence(timeout: DemoHome.patience))
+        open("Desk lamp", in: app)
+        if app.buttons["Colour"].exists { app.buttons["Colour"].tap() }
+        let field = app.control("Desk lamp colour")
+        XCTAssertTrue(field.waitForExistence(timeout: DemoHome.patience))
 
-        // From the middle towards two o'clock: yellow.
-        wheel.drag(from: CGVector(dx: 0.5, dy: 0.5), to: CGVector(dx: 0.85, dy: 0.3))
-        wheel.waitForValue("yellow") { (50...70).contains($0.hue ?? -1) }
+        // Across to the right and up: yellow, vivid.
+        field.drag(from: CGVector(dx: 0.5, dy: 0.5), to: CGVector(dx: 0.17, dy: 0.2))
+        field.waitForValue("yellow") { (55...68).contains($0.hue ?? -1) && ($0.saturation ?? 0) >= 75 }
 
-        // Straight down, which would pull any other part of the sheet shut: cyan, sheet still open.
-        wheel.drag(from: CGVector(dx: 0.5, dy: 0.3), to: CGVector(dx: 0.5, dy: 0.95))
-        wheel.waitForValue("cyan") { (170...190).contains($0.hue ?? -1) }
-        XCTAssertTrue(app.buttons["Done"].exists, "Dragging on the wheel closed the sheet")
+        // Straight down, which would pull any other part of the sheet shut: cyan and pale, sheet still open.
+        field.drag(from: CGVector(dx: 0.5, dy: 0.3), to: CGVector(dx: 0.5, dy: 0.9))
+        field.waitForValue("pale cyan") { (175...185).contains($0.hue ?? -1) && ($0.saturation ?? 100) <= 15 }
+        XCTAssertTrue(app.element(id: "close-sheet").exists, "Dragging on the field closed the sheet")
 
         // Still there once the app stops showing its own value: the server took it.
         RunLoop.current.run(until: Date().addingTimeInterval(3.5))
-        XCTAssertTrue((170...190).contains(wheel.spokenValue.hue ?? -1), "Now \(wheel.spokenValue)")
-    }
+        XCTAssertTrue((175...185).contains(field.spokenValue.hue ?? -1), "Now \(field.spokenValue)")
 
-    @MainActor
-    func testAPresetSetsItsColourAndDoneClosesTheSheet() {
-        let app = DemoHome.launch()
-        app.buttons["Reading light: more controls"].tap()
-        let wheel = app.control("Reading light colour")
-        XCTAssertTrue(wheel.waitForExistence(timeout: DemoHome.patience))
-
-        app.buttons["Blue"].tap()
-        wheel.waitForValue("blue") { (215...235).contains($0.hue ?? -1) }
-
-        app.buttons["Done"].tap()
-        XCTAssertTrue(wheel.waitForNonExistence(timeout: DemoHome.patience))
-        XCTAssertTrue(app.buttons["All off"].isHittable)
+        // Back to the violet the demo starts it in.
+        field.drag(from: CGVector(dx: 0.5, dy: 0.5), to: CGVector(dx: 0.72, dy: 0.02))
+        field.waitForValue("violet") { (250...265).contains($0.hue ?? -1) }
     }
 
     // ---- white ----
 
     @MainActor
-    func testTheTemperatureBarSetsAWhite() {
+    func testTheWarmthBarSetsAWhite() {
         let app = DemoHome.launch()
-        app.buttons["Bedside left: more controls"].tap()
-        let bar = app.control("Bedside left temperature")
+        open("Bedside left", in: app)
+        let bar = app.control("Bedside left warmth")
         XCTAssertTrue(bar.waitForExistence(timeout: DemoHome.patience))
 
         bar.drag(from: CGVector(dx: 0.3, dy: 0.5), to: CGVector(dx: 0.97, dy: 0.5))
@@ -61,51 +63,188 @@ final class SheetUITests: XCTestCase {
         bar.waitForValue("warm") { (2000...2400).contains($0.kelvin ?? 0) }
     }
 
-    // ---- a room ----
+    // ---- a lamp with parts ----
 
     @MainActor
-    func testARoomsSheetPointsItsControlsAtOneLight() {
+    func testAFloorLampShowsItsPartsEachWithItsOwnSwitchAndControlsOnlyWhileItIsOn() {
         let app = DemoHome.launch()
-        app.buttons["Bedroom: more controls"].tap()
-        XCTAssertTrue(app.control("Bedroom brightness").waitForExistence(timeout: DemoHome.patience))
+        open("Floor lamp", in: app)
+        for part in ["Ripple", "Ring", "Lower light"] {
+            XCTAssertTrue(app.power(part).waitForExistence(timeout: DemoHome.patience), "No \(part)")
+        }
 
-        app.buttons["Reading light"].tap()
-        // The controls are now that light's: it has a wheel, and the bars are spoken by its name.
-        XCTAssertTrue(app.control("Reading light colour").waitForExistence(timeout: DemoHome.patience))
+        let speed = app.control("Floor lamp ripple speed")
+        if app.power("Ripple").spokenValue == "Off" {
+            app.power("Ripple").tap()
+            app.power("Ripple").waitForValue("on") { $0 == "On" }
+        }
+        XCTAssertTrue(speed.waitForExistence(timeout: DemoHome.patience), "A part that is on shows its controls")
 
-        app.buttons["All"].tap()
-        XCTAssertTrue(app.control("Bedroom brightness").waitForExistence(timeout: DemoHome.patience))
+        app.power("Ripple").tap()
+        app.power("Ripple").waitForValue("off") { $0 == "Off" }
+        XCTAssertTrue(speed.waitForNonExistence(timeout: DemoHome.patience), "A part that is off hides them")
+
+        app.power("Ripple").tap()
+        app.power("Ripple").waitForValue("on again") { $0 == "On" }
+        XCTAssertTrue(speed.waitForExistence(timeout: DemoHome.patience))
     }
-
-    // ---- the rest, on the page ----
 
     @MainActor
-    func testMoreInTheWebPageOpensThePageOverTheSheetAndComesBackToIt() {
+    func testAColourPickedWithOneRingSegmentChosenPaintsOnlyThatSegment() throws {
         let app = DemoHome.launch()
-        app.buttons["Bedside left: more controls"].tap()
-        let bar = app.control("Bedside left temperature")
-        XCTAssertTrue(bar.waitForExistence(timeout: DemoHome.patience))
+        open("Floor lamp", in: app)
+        if app.power("Ring").spokenValue == "Off" {
+            app.power("Ring").tap()
+            app.power("Ring").waitForValue("on") { $0 == "On" }
+        }
+        let segment = app.control("Segment 1")
+        app.reveal(segment)
+        let before = ringColours()
 
-        app.buttons["More in the web page"].tap()
-        // The page's own Home, with its tab bar.
-        XCTAssertTrue(app.webViews.buttons["Automations"].waitForExistence(timeout: DemoHome.patience))
+        segment.tap()
+        XCTAssertTrue(segment.isSelected, "A tap on a segment chooses it")
+        let field = app.control("Floor lamp ring colour")
+        app.reveal(field)
+        field.drag(from: CGVector(dx: 0.5, dy: 0.5), to: CGVector(dx: 0.0, dy: 0.0))
 
-        app.tapDone()
-        XCTAssertTrue(app.webViews.firstMatch.waitForNonExistence(timeout: DemoHome.patience))
-        XCTAssertTrue(bar.isHittable, "Closing the page closed the sheet too")
+        DemoHome.waitUntil("the first segment is red and the other seven are alike") {
+            let now = ringColours()
+            return now.count == 8 && now.first == "#ff0000" && Set(now.dropFirst()).count == 1
+                && (before.isEmpty || Array(now.dropFirst()) == Array(before.dropFirst()))
+        }
+
+        // Chosen again, it is let go: the next colour is for the whole ring.
+        segment.tap()
+        XCTAssertFalse(segment.isSelected)
     }
-}
 
-extension String {
-    /// "Hue 60°, saturation 80%" as 60.
-    var hue: Int? {
-        guard let match = firstMatch(of: /Hue (\d+)/) else { return nil }
-        return Int(match.1)
+    /// The colours the server has for the ring, or none while it has never been given any.
+    private func ringColours() -> [String] {
+        let state = DemoHome.device("Floor lamp ring")?["state"] as? [String: Any]
+        return state?["segments"] as? [String] ?? []
     }
 
-    /// "2700 K" as 2700.
-    var kelvin: Int? {
-        guard let match = firstMatch(of: /(\d+) K/) else { return nil }
-        return Int(match.1)
+    // ---- a room, and its sensor ----
+
+    @MainActor
+    func testARoomWithASensorHoldsItsPresenceRule() {
+        let app = DemoHome.launch()
+        open("Bedroom", in: app)
+        let switchOn = app.switches["Switch Bedroom on when someone comes in"]
+        XCTAssertTrue(switchOn.waitForExistence(timeout: DemoHome.patience))
+        XCTAssertEqual(switchOn.spokenValue, "1")
+        XCTAssertFalse(app.datePickers["From"].exists, "Hours only show once they are asked for")
+
+        app.buttons["Between two times"].tap()
+        XCTAssertTrue(app.datePickers["From"].waitForExistence(timeout: DemoHome.patience))
+        XCTAssertTrue(app.datePickers["Until"].exists)
+        DemoHome.waitUntil("the rule has hours") {
+            let rule = DemoHome.room("Bedroom")?["presence"] as? [String: Any]
+            return rule?["from"] as? String == "07:00" && rule?["to"] as? String == "23:00" && rule?["on"] as? Bool == true
+        }
+
+        app.buttons["At any hour"].tap()
+        XCTAssertTrue(app.datePickers["From"].waitForNonExistence(timeout: DemoHome.patience))
+        DemoHome.waitUntil("the rule is for any hour, still switching off after five minutes") {
+            let rule = DemoHome.room("Bedroom")?["presence"] as? [String: Any]
+            return rule?["from"] is NSNull && rule?["to"] is NSNull && rule?["offAfterMs"] as? Int == 300_000
+        }
+    }
+
+    @MainActor
+    func testASensorOpensFromItsChipAndShowsWhatItSeesMeasuresAndReported() {
+        let app = DemoHome.launch()
+        let chip = app.control("Bedroom sensor: Someone here")
+        app.reveal(chip)
+        chip.tap()
+        XCTAssertTrue(app.element(id: "close-sheet").waitForExistence(timeout: DemoHome.patience))
+
+        // The sensor's own panel, not its room's: its name, and what it sees and measures with the words the
+        // sensor gives each (a reading is its name and its value, read as one).
+        XCTAssertTrue(app.text("Bedroom sensor").waitForExistence(timeout: DemoHome.patience), "That is not the sensor's panel")
+        XCTAssertTrue(app.text("Since", beginsWith: true).waitForExistence(timeout: DemoHome.patience))
+        XCTAssertTrue(app.text("Light, ", beginsWith: true).exists)
+        XCTAssertTrue(app.text("Temperature, 20 °C").exists)
+        // The last hour as a chart, and every change it reported, newest first.
+        XCTAssertTrue(app.text("Last hour").exists)
+        XCTAssertTrue(app.text("What it reported").exists)
+        let first = app.staticTexts.matching(NSPredicate(format: "label == %@", "Someone here")).count
+        XCTAssertGreaterThanOrEqual(first, 1)
+        XCTAssertTrue(app.text("Its night light").exists)
+        XCTAssertEqual(app.element(id: "remove").label, "Remove this sensor")
+    }
+
+    // ---- what happened ----
+
+    @MainActor
+    func testTheHistoryTellsWhoSwitchedALightAndWhen() {
+        let app = DemoHome.launch()
+        let power = app.power("Shelf strip")
+        app.reveal(power)
+        let before = power.spokenValue
+        power.tap()
+        power.waitForValue("flipped") { $0 != before }
+        let said = before == "On" ? "Off from the iPhone app" : "On from the iPhone app"
+
+        // The server wrote down that this phone did it.
+        let tile = app.tile("Shelf strip")
+        tile.tap()
+        XCTAssertTrue(app.element(id: "close-sheet").waitForExistence(timeout: DemoHome.patience))
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", said)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: DemoHome.patience), "The history never said \"\(said)\"")
+        XCTAssertTrue(app.text("History").exists)
+
+        // Put it back, which is one more line.
+        app.closeSheet()
+        power.tap()
+        power.waitForValue("back as it was") { $0 == before }
+    }
+
+    // ---- what can be changed about a light ----
+
+    @MainActor
+    func testALightCanBeRenamedAndMovedToAnotherRoomAndBack() {
+        let app = DemoHome.launch()
+        // The kitchen has one light, so its tile is that light: it opens the light.
+        open("Kitchen", in: app)
+        let name = app.textFields["Name"]
+        XCTAssertTrue(name.waitForExistence(timeout: DemoHome.patience))
+        app.reveal(name)
+
+        name.tap()
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Pendant".count) + "Lantern\n")
+        DemoHome.waitUntil("the light is called Lantern") { DemoHome.device("Lantern") != nil }
+        XCTAssertTrue(app.text("Lantern").waitForExistence(timeout: DemoHome.patience), "The sheet did not follow the new name")
+
+        let hallway = app.buttons["Hallway"]
+        app.reveal(hallway)
+        hallway.tap()
+        DemoHome.waitUntil("Lantern is in the hallway") { DemoHome.members(of: "Hallway")?.contains("Lantern") == true }
+        XCTAssertEqual(DemoHome.members(of: "Kitchen"), [])
+
+        app.buttons["Kitchen"].tap()
+        DemoHome.waitUntil("Lantern is back in the kitchen") { DemoHome.members(of: "Kitchen") == ["Lantern"] }
+
+        name.tap()
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Lantern".count) + "Pendant\n")
+        DemoHome.waitUntil("the light is called Pendant again") { DemoHome.device("Pendant") != nil }
+    }
+
+    @MainActor
+    func testRemovingALightNeedsASecondTapAndTheFirstOnlyArmsIt() {
+        let app = DemoHome.launch()
+        open("Kitchen", in: app)
+        let remove = app.element(id: "remove")
+        app.reveal(remove)
+        XCTAssertEqual(remove.label, "Remove this light")
+
+        remove.tap()
+        XCTAssertEqual(remove.label, "Tap again to confirm")
+        XCTAssertNotNil(DemoHome.device("Pendant"), "One tap removed it")
+
+        // Left alone for a few seconds, it disarms.
+        RunLoop.current.run(until: Date().addingTimeInterval(3.6))
+        XCTAssertEqual(remove.label, "Remove this light")
+        XCTAssertNotNil(DemoHome.device("Pendant"))
     }
 }

@@ -2,230 +2,173 @@ import Foundation
 import Testing
 @testable import HueAtHome
 
+/// What Home shows, as the page works it out (web/Home.jsx, Tile.jsx).
 struct HomeLayoutTests {
-    private func room(_ name: String, _ ids: [String], id: String? = nil) -> LightGroup {
-        LightGroup(id: id ?? name.lowercased(), name: name, type: "room", deviceIds: ids)
+    private func home(_ devices: [Device], _ groups: [LightGroup] = []) -> HomeModel {
+        HomeLayout.home(Snapshot(devices: devices, groups: groups))
     }
 
-    private func integration(_ status: String, message: String? = nil) -> Integration {
-        Integration(id: "hue", name: "Philips Hue", status: status, message: message)
+    // ---- the words ----
+
+    @Test func countSaysOffOnAllOrHowManyOfThem() {
+        let on = Device.light("a"), off = Device.light("b", on: false), away = Device.light("c", reachable: false)
+        #expect(HomeLayout.count([off, away]) == "Off")
+        #expect(HomeLayout.count([]) == "Off")
+        #expect(HomeLayout.count([on]) == "On")
+        #expect(HomeLayout.count([on, .light("d")]) == "All 2 on")
+        #expect(HomeLayout.count([on, off]) == "1 of 2 on")
     }
 
-    private func home(_ devices: [Device], groups: [LightGroup] = [], integrations: [Integration] = [])
-        -> HomeModel
-    {
-        var snapshot = Snapshot(devices: devices, groups: groups)
-        snapshot.integrations = integrations
-        return HomeLayout.home(snapshot)
-    }
-
-    // ---- the summary and the header ----
-
-    @Test func theSummaryCountsTheLightsThatAreOn() {
-        #expect(home([]).summary == "")
-        #expect(home([.light("a", on: false), .light("b", on: false)]).summary == "All lights off")
-        #expect(home([.light("a")]).summary == "1 of 1 light on")
-        #expect(home([.light("a"), .light("b", on: false), .light("c")]).summary == "2 of 3 lights on")
-        #expect(home([.light("a"), .light("b"), .light("c")]).summary == "3 of 3 lights on")
-    }
-
-    @Test func plugsAndUnreachableLightsNeverCountAsOn() {
-        let model = home([.light("a", on: false), .plug("p", on: true), .light("gone", on: true, reachable: false)])
-        #expect(model.summary == "All lights off")
-    }
-
-    @Test func allOffShowsOnlyWhileThereAreLights() {
-        #expect(!home([.plug("p", on: true)]).showsAllOff)
-        #expect(home([.light("a")]).showsAllOff)
-    }
-
-    @Test func theButtonForEveryLightShowsWhenALightCanDoMoreThanSwitch() {
-        #expect(!home([.light("a", brightness: nil)]).showsAllMore)
-        #expect(home([.light("a", brightness: nil), .light("b")]).showsAllMore)
-    }
-
-    // ---- nothing to show yet ----
-
-    @Test func aHomeWithNoDevicesAndNothingToFixSaysNoLightsYet() {
-        #expect(home([]).showsNoLights)
-        let paired = home([], integrations: [integration("ok")])
-        #expect(paired.showsNoLights)
-        #expect(paired.notices.map(\.status) == ["Connected"])
-    }
-
-    @Test func anIntegrationThatNeedsAPersonIsShownFirstInPlaceOfTheNotice() {
-        let model = home([], integrations: [integration("setup", message: "Type the bridge's IP address below.")])
-        #expect(!model.showsNoLights)
-        #expect(model.notices.map(\.status) == ["Not set up"])
-        #expect(model.notices.first?.message == "Type the bridge's IP address below.")
-        #expect(model.notices.first?.isProblem == false)
-    }
-
-    @Test func aBridgeThatStoppedAnsweringIsShownAboveTheLights() {
-        let model = home([.light("a")], integrations: [integration("unreachable", message: "")])
-        #expect(model.notices.map(\.status) == ["Not responding"])
-        #expect(model.notices.first?.isProblem == true)
-        #expect(model.notices.first?.message == nil)
-    }
-
-    @Test func aConnectedIntegrationWithLightsHasNoNoticeAndAnUnknownStatusShowsAsItIs() {
-        #expect(home([.light("a")], integrations: [integration("ok")]).notices.isEmpty)
-        #expect(home([.light("a")], integrations: [integration("updating")]).notices.map(\.status) == ["updating"])
-    }
-
-    // ---- rooms and loose lights ----
-
-    @Test func roomsAndTheirLightsAreInNameOrderAndEachLightAppearsOnce() {
-        let model = home(
-            [.light("z", name: "Zed"), .light("a", name: "alpha"), .light("m", name: "Mid"), .plug("p", name: "Kettle")],
-            groups: [room("Study", ["z", "a", "gone"]), room("Attic", ["m"])])
-        #expect(model.rooms.map(\.name) == ["Attic", "Study"])
-        #expect(model.rooms[1].tiles.map(\.name) == ["alpha", "Zed"])
-        #expect(model.loose.map(\.name) == ["Kettle"])
-        #expect(model.looseTitle == "Other lights")
-    }
-
-    @Test func withNoRoomsTheLightsSectionIsCalledLights() {
-        let model = home([.light("a")])
-        #expect(model.looseTitle == "Lights")
-        #expect(model.loose.count == 1)
-    }
-
-    @Test func aSensorIsNeverATileAndNeverCountsInItsRoom() {
-        let model = home(
-            [.light("a"), .sensor("s", name: "Motion", occupied: true)], groups: [room("Den", ["a", "s"])])
-        #expect(model.rooms[0].tiles.map(\.name) == ["a"])
-        #expect(model.rooms[0].status == "All 1 on")
-        #expect(model.loose.isEmpty)
-    }
-
-    @Test func aPartOfALampIsNeverListed() {
-        var ring = Device.light("ring", name: "Ring")
-        ring.parent = "lamp"
-        let model = home([.light("lamp", name: "Lamp"), ring], groups: [room("Den", ["lamp", "ring"])])
-        #expect(model.rooms[0].tiles.map(\.name) == ["Lamp"])
-        #expect(model.loose.isEmpty)
-        #expect(model.summary == "1 of 1 light on")
+    @Test func theSummaryCountsLightsThatAnswerAndNothingElse() {
+        let model = home([.light("a"), .light("b", on: false), .light("c", reachable: false), .sensor("s"), .plug("p")])
+        #expect(model.summary == "1 of 2 on")
+        #expect(model.allOn)
+        let none = home([.light("a", on: false), .light("c", reachable: false)])
+        #expect(none.summary == "All off" && !none.allOn)
     }
 
     // ---- a room ----
 
-    @Test func aRoomSaysHowManyOfItsLightsAreOn() {
-        let lights: [Device] = [.light("a"), .light("b", on: false), .light("c", reachable: false), .plug("p", on: true)]
-        func status(_ ids: [String]) -> String { home(lights, groups: [room("Den", ids)]).rooms[0].status }
-        #expect(status([]) == "No lights")
-        #expect(status(["b"]) == "All off")
-        #expect(status(["a"]) == "All 1 on")
-        #expect(status(["a", "p"]) == "All 2 on")
-        #expect(status(["a", "b", "c"]) == "1 of 3 on")
+    @Test func aRoomIsOneBlockWithATileForItselfAndOneForEachLightThatAnswers() throws {
+        let model = home(
+            [.light("a", name: "Desk"), .light("b", name: "Ceiling", on: false), .light("c", name: "Shelf")],
+            [.room("r", "Office", ["a", "b", "c"])])
+        let office = try #require(model.rooms.first)
+        #expect(model.rooms.count == 1 && office.name == "Office" && office.room == "r")
+        #expect(office.tile?.name == "Office" && office.tile?.big == true)
+        #expect(office.tile?.about == "2 of 3 on")
+        #expect(office.tile?.ref == .group("r") && office.tile?.opens == .group("r"))
+        #expect(office.tiles.map(\.name) == ["Ceiling", "Desk", "Shelf"])
+        #expect(office.tiles.map(\.ref) == [.device("b"), .device("a"), .device("c")])
     }
 
-    @Test func aRoomsBarIsTheMeanOfItsLitLightsOrOfAllWhenNoneIsLit() {
-        let lit = home(
-            [.light("a", brightness: 35), .light("b", brightness: 70), .light("c", on: false, brightness: 100)],
-            groups: [room("Den", ["a", "b", "c"])]
-        ).rooms[0]
-        #expect(lit.isOn && lit.bar == BarModel(value: 53, range: 1...100))
-
-        let dark = home(
-            [.light("a", on: false, brightness: 20), .light("b", on: false, brightness: 61)], groups: [room("Den", ["a", "b"])]
-        ).rooms[0]
-        #expect(!dark.isOn && dark.bar?.value == 41)
+    @Test func aRoomWithOneLightIsThatLight() throws {
+        let kitchen = try #require(
+            home([.light("p", name: "Pendant")], [.room("k", "Kitchen", ["p"])]).rooms.first)
+        #expect(kitchen.tile?.about == "Pendant · On")
+        #expect(kitchen.tile?.ref == .group("k") && kitchen.tile?.opens == .device("p"))
+        #expect(kitchen.tiles.isEmpty)
     }
 
-    @Test func aRoomWhoseLightsCannotDimHasNoBar() {
-        let model = home([.light("a", brightness: nil), .plug("p")], groups: [room("Den", ["a", "p"])])
-        #expect(model.rooms[0].bar == nil)
+    @Test func aLightThatDoesNotAnswerIsNamedOnALineAndGetsNoTile() throws {
+        let hall = try #require(
+            home(
+                [.light("a", name: "Hallway"), .light("b", name: "Landing", reachable: false)],
+                [.room("h", "Hallway", ["a", "b"])]
+            ).rooms.first)
+        #expect(hall.tiles.map(\.name) == ["Hallway"])
+        #expect(hall.away.map(\.name) == ["Landing"])
+        #expect(hall.tile?.about == "On")
+        #expect(hall.tile?.lights.map(\.id) == ["a"])
     }
 
-    @Test func aRoomWithNothingReachableCannotBeSwitched() {
-        let model = home([.light("a", reachable: false)], groups: [room("Den", ["a"]), room("Empty", [])])
-        #expect(!model.rooms[0].enabled && !model.rooms[0].isOn)
-        #expect(!model.rooms[1].enabled)
+    @Test func aRoomWhoseLightsAllAreAwayIsNotAnswering() throws {
+        let room = try #require(
+            home([.light("a", reachable: false), .light("b", reachable: false)], [.room("r", "Garage", ["a", "b"])])
+                .rooms.first)
+        #expect(room.tile?.about == "Not answering")
+        #expect(room.tiles.isEmpty && room.away.count == 2)
+    }
+
+    @Test func aSensorIsAChipOnItsRoomAndNeverATileOrACount() throws {
+        let model = home(
+            [.light("a", name: "Bedside"), .light("b", name: "Reading"), .sensor("s", name: "Bedroom sensor", occupied: true)],
+            [.room("r", "Bedroom", ["a", "b", "s"])])
+        let bedroom = try #require(model.rooms.first)
+        #expect(bedroom.sensors.map(\.name) == ["Bedroom sensor"])
+        #expect(bedroom.tiles.map(\.name) == ["Bedside", "Reading"])
+        #expect(bedroom.tile?.about == "All 2 on")
+        #expect(bedroom.tile?.lights.count == 2)
+    }
+
+    @Test func aRoomCountsDownForItsSensorsOnlyWhileALightThatAnswersIsOn() {
+        let rule = Presence(on: true, offAfterMs: 300_000)
+        func wait(_ lights: [Device]) -> Int? {
+            home(lights + [.sensor("s")], [.room("r", "Bedroom", lights.map(\.id) + ["s"], presence: rule)]).rooms.first?.offAfterMs
+        }
+        #expect(wait([.light("a")]) == 300_000)
+        #expect(wait([.light("a", on: false)]) == nil)
+        #expect(wait([.light("a"), .light("b", reachable: false)]) == 300_000)
+        #expect(wait([.light("a", on: false), .light("b", reachable: false)]) == nil)
+    }
+
+    @Test func aRoomWithOnlyASensorHasNoLightsAndNoTilesButStillShows() throws {
+        let room = try #require(home([.sensor("s")], [.room("r", "Porch", ["s"])]).rooms.first)
+        #expect(room.sensors.count == 1 && room.tiles.isEmpty)
+        #expect(room.tile?.about == "Off")
+    }
+
+    @Test func aRoomWithNothingInItIsNotShown() {
+        #expect(home([.light("a")], [.room("r", "Garage", []), .room("s", "Office", ["a"])]).rooms.map(\.name) == ["Office"])
+    }
+
+    @Test func partsOfALampNeverGetATile() throws {
+        let lamp = Device.light("lamp", name: "Floor lamp")
+        let ring = Device.part("ring", of: "lamp", name: "Floor lamp ring")
+        let room = try #require(home([lamp, ring], [.room("r", "Office", ["lamp"])]).rooms.first)
+        #expect(room.tile?.opens == .device("lamp"))
+        #expect(room.tiles.isEmpty)
+        #expect(HomeLayout.home(Snapshot(devices: [lamp, ring])).rooms.first?.tiles.map(\.name) == ["Floor lamp"])
+    }
+
+    // ---- what is in no room ----
+
+    @Test func lightsInNoRoomAreABlockWithoutARoomTileAndAllTheirTiles() throws {
+        let model = home(
+            [.light("a", name: "Lamp"), .light("b", name: "Strip"), .sensor("s", name: "Hall sensor")],
+            [.room("r", "Office", ["a"])])
+        #expect(model.rooms.map(\.name) == ["Office", "Not in a room"])
+        let loose = try #require(model.rooms.last)
+        #expect(loose.tile == nil && loose.room == nil)
+        #expect(loose.tiles.map(\.name) == ["Strip"])
+        #expect(loose.sensors.map(\.name) == ["Hall sensor"])
+    }
+
+    @Test func aHomeWithNothingInItSaysSo() {
+        #expect(home([]).hasNoLights)
+        #expect(!home([.light("a")]).hasNoLights)
+    }
+
+    // ---- order ----
+
+    @Test func roomsAreInTheOrderTheServerHasThemAndLightsInNameOrderWithNumbersCountedAsNumbers() throws {
+        let model = home(
+            [.light("1", name: "Lamp 10"), .light("2", name: "Lamp 2"), .light("3", name: "Lamp 1"), .light("4", name: "Attic lamp")],
+            [.room("b", "Bedroom", ["1", "2", "3"]), .room("a", "Attic", ["4"])])
+        #expect(model.rooms.map(\.name) == ["Bedroom", "Attic"])
+        #expect(try #require(model.rooms.first).tiles.map(\.name) == ["Lamp 1", "Lamp 2", "Lamp 10"])
     }
 
     // ---- a tile ----
 
-    @Test func aTileSaysWhatItsLightIsDoing() {
-        #expect(HomeLayout.tile(.light("a", brightness: 40)).status == "40%")
-        #expect(HomeLayout.tile(.light("a", on: false, brightness: 40)).status == "Off")
-        #expect(HomeLayout.tile(.light("a", reachable: false)).status == "Unreachable")
-        #expect(HomeLayout.tile(.light("a", brightness: 70, extra: ["effect": "candle"])).status == "70% · Candle")
-        #expect(HomeLayout.tile(.light("a", brightness: 70, extra: ["effect": "none"])).status == "70%")
-        #expect(HomeLayout.tile(.plug("p", on: true)).status == "On")
-        #expect(HomeLayout.tile(.plug("p")).status == "Off")
+    @Test func theLevelIsTheAverageOfTheLitLightsAndOffWhenNoneIsOn() {
+        let tile = HomeLayout.tile(.light("a", brightness: 40))
+        #expect(tile.level == 40 && tile.levelText == "40%" && tile.isOn)
+        let room = TileModel(
+            id: "r", ref: .group("r"), opens: .group("r"), name: "R", about: "", lights: [
+                .light("a", brightness: 40), .light("b", brightness: 71), .light("c", on: false, brightness: 100),
+            ], dims: true, big: true)
+        #expect(room.level == 56)
+        let off = HomeLayout.tile(.light("a", on: false))
+        #expect(off.level == 0 && off.levelText == "Off" && !off.isOn)
     }
 
-    @Test func aTileHasABarOnlyWhenItsLightCanBeDimmedAndKeepsTheLastLevelWhileOff() {
-        #expect(HomeLayout.tile(.plug("p", on: true)).bar == nil)
-        #expect(HomeLayout.tile(.light("a", on: false, brightness: 64)).bar == BarModel(value: 64, range: 1...100))
-
-        var readOnly = Device.light("a", brightness: 64)
-        readOnly.capabilities["brightness"]?.access = "r"
-        #expect(HomeLayout.tile(readOnly).bar == nil)
-        #expect(HomeLayout.tile(readOnly).status == "On")
+    @Test func aLightThatCannotBeDimmedHasNoBarAndSaysOn() {
+        let tile = HomeLayout.tile(.light("a", brightness: nil))
+        #expect(!tile.dims && tile.levelText == "On")
+        #expect(HomeLayout.tile(.light("b")).dims)
     }
 
-    @Test func aLightThatHasNeverReportedShowsOffWithItsBarMidWay() {
-        var fresh = Device.light("a")
-        fresh.state = [:]
-        let tile = HomeLayout.tile(fresh)
-        #expect(tile.status == "Off" && !tile.isOn)
-        #expect(tile.bar?.value == 50)
+    @Test func aTileSaysWhichBulbItIsAndAGlowTakesTheColoursOfItsLitLights() {
+        let tile = HomeLayout.tile(Device.light("a", color: "#5000ff").made(by: "hue", model: "Hue color lamp · LCT015"))
+        #expect(tile.about == "Hue color lamp · LCT015")
+        #expect(tile.glow.colors == ["#5000ff"])
+        #expect(HomeLayout.tile(.light("b", on: false, color: "#5000ff")).glow.isLit == false)
     }
 
-    @Test func anUnreachableLightThatReportsOnDoesNotLookOn() {
-        let tile = HomeLayout.tile(.light("a", on: true, reachable: false))
-        #expect(!tile.isOn && !tile.reachable)
-    }
-
-    @Test func aTileIsTintedByItsColourElseItsLitParts() {
-        #expect(HomeLayout.tile(.light("a", color: "#00ff00")).colors == ["#00ff00"])
-        #expect(HomeLayout.tile(.plug("p", on: true)).colors.isEmpty)
-
-        var ring = Device.light("ring", color: "#ff0000")
-        ring.parent = "lamp"
-        var beam = Device.light("beam", on: false, color: "#0000ff")
-        beam.parent = "lamp"
-        var glow = Device.light("glow", color: "#00ff00")
-        glow.parent = "lamp"
-        #expect(HomeLayout.tile(.light("lamp"), parts: [ring, beam, glow]).colors == ["#ff0000", "#00ff00"])
-    }
-
-    @Test func aLightWhoseAbilitiesChangeBecomesANewTile() {
+    @Test func aLightThatChangesWhatItCanDoIsANewTile() {
         let before = HomeLayout.tile(.light("a"))
         let after = HomeLayout.tile(.light("a", color: "#ff0000"))
         #expect(before.id != after.id)
-        #expect(before.id == HomeLayout.tile(.light("a", brightness: 9)).id)
-        #expect(before.ref == .device("a"))
-    }
-
-    // ---- the demo home ----
-
-    @Test func theDemoHomeReadsAsThePageShowsIt() throws {
-        let model = HomeLayout.home(try Fixtures.snapshot())
-        #expect(model.summary == "7 of 9 lights on")
-        #expect(model.showsAllOff && model.showsAllMore && !model.showsNoLights)
-        #expect(model.notices.isEmpty)
-
-        #expect(model.rooms.map(\.name) == ["Bedroom", "Garage", "Hallway", "Kitchen", "Office"])
-        #expect(model.rooms.map(\.status) == ["All 3 on", "No lights", "1 of 2 on", "1 of 2 on", "2 of 3 on"])
-        #expect(model.rooms.map { $0.bar?.value } == [47, nil, 60, 90, 68])
-        #expect(!model.rooms[1].enabled)
-
-        let office = model.rooms[4].tiles
-        #expect(office.map(\.name) == ["Ceiling", "Desk lamp", "Shelf strip"])
-        #expect(office.map(\.status) == ["Off", "80%", "55%"])
-        #expect(office[1].colors == ["#5000ff"])
-        #expect(office[2].colors == ["#a437ff"])
-
-        #expect(model.rooms[0].tiles.map(\.status) == ["35%", "35%", "70% · Candle"])
-        #expect(model.rooms[2].tiles.map(\.status) == ["Unreachable", "60%"])
-        #expect(model.rooms[3].tiles.map(\.status) == ["Off", "90%"])
-
-        #expect(model.looseTitle == "Other lights")
-        #expect(model.loose.map(\.name) == ["Fan"])
-        #expect(model.loose[0].status == "On" && model.loose[0].bar == nil)
-
     }
 }

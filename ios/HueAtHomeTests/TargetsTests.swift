@@ -42,6 +42,19 @@ struct TargetsTests {
         #expect(Targets.groupState(members).color == "#ff0000")
     }
 
+    @Test func aGroupShowsTheEffectItsLitMembersRunSoNoneCanEndIt() throws {
+        let members: [Device] = [
+            .light("a", extra: ["effect": "none"]), .light("b", extra: ["effect": "candle"]),
+            .light("c", on: false, extra: ["effect": "fire"]),
+        ]
+        #expect(Targets.groupState(members).effect == "candle")
+        #expect(Targets.groupState([.light("a", extra: ["effect": "none"]), .light("b")]).effect == "none")
+        #expect(Targets.groupState([.light("a"), .plug("p", on: true)]).effect == nil)
+        // And in the state a room's sheet is built from.
+        let snapshot = Snapshot(devices: Array(members.prefix(2)), groups: [room(["a", "b"])])
+        #expect(try #require(Targets.resolve(.group("g"), in: snapshot)).state.effect == "candle")
+    }
+
     @Test func aSensorIsNeitherListedNorAMemberOfARoomOrAll() {
         let snapshot = Snapshot(
             devices: [.light("a"), .sensor("s", occupied: true)],
@@ -89,14 +102,15 @@ struct TargetsTests {
         #expect(try #require(Targets.resolve(.group("h"), in: snapshot)).reachable)
     }
 
-    @Test func aDeviceResolvesWithItsPartsAndAPartIsLitOnlyWhileItsLampIs() throws {
+    @Test func aDeviceResolvesWithItsPartsInTheServersOrderAndAPartIsLitOnlyWhileItsLampIs() throws {
         var ring = Device.light("ring", name: "Ring")
         ring.parent = "lamp"
         var beam = Device.light("beam", name: "Beam")
         beam.parent = "lamp"
         let snapshot = Snapshot(devices: [.light("lamp", name: "Lamp", on: false), ring, beam])
         let lamp = try #require(Targets.resolve(.device("lamp"), in: snapshot))
-        #expect(lamp.parts.map(\.name) == ["Beam", "Ring"])
+        // The order the server lists them in, not the alphabet: a lamp's parts have an order of their own.
+        #expect(lamp.parts.map(\.name) == ["Ring", "Beam"])
         #expect(try #require(Targets.resolve(.device("ring"), in: snapshot)).lit == false)
     }
 
@@ -116,6 +130,17 @@ struct TargetsTests {
         #expect(union["effect"]?.values == ["none", "candle", "fire"])
         #expect(union["effect"]?.assumed == true)
         #expect(union["brightness"] == nil)
+    }
+
+    @Test func aRoomOffersOnlyWhatTheLightsThatAnswerCanDo() throws {
+        let snapshot = Snapshot(
+            devices: [.light("a", color: "#ff0000", reachable: false), .light("b", kelvin: 3000)],
+            groups: [room(["a", "b"])])
+        let offered = try #require(Targets.resolve(.group("g"), in: snapshot)).capabilities
+        #expect(offered["color"] == nil && offered["kelvin"] != nil)
+        // With none answering it shows what its lights could do.
+        let away = Snapshot(devices: [.light("a", color: "#ff0000", reachable: false)], groups: [room(["a"])])
+        #expect(try #require(Targets.resolve(.group("g"), in: away)).capabilities["color"] != nil)
     }
 
     @Test func aColourNoMemberCanSetStaysReadOnlyForTheGroup() {

@@ -3,14 +3,14 @@ import Testing
 @testable import HueAtHome
 
 struct ColorMathTests {
-    @Test func theSixCornersOfTheWheelAreThePureColours() {
+    @Test func theSixCornersOfTheColourRangeAreThePureColours() {
         let corners = [0: "#ff0000", 60: "#ffff00", 120: "#00ff00", 180: "#00ffff", 240: "#0000ff", 300: "#ff00ff"]
         for (hue, hex) in corners {
             #expect(ColorMath.hex(HueSaturation(hue: hue, saturation: 1)) == hex)
         }
     }
 
-    @Test func theCentreOfTheWheelIsWhite() {
+    @Test func noSaturationIsWhite() {
         #expect(ColorMath.hex(HueSaturation(hue: 200, saturation: 0)) == "#ffffff")
     }
 
@@ -25,7 +25,7 @@ struct ColorMathTests {
     }
 
     @Test(arguments: ["#ff5a4d", "#ff9a3c", "#ffd23c", "#5bd66b", "#3cc8d8", "#4d7cff", "#9b5cff", "#ff5cb8"])
-    func aPresetSurvivesTheTripThroughTheWheelToWithinOneStep(preset: String) throws {
+    func aPresetSurvivesTheTripThroughTheFieldToWithinOneStep(preset: String) throws {
         let position = try #require(ColorMath.hueSaturation(preset))
         let back = try #require(ColorMath.rgb(ColorMath.hex(position)))
         let (red, green, blue) = try #require(ColorMath.rgb(preset))
@@ -49,31 +49,29 @@ struct ColorMathTests {
         #expect(ColorMath.hueSaturation("red") == nil)
     }
 
-    // ---- the disc ----
+    // ---- the field ----
 
-    @Test func redIsAtTheTopAndHueRunsClockwise() {
-        let diameter: CGFloat = 200
-        #expect(ColorMath.pick(at: CGPoint(x: 100, y: 0), diameter: diameter) == HueSaturation(hue: 0, saturation: 1))
-        #expect(ColorMath.pick(at: CGPoint(x: 200, y: 100), diameter: diameter) == HueSaturation(hue: 90, saturation: 1))
-        #expect(ColorMath.pick(at: CGPoint(x: 100, y: 200), diameter: diameter) == HueSaturation(hue: 180, saturation: 1))
-        #expect(ColorMath.pick(at: CGPoint(x: 0, y: 100), diameter: diameter) == HueSaturation(hue: 270, saturation: 1))
+    @Test func hueRunsAcrossTheFieldAndSaturationUpItsHeight() {
+        #expect(ColorMath.field(x: 0, y: 0) == HueSaturation(hue: 0, saturation: 1))
+        #expect(ColorMath.field(x: 1, y: 0) == HueSaturation(hue: 359, saturation: 1))
+        #expect(ColorMath.field(x: 0.5, y: 0.5) == HueSaturation(hue: 180, saturation: 0.5))
     }
 
-    @Test func distanceFromTheCentreIsSaturationInHundredths() {
-        #expect(ColorMath.pick(at: CGPoint(x: 100, y: 100), diameter: 200).saturation == 0)
-        #expect(ColorMath.pick(at: CGPoint(x: 100, y: 67), diameter: 200).saturation == 0.33)
+    @Test func theBottomOfTheFieldIsPaleButNeverWhite() {
+        #expect(ColorMath.field(x: 0.3, y: 1).saturation == ColorMath.palest)
+        #expect(ColorMath.hex(ColorMath.field(x: 0.3, y: 1)) != "#ffffff")
     }
 
-    @Test func aTouchOutsideTheDiscPicksItsEdge() {
-        #expect(ColorMath.pick(at: CGPoint(x: 100, y: -80), diameter: 200) == HueSaturation(hue: 0, saturation: 1))
+    @Test func aTouchOutsideTheFieldPicksItsEdge() {
+        #expect(ColorMath.field(x: -0.4, y: -2) == HueSaturation(hue: 0, saturation: 1))
+        #expect(ColorMath.field(x: 3, y: 5) == HueSaturation(hue: 359, saturation: ColorMath.palest))
     }
 
-    @Test func theHandleSitsWhereItsColourWasPicked() {
-        let diameter: CGFloat = 300
-        for point in [CGPoint(x: 150, y: 30), CGPoint(x: 240, y: 150), CGPoint(x: 90, y: 210), CGPoint(x: 150, y: 150)] {
-            let position = ColorMath.position(of: ColorMath.pick(at: point, diameter: diameter), diameter: diameter)
-            #expect(abs(position.x - point.x) < 3)
-            #expect(abs(position.y - point.y) < 3)
+    @Test func thePinSitsWhereItsColourWasPicked() {
+        for (x, y) in [(0.1, 0.2), (0.5, 0.5), (0.9, 0.8)] {
+            let place = ColorMath.place(of: ColorMath.field(x: x, y: y))
+            #expect(abs(place.x - x) < 0.01)
+            #expect(abs(place.y - y) < 0.01)
         }
     }
 }

@@ -204,7 +204,7 @@ struct LiveStoreTests {
         let rig = await connected()
         rig.store.allOff()
         let shown = try #require(rig.store.shown)
-        #expect(HomeLayout.home(shown).summary == "All lights off")
+        #expect(Targets.allLights(shown).allSatisfy { !$0.isLit })
         #expect(rig.store.target(fan)?.lit == true)
         await until("it is sent") { rig.server.actions.count == 1 }
         #expect(rig.server.actions == [action(.all, ["on": false])])

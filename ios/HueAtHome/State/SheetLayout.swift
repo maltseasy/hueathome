@@ -1,183 +1,211 @@
 import Foundation
 
-/// A slider in the sheet: brightness, temperature, or any other number a device takes.
+/// A number a slider sets: brightness, warmth, speed.
 struct NumberField: Equatable {
-    /// The capability's name, which is also the key a change is sent under.
     var name: String
-    var label: String
-    /// Nil while the device shows something else (a temperature while a colour shows).
-    var value: Int?
     var range: ClosedRange<Int>
-    var step: Int
+    var step = 1
+    /// Nil while the device shows something else (a warmth while a colour shows).
+    var value: Int?
     var unit: String?
-    /// The device cannot report this value: the caption "As last set here" goes under it.
-    var assumed: Bool
 
-    /// "40%", "3000 K", "5", or nothing while there is no value.
-    var valueText: String {
+    /// "70%", "2700 K", "40"; nothing while there is no value.
+    var text: String {
         guard let value else { return "" }
         guard let unit else { return "\(value)" }
         return unit == "%" ? "\(value)%" : "\(value) \(unit)"
     }
 }
 
-/// A choice in the sheet, such as an effect.
-struct ChoiceField: Equatable {
-    var name: String
-    var label: String
-    var value: String?
-    var options: [String]
-    var assumed: Bool
-}
-
-/// A switch in the sheet for a capability that is on or off.
-struct SwitchField: Equatable {
-    var name: String
-    var label: String
-    var value: Bool
-    var assumed: Bool
-}
-
-/// A control built from a descriptor's type alone, for capabilities with no screen of their own.
-enum GenericControl: Equatable, Identifiable {
-    case number(NumberField)
-    case choice(ChoiceField)
-    case toggle(SwitchField)
-
-    var id: String {
-        switch self {
-        case .number(let field): field.name
-        case .choice(let field): field.name
-        case .toggle(let field): field.name
-        }
-    }
-}
-
-/// One light of a room in the "Lights to change" row.
-struct MemberChip: Identifiable, Equatable {
-    let id: String
-    var name: String
-    /// The dot before the name; none when the light reports no colour.
-    var color: String?
-    var lit: Bool
-}
-
-/// Everything the sheet shows for a light, a room or every light.
-struct SheetModel: Equatable {
-    var title: String
-    /// What the controls show and send to: the target itself, or the member picked from the chips.
+/// A control for each thing a light, a part of a lamp or a room can do (`Controls` in
+/// web/LightSheet.jsx).
+struct ControlsModel: Identifiable, Equatable {
     var ref: TargetRef
-    /// Whose controls these are, for speaking them: "Reading light brightness" once that light
-    /// is picked from the Bedroom's chips, though the sheet is still titled "Bedroom".
-    var editedName: String
-    /// False while what is edited cannot be reached: its controls then do nothing.
-    var enabled: Bool
-    /// "All" is implied; empty unless the sheet is a room's.
-    var chips: [MemberChip]
+    /// Who these controls are for, to speak them: "Floor lamp ring brightness".
+    var subject: String
+    /// Nil for the target itself; a part, or a sensor's night light, has one, and its own switch.
+    var name: String?
+    var isOn: Bool
+    var glow: Glow
     var brightness: NumberField?
-    /// The colour the wheel's handle sits on, when a colour can be set.
-    var canSetColor: Bool
-    var color: String?
-    var colorAssumed: Bool
-    /// The Temperature slider, when a white can be set.
-    var white: NumberField?
+    /// A white to pick, in steps of 50 K.
+    var warmth: NumberField?
+    var canColor: Bool
     /// Which pane shows first: White when the light shows a white, or can show nothing else.
     var opensOnWhite: Bool
-    var others: [GenericControl]
+    /// What the colour field and the swatches show.
+    var color: String
+    /// How many segments a ring has, and their colours; zero for a light that is not a ring.
+    var segments: [String]
+    var effects: [ChoiceOption]
+    var effect: String
+    var speed: NumberField?
+
+    var id: String { ref.kind.rawValue + ":" + ref.id }
+    var hasRing: Bool { !segments.isEmpty }
+    /// White and Colour are both offered.
+    var picksMode: Bool { warmth != nil && canColor }
+    /// Whether anything is there to set at all.
+    var isEmpty: Bool { brightness == nil && warmth == nil && !canColor && effects.isEmpty && speed == nil }
 }
 
-/// What the sheet shows, following the page's light sheet (public/js/light-sheet.js,
-/// color-panel.js, controls.js) for the controls this app draws itself.
+/// Everything the sheet shows for a light, a sensor, a room or every light (`LightSheet` in
+/// web/LightSheet.jsx).
+struct SheetModel: Equatable {
+    var ref: TargetRef
+    var title: String
+    /// Under the title: the model, or how many of a room are on.
+    var about: String
+    var isSensor: Bool
+    var reachable: Bool
+    var isOn: Bool
+    var glow: Glow
+    /// The panel of a sensor: what it sees and measures, its last hour and what it reported.
+    var sensor: SensorModel?
+    /// Why a light is not answering.
+    var trouble: String?
+    /// The target's own controls first, then one block for each part of a lamp.
+    var controls: [ControlsModel]
+    /// The room whose presence rule this panel holds: a sensor's, or a room's that has a sensor.
+    var presence: LightGroup?
+    /// The room to rename and fill, when the panel is a room's.
+    var room: LightGroup?
+    /// A device's own settings: its name, the room it is in.
+    var device: Device?
+    /// The room a device is in now, if any.
+    var inRoom: String?
+    var aboutRows: [AboutRow]
+    var removal: String?
+
+    /// The power button beside the title.
+    var showsPower: Bool { !isSensor && reachable }
+}
+
+/// A sensor, and how long its room waits before switching off while a light in it is on.
+struct SensorModel: Equatable {
+    var device: Device
+    var offAfterMs: Int?
+}
+
+struct AboutRow: Equatable, Identifiable {
+    var label: String
+    var value: String
+    var id: String { label }
+}
+
 enum SheetLayout {
-    /// Capabilities with their own control here, or left to the web page.
-    static let notGeneric: Set<String> = ["on", "brightness", "kelvin", "color"]
-    /// Every light together is offered only what any light understands.
-    static let offeredToAll: Set<String> = ["brightness", "kelvin", "color"]
-    /// A white is picked in steps a finger can hit (`step` in public/js/controls.js).
+    /// A white is picked in steps a finger can hit (`step` in web/LightSheet.jsx).
     static let kelvinStep = 50
+    static let swatches = ["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#0a84ff", "#5e5ce6", "#ff2d92"]
 
-    static let labels = [
-        "on": "Power", "brightness": "Brightness", "kelvin": "Temperature", "color": "Colour",
-        "effect": "Effect", "speed": "Speed",
-    ]
-
-    /// - Parameters:
-    ///   - target: what the sheet was opened for.
-    ///   - edited: the same, or the member picked from its chips.
-    static func sheet(for target: ResolvedTarget, edited: ResolvedTarget) -> SheetModel {
-        var capabilities = edited.capabilities.filter { $0.value.isWritable }
-        if edited.ref.isAll { capabilities = capabilities.filter { offeredToAll.contains($0.key) } }
-        let canSetColor = capabilities["color"] != nil
-        let white = capabilities["kelvin"].map { number("kelvin", $0, value: edited.state.kelvin, step: kelvinStep) }
-
+    static func sheet(for target: ResolvedTarget, in snapshot: Snapshot) -> SheetModel {
+        let device = target.device
+        let sensor = device?.isSensor == true
+        let room = snapshot.groups.first { group in
+            group.id == target.ref.id && target.ref.kind == .group || group.deviceIds.contains(target.ref.id)
+        }
+        let watched = room.map { room in
+            snapshot.devices.contains { $0.isSensor && room.deviceIds.contains($0.id) }
+        } ?? false
+        // Any device of the room that is on, not only its lights, as the page has it.
+        let lit = room.map { room in snapshot.devices.contains { room.deviceIds.contains($0.id) && $0.isLit } } ?? false
+        let integration = snapshot.integrations.first { $0.id == device?.integration }
+        let via = integration?.name
+        let own = controls(for: target, name: sensor ? "Its night light" : nil)
+        let parts = target.reachable ? target.parts.map { part in
+            controls(
+                for: resolvedPart(part, lamp: target),
+                name: Words.capitalised(part.name.replacingOccurrences(of: target.name + " ", with: "")))
+        } : []
         return SheetModel(
+            ref: target.ref,
             title: target.name,
-            ref: edited.ref,
-            editedName: edited.name,
-            enabled: edited.reachable,
-            chips: target.group == nil
-                ? []
-                : target.members.map { MemberChip(id: $0.id, name: $0.name, color: $0.state.color, lit: $0.isLit) },
-            brightness: capabilities["brightness"].map { number("brightness", $0, value: edited.state.brightness) },
-            canSetColor: canSetColor,
-            color: canSetColor ? edited.state.color : nil,
-            colorAssumed: capabilities["color"]?.assumed == true,
-            white: white,
-            opensOnWhite: white != nil && (!canSetColor || edited.state.kelvin != nil),
-            others: capabilities.keys.filter { !notGeneric.contains($0) }.sorted().compactMap { name in
-                capabilities[name].flatMap { generic(name, $0, value: value(of: name, in: edited)) }
-            }
-        )
+            about: device.map { $0.model ?? via ?? "" } ?? groupAbout(target),
+            isSensor: sensor,
+            reachable: target.reachable,
+            isOn: target.state.on,
+            glow: Glow(device.map { [$0] } ?? target.members),
+            sensor: device.flatMap { $0.isSensor ? SensorModel(device: $0, offAfterMs: lit ? room?.presence?.offAfterMs : nil) : nil },
+            trouble: device != nil && !target.reachable ? (integration?.message ?? "Not answering") : nil,
+            controls: target.reachable && !own.isEmpty ? [own] + parts : parts,
+            presence: (sensor || target.group != nil) && watched ? room : nil,
+            room: target.group,
+            device: device,
+            inRoom: device.flatMap { device in snapshot.groups.first { $0.deviceIds.contains(device.id) }?.id },
+            aboutRows: device.map { about($0, via: via) } ?? [],
+            removal: removal(for: target, sensor: sensor))
     }
 
-    /// "Fan mode" for `fanMode`, unless the name has a label of its own.
-    static func label(for name: String) -> String {
-        if let label = labels[name] { return label }
-        let spaced = name.reduce(into: "") { text, letter in
-            if letter.isUppercase { text.append(" ") }
-            text.append(contentsOf: letter.lowercased())
+    private static func groupAbout(_ target: ResolvedTarget) -> String {
+        let answering = target.members.filter(\.reachable)
+        guard !answering.isEmpty else { return "No light answers here" }
+        return "\(answering.filter(\.isLit).count) of \(answering.count) on"
+    }
+
+    private static func removal(for target: ResolvedTarget, sensor: Bool) -> String? {
+        if target.device != nil { return "Remove this \(sensor ? "sensor" : "light")" }
+        return target.group != nil ? "Delete this room" : nil
+    }
+
+    /// A part counts as lit only while its lamp is too (`Targets.resolve` does the same).
+    private static func resolvedPart(_ part: Device, lamp: ResolvedTarget) -> ResolvedTarget {
+        ResolvedTarget(
+            ref: .device(part.id), name: part.name, capabilities: part.capabilities, state: part.state,
+            lit: part.isLit && lamp.lit, reachable: part.reachable, device: part)
+    }
+
+    /// A control for each thing the target can do. A target with a `name` is one part of something
+    /// bigger: its own switch on a line, and its controls only while it is on.
+    static func controls(for target: ResolvedTarget, name: String? = nil) -> ControlsModel {
+        let capabilities = target.capabilities
+        let state = target.state
+        let canColor = capabilities["color"].isWritable
+        let kelvin = capabilities["kelvin"]
+        let colors = state.segments ?? []
+        let count = capabilities["segments"].isWritable ? Int(capabilities["segments"]?.count ?? 0) : 0
+        let ring = count == 0 ? [] : colors.count == count ? colors : Array(repeating: state.color ?? "#ffffff", count: count)
+        return ControlsModel(
+            ref: target.ref,
+            subject: target.name,
+            name: name,
+            isOn: target.lit,
+            glow: Glow(target.device.map { [$0] } ?? target.members),
+            brightness: capabilities["brightness"].isWritable
+                ? number("brightness", capabilities["brightness"], value: state.brightness, fallback: 1...100) : nil,
+            warmth: kelvin.isWritable
+                ? number("kelvin", kelvin, value: state.kelvin, step: kelvinStep, fallback: 2000...6500) : nil,
+            canColor: canColor,
+            opensOnWhite: state.kelvin != nil || !canColor,
+            color: state.color ?? "#ffffff",
+            segments: ring,
+            effects: capabilities["effect"].isWritable
+                ? (capabilities["effect"]?.values ?? []).map { ChoiceOption(value: $0, label: Words.capitalised($0)) } : [],
+            effect: state.effect ?? "none",
+            speed: capabilities["speed"].isWritable
+                ? number("speed", capabilities["speed"], value: state.speed, fallback: 0...100) : nil)
+    }
+
+    private static func number(
+        _ name: String, _ capability: Capability?, value: Int?, step: Int = 1, fallback: ClosedRange<Int>
+    ) -> NumberField {
+        let low = Int(capability?.min ?? Double(fallback.lowerBound))
+        let high = max(low, Int(capability?.max ?? Double(fallback.upperBound)))
+        return NumberField(name: name, range: low...high, step: step, value: value, unit: capability?.unit)
+    }
+
+    private static func about(_ device: Device, via: String?) -> [AboutRow] {
+        var rows: [AboutRow] = []
+        func add(_ label: String, _ value: String?) {
+            if let value, !value.isEmpty { rows.append(AboutRow(label: label, value: value)) }
         }
-        return Words.capitalised(spaced)
-    }
-
-    private static func number(_ name: String, _ capability: Capability, value: Int?, step: Int = 1) -> NumberField {
-        let low = Int(capability.min ?? 0)
-        let range = low...max(low, Int(capability.max ?? 100))
-        return NumberField(
-            name: name, label: label(for: name), value: value.map { snap($0, to: step, in: range) }, range: range,
-            step: step, unit: capability.unit, assumed: capability.assumed == true)
-    }
-
-    /// A reported 2703 K shows as 2700 K: the nearest place the slider can stand.
-    private static func snap(_ value: Int, to step: Int, in range: ClosedRange<Int>) -> Int {
-        let clamped = min(max(value, range.lowerBound), range.upperBound)
-        if clamped == range.upperBound { return clamped }
-        let steps = (Double(clamped - range.lowerBound) / Double(step)).rounded()
-        return min(range.upperBound, range.lowerBound + Int(steps) * step)
-    }
-
-    private static func generic(_ name: String, _ capability: Capability, value: JSONValue?) -> GenericControl? {
-        let assumed = capability.assumed == true
-        switch capability.type {
-        case "number":
-            return .number(number(name, capability, value: value?.intValue))
-        case "enum":
-            let options = capability.values ?? []
-            if options.isEmpty { return nil }
-            return .choice(ChoiceField(name: name, label: label(for: name), value: value?.stringValue, options: options, assumed: assumed))
-        case "boolean":
-            return .toggle(SwitchField(name: name, label: label(for: name), value: value?.boolValue ?? false, assumed: assumed))
-        default:
-            // A type this build does not know gets no control.
-            return nil
+        add("Model", device.model)
+        add("Connected by", via)
+        // `zigbee:0017880100000003`: only what follows the brand is the address.
+        add("Address", device.address.map { $0.drop { $0 != ":" }.dropFirst().uppercased() })
+        if let kelvin = device.capabilities["kelvin"] {
+            add("Whites", "\(Int(kelvin.min ?? 0)) to \(Int(kelvin.max ?? 0)) K")
         }
-    }
-
-    /// A device's own value, or for a group the value of its first lit member that has one.
-    private static func value(of name: String, in edited: ResolvedTarget) -> JSONValue? {
-        func set(_ value: JSONValue?) -> JSONValue? { value.flatMap { $0.isNull ? nil : $0 } }
-        if let value = set(edited.state[name]) { return value }
-        let lit = edited.members.filter(\.isLit)
-        return (lit + edited.members).lazy.compactMap { set($0.state[name]) }.first
+        if device.capabilities["color"].isWritable { add("Colour", "Yes") }
+        return rows
     }
 }

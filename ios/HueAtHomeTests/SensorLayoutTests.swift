@@ -1,0 +1,163 @@
+import Foundation
+import Testing
+@testable import HueAtHome
+
+/// What a sensor's panel says (web/Sensor.jsx).
+struct SensorLayoutTests {
+    private let now = Date(timeIntervalSince1970: 1_797_000_000)
+
+    private func moment(_ secondsAgo: Double) -> String { Moments.text(now.addingTimeInterval(-secondsAgo)) }
+
+    /// The bedroom\u{2019}s sensor: it sees, and it measures light, air and a temperature.
+    private func sensor(
+        occupied: Bool? = true, reachable: Bool = true, since: String? = nil, lux: Double? = 12.4, temperature: Double? = 20.4
+    ) -> Device {
+        var device = Device.sensor("s", name: "Bedroom sensor", occupied: occupied ?? false)
+        device.since = since
+        device.reachable = reachable
+        device.capabilities["illuminance"] = Capability(type: "number", unit: "lx", access: "r")
+        device.capabilities["temperature"] = Capability(type: "number", unit: "°C", access: "r", label: "Temperature")
+        device.capabilities["total_volatile_organic_compounds"] = Capability(
+            type: "number", unit: "ppb", access: "r", label: "Total volatile organic compounds")
+        device.capabilities["linkquality"] = Capability(type: "number", access: "r")
+        device.state["occupied"] = occupied.map(JSONValue.bool) ?? .null
+        device.state["illuminance"] = lux.map(JSONValue.number) ?? .null
+        device.state["temperature"] = temperature.map(JSONValue.number) ?? .null
+        device.state["total_volatile_organic_compounds"] = .number(95)
+        return device
+    }
+
+    // ---- what it sees, and the countdown ----
+
+    @Test func aSensorSaysWhatItSeesAndCountsDownOnlyWhileTheRoomWillSwitchOff() {
+        let since = moment(60)
+        let empty = sensor(occupied: false, since: since)
+        #expect(SensorLayout.seen(empty, offAfterMs: nil, now: now) == "Empty")
+        #expect(SensorLayout.seen(empty, offAfterMs: 0, now: now) == "Empty")
+        // Seen no one for a minute of the five it waits: four left.
+        #expect(SensorLayout.seen(empty, offAfterMs: 300_000, now: now) == "Empty · off in 4:00")
+        #expect(SensorLayout.seen(empty, offAfterMs: 300_000, now: now.addingTimeInterval(1)) == "Empty · off in 3:59")
+        // The wait is over: nothing left to count.
+        #expect(SensorLayout.seen(empty, offAfterMs: 60_000, now: now) == "Empty")
+        // Someone is there, or the sensor does not answer, or it has no \u{201C}since\u{201D}: no countdown.
+        #expect(SensorLayout.seen(sensor(occupied: true, since: since), offAfterMs: 300_000, now: now) == "Someone here")
+        #expect(SensorLayout.seen(sensor(occupied: false, reachable: false, since: since), offAfterMs: 300_000, now: now) == "Sensor not answering")
+        #expect(SensorLayout.seen(sensor(occupied: false, since: nil), offAfterMs: 300_000, now: now) == "Empty")
+        #expect(SensorLayout.seen(sensor(occupied: nil), offAfterMs: 300_000, now: now) == "No reading yet")
+    }
+
+    @Test func theCountdownEndsWhenTheRoomWillSwitchOffAndIsWrittenInMinutesAndSeconds() throws {
+        let end = try #require(SensorLayout.countdownEnd(sensor(occupied: false, since: moment(60)), offAfterMs: 300_000))
+        #expect(end == now.addingTimeInterval(240))
+        #expect(SensorLayout.countdownEnd(sensor(occupied: true, since: moment(60)), offAfterMs: 300_000) == nil)
+        #expect(SensorLayout.minutes(272_000) == "4:32")
+        #expect(SensorLayout.minutes(59_999) == "0:59")
+        #expect(SensorLayout.minutes(3_605_000) == "60:05")
+    }
+
+    // ---- what it measures ----
+
+    @Test func theReadingsAreWhatItOnlyMeasuresWithTheWordsItIsGiven() {
+        let readings = SensorLayout.readings(of: sensor())
+        // Light first, then by name. The link quality has no value, and presence is no number.
+        #expect(readings.map(\.key) == ["illuminance", "total_volatile_organic_compounds", "temperature"])
+        #expect(readings.map(\.label) == ["Light", "Air (VOCs)", "Temperature"])
+        #expect(readings.map(\.value) == ["12 lx", "95 ppb", "20 °C"])
+    }
+
+    @Test func aReadingIsRoundedAsThePageRoundsAndOneWithoutAValueIsLeftOut() {
+        #expect(SensorLayout.readings(of: sensor(lux: 12.5)).first?.value == "13 lx")
+        #expect(SensorLayout.readings(of: sensor(lux: 12.4)).first?.value == "12 lx")
+        #expect(SensorLayout.readings(of: sensor(temperature: -2.5)).last?.value == "-2 °C")
+        #expect(SensorLayout.readings(of: sensor(lux: nil)).map(\.label) == ["Air (VOCs)", "Temperature"])
+    }
+
+    @Test func aReadingThatIsNotWrittenInTheSensorsCapabilitiesOrCanBeSetIsNotOne() {
+        var device = sensor()
+        device.capabilities["brightness"] = Capability(type: "number", min: 1, max: 100, unit: "%")
+        device.state["brightness"] = 30
+        device.capabilities["humidity"] = Capability(type: "number", access: "r", label: "Humidity")
+        #expect(!SensorLayout.readings(of: device).contains { $0.key == "brightness" })
+        // No value yet for one the sensor does list.
+        #expect(!SensorLayout.readings(of: device).contains { $0.key == "humidity" })
+        device.state["humidity"] = 41
+        #expect(SensorLayout.readings(of: device).contains { $0.label == "Humidity" && $0.value == "41" })
+    }
+
+    // ---- its last hour ----
+
+    @Test func whatTheSensorSaysNowIsAddedUnlessItsLastPointSaysItAlready() {
+        let device = sensor()
+        let earlier = HourPoint(at: moment(600), reachable: true, state: device.state)
+        #expect(SensorLayout.adding(device, to: [earlier], at: now) == [earlier])
+        var changed = device
+        changed.state["illuminance"] = 30
+        let added = SensorLayout.adding(changed, to: [earlier], at: now)
+        #expect(added.count == 2 && added.last?.state["illuminance"] == 30 && added.last?.at == Moments.text(now))
+        #expect(SensorLayout.adding(device, to: [], at: now).count == 1)
+        var gone = device
+        gone.reachable = false
+        #expect(SensorLayout.adding(gone, to: [earlier], at: now).last?.reachable == false)
+    }
+
+    @Test func theChartHoldsEachPointUntilTheNextAndTheLastUntilNow() throws {
+        let list = [
+            HourPoint(at: moment(7200), reachable: true, state: ["occupied": false, "illuminance": 5]),
+            HourPoint(at: moment(1800), reachable: true, state: ["occupied": true, "illuminance": 20]),
+            HourPoint(at: moment(600), reachable: false, state: ["occupied": true, "illuminance": 20]),
+        ]
+        let points = SensorLayout.chart(list, now: now)
+        #expect(points.count == 4)
+        // What was said before the hour began is drawn from its start.
+        #expect(points[0].at == now.addingTimeInterval(-3600) && points[0].someone == 0 && points[0].light == 5)
+        #expect(points[1].someone == 1 && points[1].light == 20)
+        // A sensor that does not answer shows neither someone nor a light level.
+        #expect(points[2].someone == 0 && points[2].light == nil)
+        #expect(points[3].at == now && points[3].someone == 0 && points[3].light == nil)
+        #expect(SensorLayout.chart([], now: now).isEmpty)
+    }
+
+    @Test func theChartHasATickEveryQuarterOfAnHourEndingNow() {
+        let ticks = SensorLayout.ticks(now: now)
+        #expect(ticks == [-2700, -1800, -900, 0].map { now.addingTimeInterval($0) })
+    }
+
+    // ---- what it reported ----
+
+    private func point(_ secondsAgo: Double, reachable: Bool = true, _ state: Values) -> HourPoint {
+        HourPoint(at: moment(secondsAgo), reachable: reachable, state: state)
+    }
+
+    @Test func theFeedSaysOnlyWhatChangedNewestFirstAndMakesPresenceStandOut() {
+        let list = [
+            point(300, ["occupied": false, "illuminance": 10, "temperature": 20.4]),
+            point(200, ["occupied": false, "illuminance": 11, "temperature": 20.4]),
+            point(100, ["occupied": true, "illuminance": 11, "temperature": 20.4]),
+            point(50, ["occupied": true, "illuminance": 11, "temperature": 20.4]),
+        ]
+        let feed = SensorLayout.feed(sensor(), list)
+        // The one that changed nothing is not a line. The first says everything, and who is there at once.
+        #expect(feed.map(\.words) == ["Someone here", "Light 11 lx", "Empty · Light 10 lx · Temperature 20 °C"])
+        #expect(feed.map(\.big) == [true, false, true])
+        #expect(feed.map(\.at) == [100, 200, 300].map { now.addingTimeInterval(-$0) })
+    }
+
+    @Test func aSensorThatStopsAnsweringIsSaidOnceAndWhatItSaysWhenItReturnsIsEverything() {
+        let list = [
+            point(400, ["occupied": true, "illuminance": 10]),
+            point(300, reachable: false, ["occupied": true, "illuminance": 10]),
+            point(200, reachable: false, ["occupied": true, "illuminance": 10]),
+            point(100, ["occupied": true, "illuminance": 10]),
+        ]
+        let feed = SensorLayout.feed(sensor(), list)
+        // Away is said once, not again while it stays away; back, it is as if it said it all for the first time.
+        #expect(feed.map(\.words) == ["Someone here · Light 10 lx", "Not answering", "Someone here · Light 10 lx"])
+        #expect(feed.map(\.big) == [true, true, true])
+    }
+
+    @Test func aValueThatWasMissingIsNotOneThatWasNull() {
+        // Nothing said says nothing; then a null is news: it has no reading.
+        let list = [point(200, [:]), point(100, ["occupied": .null])]
+        #expect(SensorLayout.feed(sensor(), list).map(\.words) == ["No reading yet"])
+    }
+}

@@ -47,8 +47,8 @@ enum SliderMath {
         return .undecided
     }
 
-    /// The wheel is dragged in any direction, so it never gives a touch up to a scroll.
-    static func wheelIntent(dx: CGFloat, dy: CGFloat) -> Intent {
+    /// The colour field is dragged in any direction, so it never gives a touch up to a scroll.
+    static func fieldIntent(dx: CGFloat, dy: CGFloat) -> Intent {
         hypot(dx, dy) >= dragStart ? .drag : .undecided
     }
 }

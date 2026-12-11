@@ -66,10 +66,10 @@ struct SliderMathTests {
         #expect(SliderMath.barIntent(dx: 5, dy: 5) == .undecided)
     }
 
-    @Test func theWheelIsDraggedInAnyDirectionAndNeverScrolls() {
-        #expect(SliderMath.wheelIntent(dx: 0, dy: 8) == .drag)
-        #expect(SliderMath.wheelIntent(dx: -6, dy: 6) == .drag)
-        #expect(SliderMath.wheelIntent(dx: 5, dy: 5) == .undecided)
+    @Test func theColourFieldIsDraggedInAnyDirectionAndNeverScrolls() {
+        #expect(SliderMath.fieldIntent(dx: 0, dy: 8) == .drag)
+        #expect(SliderMath.fieldIntent(dx: -6, dy: 6) == .drag)
+        #expect(SliderMath.fieldIntent(dx: 5, dy: 5) == .undecided)
     }
 
     // ---- a touch that stops a moving page ----
@@ -96,41 +96,33 @@ struct SliderMathTests {
     }
 }
 
-/// The worked examples of the page's own colours for a light of `#5000ff`.
-struct TintTests {
-    private let light = RGBA(0x5000FF)
-    private let darkSurface = RGBA(0x181A20)
-    private let lightSurface = RGBA(0xFFFFFF)
-
-    @Test func aTileThatIsOnTakesALittleOfItsLightsColour() {
-        #expect(Tint.background(light, surface: darkSurface).hex == "#1e1739")
-        #expect(Tint.background(light, surface: lightSurface).hex == "#ece3ff")
+/// What a tile and a power button show of the lights that are on (web/look.jsx, `glow`).
+struct GlowTests {
+    @Test func onlyLitLightsGlowEachColourOnceAndAtMostFour() {
+        let lights = [
+            Device.light("a", color: "#ff0000"), Device.light("b", color: "#ff0000"), Device.light("c", on: false, color: "#00ff00"),
+            Device.light("d", color: "#0000ff", reachable: false), Device.light("e", color: "#111111"),
+            Device.light("f", color: "#222222"), Device.light("g", color: "#333333"), Device.light("h", color: "#444444"),
+        ]
+        #expect(Glow(lights).colors == ["#ff0000", "#111111", "#222222", "#333333"])
+        #expect(Glow([Device.light("x", on: false)]).isLit == false)
     }
 
-    @Test func itsBarIsMostlyTheLightsColour() {
-        #expect(Tint.barFill(light, surface: darkSurface).hex == "#4505d2")
-        #expect(Tint.barFill(light, surface: lightSurface).hex == "#7333ff")
+    @Test func aLightWithoutAColourIsWarmAndACoolWhiteShowsPaleBlue() {
+        #expect(Glow([Device.light("a")]).colors == [Glow.warm])
+        #expect(Glow([Device.light("a", color: "#fff6ec", kelvin: 6500)]).colors == [Glow.cool])
+        #expect(Glow([Device.light("a", color: "#ffd9a8", kelvin: 2700)]).colors == ["#ffd9a8"])
     }
 
-    @Test func itsBorderBlendsTheColourWithTheHairline() {
-        let dark = Tint.border(light, border: RGBA(0xFFFFFF, alpha: 0.08))
-        #expect(dark.hex == "#6e2cff")
-        #expect(abs(dark.alpha - 0.3376) < 0.0001)
-
-        let bright = Tint.border(light, border: RGBA(0x000000, alpha: 0.09))
-        #expect(bright.hex == "#4100cf")
-        #expect(abs(bright.alpha - 0.3448) < 0.0001)
+    @Test func inkIsDarkOnAPaleColourAndWhiteOnADeepOne() {
+        #expect(Glow([Device.light("a", color: "#ffc37a")]).inkIsDark)
+        #expect(!Glow([Device.light("a", color: "#5000ff")]).inkIsDark)
     }
 
     @Test func aColourIsReadFromTheServersTextAndWrittenBack() {
         #expect(RGBA(hex: "#fdae66")?.hex == "#fdae66")
         #expect(RGBA(hex: "fdae66") == nil)
         #expect(RGBA(0xFFB454).hex == "#ffb454")
-    }
-
-    @Test func mixingTwoClearColoursGivesNothing() {
-        let clear = RGBA(0xFFFFFF, alpha: 0)
-        #expect(clear.mixed(0.5, with: clear).alpha == 0)
     }
 
     // ---- theme colours ----

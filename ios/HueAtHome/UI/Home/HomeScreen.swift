@@ -1,83 +1,83 @@
 import SwiftUI
 
-/// Home: every room and light the server knows, with power and brightness in reach and
-/// everything else one "…" away in the sheet.
+/// Home: a block per room, and in it a tile for the room and one for each of its lights (web/Home.jsx).
 struct HomeScreen: View {
     let store: LiveStore
-    var onOpenSettings: () -> Void
 
-    /// What the sheet is open for. Kept here, above everything a live update redraws, so an
-    /// update never takes an open sheet down.
-    @State private var sheet: TargetRef?
-    /// The server's own page is open, for what has no screen here (pairing a bridge). Kept here
-    /// for the same reason: the notice that opened it leaves Home as soon as pairing works.
-    @State private var showsSetup = false
-
-    // The page's frame on a phone (`.app`, `.integrations`).
-    private static let topPadding: CGFloat = 20
-    private static let bottomPadding: CGFloat = 48
-    private static let noticesTop: CGFloat = 20
-    private static let noticeGap: CGFloat = 16
+    @Environment(\.openSheet) private var open
 
     var body: some View {
         // Worked out once per draw: the snapshot with what was just set laid over it.
         let model = store.shown.map { HomeLayout.home($0) }
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                HomeHeader(
-                    model: model, onAllOff: { store.allOff() }, onAllMore: { sheet = .all },
-                    onOpenSettings: onOpenSettings)
+            VStack(alignment: .leading, spacing: Theme.blockGap) {
+                header(model)
                 if let model {
                     content(model)
                 } else {
-                    CentredNotice(text: "Connecting…")
+                    Text("Connecting…")
+                        .font(Theme.body)
+                        .foregroundStyle(Theme.dimmed.color)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 60)
                         .accessibilityIdentifier("connecting")
                 }
             }
             .padding(.horizontal, Theme.pagePadding)
-            .padding(.top, Self.topPadding)
-            .padding(.bottom, Self.bottomPadding)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
         }
-        .background(Theme.background.color, ignoresSafeAreaEdges: .all)
-        .overlay(alignment: .top) { statusBarCover }
-        .sheet(item: $sheet) { ref in
-            LightSheet(store: store, ref: ref)
+        .background(Theme.page.color, ignoresSafeAreaEdges: .all)
+        .scrollIndicators(.hidden)
+    }
+
+    private func header(_ model: HomeModel?) -> some View {
+        HStack {
+            PageTitle(text: "Home")
+            Spacer(minLength: 8)
+            if let model {
+                Button {
+                    open(.all)
+                } label: {
+                    Text(model.summary)
+                        .font(Theme.label)
+                        .foregroundStyle(Theme.dimmed.color)
+                        .frame(minHeight: Theme.touchTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home-summary")
+                .accessibilityHint("Opens every light")
+                PowerButton(name: "All lights", isOn: model.allOn, big: true) { on in
+                    store.set(["on": .bool(on)], on: .all)
+                }
+            }
         }
-        .fullScreenCover(isPresented: $showsSetup) {
-            WebPageScreen(url: store.address.page(screen: "settings"))
-        }
+        .padding(.top, 4)
     }
 
     @ViewBuilder private func content(_ model: HomeModel) -> some View {
-        if !model.notices.isEmpty {
-            VStack(spacing: Self.noticeGap) {
-                ForEach(model.notices) { notice in
-                    NoticeCard(notice: notice) { showsSetup = true }
-                }
-            }
-            .padding(.top, Self.noticesTop)
+        if model.hasNoLights {
+            Text("No lights yet. Add a bridge or a device in Settings.")
+                .font(Theme.body)
+                .foregroundStyle(Theme.dimmed.color)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 40)
         }
-        if model.showsNoLights {
-            CentredNotice(text: "No lights yet.")
-        }
-        ForEach(model.rooms) { panel in
-            RoomPanel(store: store, panel: panel) { sheet = $0 }
-                .padding(.top, Theme.sectionGap)
-        }
-        if !model.loose.isEmpty {
-            HomeSection(title: model.looseTitle) {
-                TileGrid(store: store, tiles: model.loose) { sheet = $0 }
-            }
+        ForEach(model.rooms) { room in
+            RoomBlock(store: store, model: room, open: open.callAsFunction)
         }
     }
+}
 
-    /// The page's colour over the status bar, so the lights scroll away under it and not
-    /// through the clock. It has no height of its own: only its background reaches up.
-    private var statusBarCover: some View {
-        Color.clear
-            .frame(height: 0)
-            .background(Theme.background.color, ignoresSafeAreaEdges: .top)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
+/// Opens the sheet for a light, a room or every light, from wherever the person is.
+struct OpenSheet {
+    var action: (TargetRef) -> Void = { _ in }
+
+    func callAsFunction(_ ref: TargetRef) { action(ref) }
+}
+
+extension EnvironmentValues {
+    @Entry var openSheet = OpenSheet()
 }

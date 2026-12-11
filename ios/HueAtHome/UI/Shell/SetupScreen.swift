@@ -29,7 +29,7 @@ struct SetupScreen: View {
                     heading
                     question
                     Button(checking ? "Connecting…" : "Connect", action: connect)
-                        .buttonStyle(FullWidthButtonStyle())
+                        .buttonStyle(PageButtonStyle(prominent: true))
                         .disabled(checking)
                 }
                 .padding(.horizontal, Theme.pagePadding)
@@ -47,7 +47,7 @@ struct SetupScreen: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .background(Theme.background.color)
+        .background(Theme.page.color)
     }
 
     private var heading: some View {
@@ -56,7 +56,7 @@ struct SetupScreen: View {
                 .font(Theme.title)
                 .accessibilityAddTraits(.isHeader)
             Text("Where is your server?")
-                .font(Theme.roomName)
+                .font(Theme.blockTitle)
         }
         .foregroundStyle(Theme.text.color)
     }
@@ -66,19 +66,19 @@ struct SetupScreen: View {
             field
             if let problem {
                 Text(problem)
-                    .font(Theme.summary)
+                    .font(Theme.choice)
                     .foregroundStyle(Theme.danger.color)
             }
             Text(Self.hint)
-                .font(Theme.status)
-                .foregroundStyle(Theme.muted.color)
+                .font(Theme.small)
+                .foregroundStyle(Theme.dimmed.color)
         }
     }
 
     private var field: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.controlRadius)
         let placeholder = Text("mac-mini or 100.101.102.103")
-            .foregroundStyle(Theme.muted.color.opacity(Self.placeholderOpacity))
+            .foregroundStyle(Theme.dimmed.color.opacity(Self.placeholderOpacity))
         return TextField("Server address", text: $typed, prompt: placeholder)
             .keyboardType(.URL)
             .textInputAutocapitalization(.never)
@@ -91,9 +91,9 @@ struct SetupScreen: View {
             .foregroundStyle(Theme.text.color)
             .padding(Self.fieldPadding)
             .frame(minHeight: Theme.touchTarget)
-            .background(Theme.surface.color, in: shape)
+            .background(Theme.field.color, in: shape)
             .overlay {
-                shape.strokeBorder(problem == nil ? Theme.border.color : Theme.danger.color, lineWidth: Self.hairline)
+                shape.strokeBorder(problem == nil ? Theme.edge.color : Theme.danger.color, lineWidth: Self.hairline)
             }
             // The whole box takes the tap, not only the line of text inside it.
             .contentShape(shape)

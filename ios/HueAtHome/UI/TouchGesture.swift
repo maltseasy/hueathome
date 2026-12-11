@@ -2,19 +2,21 @@ import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
-/// One finger on a bar or on the colour wheel, built for fingers first:
+/// One finger on a bar, a tile or the colour field, built for fingers first:
 /// - nothing happens on touch-down, because that is also how a scroll starts;
 /// - a bar is dragged once the finger has gone sideways, and a touch that goes up or down
 ///   instead is given to the page to scroll;
-/// - the wheel is dragged in any direction;
+/// - the colour field is dragged in any direction;
 /// - a touch that lifts without travelling is a tap, reported where it lifted.
 final class TouchRecognizer: UIGestureRecognizer {
     enum Mode {
-        case bar, wheel
+        case bar, field
     }
 
     var mode = Mode.bar
     private var landed: CGPoint?
+    /// Whether this touch travelled far enough to be a drag, rather than a tap.
+    private(set) var dragged = false
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         guard landed == nil, let touch = touches.first, touches.count == 1 else {
@@ -38,8 +40,10 @@ final class TouchRecognizer: UIGestureRecognizer {
         }
         let now = touch.location(in: nil)
         let (dx, dy) = (now.x - landed.x, now.y - landed.y)
-        switch mode == .bar ? SliderMath.barIntent(dx: dx, dy: dy) : SliderMath.wheelIntent(dx: dx, dy: dy) {
-        case .drag: state = .began
+        switch mode == .bar ? SliderMath.barIntent(dx: dx, dy: dy) : SliderMath.fieldIntent(dx: dx, dy: dy) {
+        case .drag:
+            dragged = true
+            state = .began
         case .scroll: state = .failed
         case .undecided: break
         }
@@ -58,6 +62,7 @@ final class TouchRecognizer: UIGestureRecognizer {
     override func reset() {
         super.reset()
         landed = nil
+        dragged = false
     }
 
     /// The page's scroll and the sheet's drag wait for this to give the touch up, which a bar
@@ -77,12 +82,34 @@ final class TouchRecognizer: UIGestureRecognizer {
     }
 }
 
-/// `TouchRecognizer` for a SwiftUI view: `.gesture(TouchGesture(mode: .bar) { point in … })`.
+/// What a finger on a `TouchGesture` is doing.
+enum TouchPhase: Equatable {
+    /// Travelling: the touch is a drag.
+    case moved
+    /// Lifted. `dragged` is false for a touch that never travelled: a tap.
+    case ended(dragged: Bool)
+    /// Taken away by the system after it became a drag: nothing is set and nothing opens.
+    case cancelled
+}
+
+/// `TouchRecognizer` for a SwiftUI view: `.gesture(TouchGesture(mode: .bar) { point, phase in … })`.
 struct TouchGesture: UIGestureRecognizerRepresentable {
     var mode: TouchRecognizer.Mode
     /// Where the finger is, in the view's own coordinates: on every move of a drag, and where
     /// it lifts. Never on touch-down, and never for a touch that became a scroll.
-    var onTouch: (CGPoint) -> Void
+    var onTouch: (CGPoint, TouchPhase) -> Void
+
+    /// For a control that treats a tap and a drag alike, as a slider does: only where the finger is.
+    init(mode: TouchRecognizer.Mode, onTouch: @escaping (CGPoint) -> Void) {
+        self.mode = mode
+        self.onTouch = { point, phase in if phase != .cancelled { onTouch(point) } }
+    }
+
+    /// For a control that tells a tap from a drag.
+    init(mode: TouchRecognizer.Mode, onPhase: @escaping (CGPoint, TouchPhase) -> Void) {
+        self.mode = mode
+        onTouch = onPhase
+    }
 
     func makeUIGestureRecognizer(context: Context) -> TouchRecognizer {
         let recognizer = TouchRecognizer()
@@ -95,8 +122,11 @@ struct TouchGesture: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: TouchRecognizer, context: Context) {
+        let point = context.converter.localLocation
         switch recognizer.state {
-        case .began, .changed, .ended: onTouch(context.converter.localLocation)
+        case .began, .changed: onTouch(point, .moved)
+        case .ended: onTouch(point, .ended(dragged: recognizer.dragged))
+        case .cancelled: onTouch(point, .cancelled)
         default: break
         }
     }

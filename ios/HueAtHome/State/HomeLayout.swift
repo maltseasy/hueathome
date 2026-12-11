@@ -1,183 +1,135 @@
 import Foundation
 
-/// A brightness bar: where it stands and the range it moves in.
-struct BarModel: Equatable {
-    var value: Int
-    var range: ClosedRange<Int>
-
-    /// Where a bar rests when its light has never reported a level.
-    static let restingValue = 50
-}
-
-/// One light as Home draws it.
+/// A light, or a room, as one tile that glows in its lights' colours (web/Tile.jsx).
 struct TileModel: Identifiable, Equatable {
-    /// The device id with its capability names: a light whose abilities change is a new tile.
+    /// The target with what it can do: a light whose abilities change is a new tile.
     let id: String
+    /// What a power button and a drag send to.
     var ref: TargetRef
+    /// What a tap opens: a room with one light is that light.
+    var opens: TargetRef
     var name: String
-    var status: String
-    /// Looks on: reachable and switched on.
-    var isOn: Bool
-    var reachable: Bool
-    /// Nil when the device cannot be dimmed: then the tile has no bar.
-    var bar: BarModel?
-    /// What the swatch and the tint show: nothing (the accent), one colour, or a gradient's stops.
-    var colors: [String]
+    /// Under the name: the bulb, or how many are on.
+    var about: String
+    /// The lights it shows, that answer.
+    var lights: [Device]
+    /// False for a tile whose lights cannot be dimmed: no bar, and a drag does nothing.
+    var dims: Bool
+    /// A room's tile is the big one.
+    var big: Bool
+
+    var lit: [Device] { lights.filter(\.isLit) }
+    var isOn: Bool { !lit.isEmpty }
+    var glow: Glow { Glow(lights) }
+
+    /// How bright the lit lights are on average, as the bar shows it; 0 while none is on.
+    var level: Int {
+        let lit = lit
+        guard !lit.isEmpty else { return 0 }
+        let total = lit.reduce(0) { $0 + ($1.state.brightness ?? 100) }
+        return Int((Double(total) / Double(lit.count)).rounded())
+    }
+
+    /// "Off", "70%", or "On" for a light that cannot be dimmed.
+    var levelText: String { level == 0 ? "Off" : dims ? "\(level)%" : "On" }
 }
 
-/// A room with its tiles, as Home draws it.
-struct PanelModel: Identifiable, Equatable {
-    let id: String
-    var ref: TargetRef
+/// A room's block on Home (`Room` in web/Home.jsx), or the lights that are in no room.
+struct RoomModel: Identifiable, Equatable {
+    /// The room's id; nil for the block of lights in no room.
+    var room: String?
     var name: String
-    var status: String
-    var isOn: Bool
-    /// False while no member can be reached: the switch and bar then do nothing.
-    var enabled: Bool
-    /// Nil when no member can be dimmed.
-    var bar: BarModel?
+    /// The room as one tile. Nil for the lights in no room.
+    var tile: TileModel?
+    /// One tile for each light that answers: none for a room with one light, which is that light.
     var tiles: [TileModel]
+    /// Lights that do not answer, named on a line below.
+    var away: [Device]
+    /// Presence sensors, as chips on the room.
+    var sensors: [Device]
+    /// How long the room waits with no one in it before switching off, while a light in it is on: what its
+    /// sensors count down.
+    var offAfterMs: Int?
+
+    var id: String { room ?? "none" }
 }
 
-/// An integration that needs a person, shown at the top of Home.
-struct NoticeModel: Identifiable, Equatable {
-    let id: String
-    var name: String
-    var status: String
-    var message: String?
-    /// Drawn in the danger colour.
-    var isProblem: Bool
-}
-
-/// The whole Home screen, worked out from one snapshot.
+/// The whole of Home, worked out from one snapshot.
 struct HomeModel: Equatable {
+    /// "8 of 9 on", "All 3 on", "All off".
     var summary: String
-    var showsAllOff: Bool
-    /// The "…" beside "All off", which opens every light in the sheet.
-    var showsAllMore: Bool
-    var notices: [NoticeModel]
-    /// "No lights yet."
-    var showsNoLights: Bool
-    var rooms: [PanelModel]
-    var looseTitle: String
-    var loose: [TileModel]
+    var allOn: Bool
+    var rooms: [RoomModel]
+    var hasNoLights: Bool
 }
 
-/// What Home shows, as the page works it out (public/js/home-view.js, room-panel.js,
-/// light-tile.js). Pure, so every text and state on the screen has a test.
+/// What Home shows, as the page works it out (web/Home.jsx and Tile.jsx). Pure, so every word and
+/// state on the screen has a test.
 enum HomeLayout {
-    static let groupBarRange = 1...100
+    /// The page's names sort by number inside words ("Lamp 2" before "Lamp 10").
+    static func byName(_ a: Device, _ b: Device) -> Bool {
+        switch a.name.compare(b.name, options: .numeric, locale: .current) {
+        case .orderedAscending: true
+        case .orderedDescending: false
+        case .orderedSame: a.id < b.id
+        }
+    }
+
+    /// "Off", "On", "All 3 on" or "2 of 5 on" (`count` in web/Home.jsx).
+    static func count(_ lights: [Device]) -> String {
+        let on = lights.filter(\.isLit).count
+        if on == 0 { return "Off" }
+        if on < lights.count { return "\(on) of \(lights.count) on" }
+        return on == 1 ? "On" : "All \(on) on"
+    }
 
     static func home(_ shown: Snapshot) -> HomeModel {
-        let top = Targets.topDevices(shown)
-        let lights = top.filter(\.isLight)
-        let parts = Dictionary(grouping: shown.devices.filter { $0.parent != nil }, by: { $0.parent ?? "" })
-        let rooms = Targets.byName(shown.groups, name: \.name)
-        let inARoom = Set(rooms.flatMap(\.deviceIds))
-        let needsAPerson = shown.integrations.contains(where: \.needsAttention)
-
-        func panel(_ group: LightGroup) -> PanelModel {
-            let members = top.filter { group.deviceIds.contains($0.id) }
-            return self.panel(group, members: members, tiles: members.map { tile($0, parts: parts[$0.id] ?? []) })
-        }
-
+        let tops = shown.devices.filter { $0.parent == nil }
+        let all = tops.filter { $0.isLight && $0.reachable }
+        let inARoom = Set(shown.groups.flatMap(\.deviceIds))
+        // In the server's order, as the page has them: the order rooms were made in.
+        var rooms = shown.groups
+            .map { group in (group, tops.filter { group.deviceIds.contains($0.id) }) }
+            .filter { !$0.1.isEmpty }
+            .map { room($0.0, devices: $0.1) }
+        let loose = tops.filter { !inARoom.contains($0.id) }
+        if !loose.isEmpty { rooms.append(self.room(nil, devices: loose)) }
         return HomeModel(
-            summary: summary(lights),
-            showsAllOff: !lights.isEmpty,
-            showsAllMore: lights.contains { $0.capabilities.count > 1 },
-            notices: shown.integrations.filter { $0.needsAttention || top.isEmpty }.map(notice),
-            showsNoLights: top.isEmpty && !needsAPerson,
-            rooms: rooms.map(panel),
-            looseTitle: rooms.isEmpty ? "Lights" : "Other lights",
-            loose: top.filter { !inARoom.contains($0.id) }.map { tile($0, parts: parts[$0.id] ?? []) }
-        )
+            summary: all.contains(where: \.isLit) ? count(all) : "All off",
+            allOn: all.contains(where: \.isLit),
+            rooms: rooms,
+            hasNoLights: tops.isEmpty)
     }
 
-    /// Lights only: an unreachable light never counts as on.
-    static func summary(_ lights: [Device]) -> String {
-        if lights.isEmpty { return "" }
-        let lit = lights.filter(\.isLit).count
-        if lit == 0 { return "All lights off" }
-        return "\(lit) of \(lights.count) \(lights.count == 1 ? "light" : "lights") on"
+    /// A room in one block: the room as a tile, its lights as theirs, and on a line at the end the
+    /// ones that are not answering. A room with one light is that light.
+    private static func room(_ group: LightGroup?, devices: [Device]) -> RoomModel {
+        let lights = devices.filter { !$0.isSensor }.sorted(by: byName)
+        let here = lights.filter(\.reachable)
+        let away = lights.filter { !$0.reachable }
+        let only = group != nil && lights.count == 1 ? lights[0] : nil
+        let say = here.isEmpty && !away.isEmpty ? "Not answering" : count(here)
+        var tile: TileModel?
+        if let group {
+            tile = TileModel(
+                id: "room:" + group.id, ref: .group(group.id), opens: only.map { .device($0.id) } ?? .group(group.id),
+                name: group.name, about: only.map { "\($0.name) · \(say)" } ?? say, lights: here,
+                dims: here.contains { $0.capabilities["brightness"] != nil }, big: true)
+        }
+        return RoomModel(
+            room: group?.id,
+            name: group?.name ?? "Not in a room",
+            tile: tile,
+            tiles: only != nil ? [] : here.map(self.tile),
+            away: only != nil ? [] : away,
+            sensors: devices.filter(\.isSensor).sorted(by: byName),
+            offAfterMs: here.contains(where: \.isLit) ? group?.presence?.offAfterMs : nil)
     }
 
-    static func tile(_ device: Device, parts: [Device] = []) -> TileModel {
-        let bar = bar(of: device)
-        return TileModel(
-            id: device.id + ":" + device.capabilities.keys.sorted().joined(separator: ","),
-            ref: .device(device.id),
-            name: device.name,
-            status: status(of: device, bar: bar),
-            isOn: device.isLit,
-            reachable: device.reachable,
-            bar: bar,
-            colors: colors(of: device, parts: parts)
-        )
-    }
-
-    private static func bar(of device: Device) -> BarModel? {
-        guard let brightness = device.capabilities["brightness"], brightness.isWritable else { return nil }
-        let low = Int(brightness.min ?? 1)
-        let range = low...max(low, Int(brightness.max ?? 100))
-        let value = device.state.brightness ?? BarModel.restingValue
-        return BarModel(value: min(max(value, range.lowerBound), range.upperBound), range: range)
-    }
-
-    private static func status(of device: Device, bar: BarModel?) -> String {
-        if !device.reachable { return "Unreachable" }
-        if !device.state.on { return "Off" }
-        var words = [bar.map { "\($0.value)%" } ?? "On"]
-        if let effect = device.state.effect, effect != "none" { words.append(Words.capitalised(effect)) }
-        return words.joined(separator: " · ")
-    }
-
-    /// The colour, else the colours of the parts that are on. Never worked
-    /// out from a temperature: the server's `color` is already the swatch of whatever shows.
-    private static func colors(of device: Device, parts: [Device]) -> [String] {
-        if let color = device.state.color { return [color] }
-        return parts.filter(\.state.on).compactMap(\.state.color)
-    }
-
-    private static func panel(_ group: LightGroup, members: [Device], tiles: [TileModel]) -> PanelModel {
-        let lit = members.filter(\.isLit)
-        let canDim = members.contains { $0.capabilities["brightness"].isWritable }
-        let level = Targets.groupState(members).brightness ?? BarModel.restingValue
-        return PanelModel(
-            id: group.id,
-            ref: .group(group.id),
-            name: group.name,
-            status: status(lit: lit.count, total: members.count),
-            isOn: !lit.isEmpty,
-            enabled: members.contains(where: \.reachable),
-            bar: canDim ? BarModel(value: level, range: groupBarRange) : nil,
-            tiles: tiles
-        )
-    }
-
-    /// An unreachable member never counts as on.
-    private static func status(lit: Int, total: Int) -> String {
-        if total == 0 { return "No lights" }
-        if lit == 0 { return "All off" }
-        return lit == total ? "All \(total) on" : "\(lit) of \(total) on"
-    }
-
-    private static func notice(_ integration: Integration) -> NoticeModel {
-        let words = ["setup": "Not set up", "ok": "Connected", "unreachable": "Not responding"]
-        return NoticeModel(
-            id: integration.id,
-            name: integration.name,
-            status: words[integration.status] ?? integration.status,
-            message: integration.message.flatMap { $0.isEmpty ? nil : $0 },
-            isProblem: integration.status == "unreachable"
-        )
-    }
-}
-
-/// How the server's lower-case words are shown.
-enum Words {
-    /// `candle` becomes "Candle", `slow_fade` becomes "Slow fade".
-    static func capitalised(_ word: String) -> String {
-        let spaced = word.replacingOccurrences(of: "_", with: " ")
-        return spaced.prefix(1).uppercased() + spaced.dropFirst()
+    static func tile(_ light: Device) -> TileModel {
+        TileModel(
+            id: light.id + ":" + light.capabilities.keys.sorted().joined(separator: ","), ref: .device(light.id),
+            opens: .device(light.id), name: light.name, about: light.model ?? "", lights: [light],
+            dims: light.capabilities["brightness"] != nil, big: false)
     }
 }

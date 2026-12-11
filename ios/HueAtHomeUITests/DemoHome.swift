@@ -2,6 +2,11 @@ import XCTest
 
 /// The app in the simulator against the demo server (`npm run demo`, port 8788), which never
 /// touches real lights. These tests are skipped when the demo server is not running.
+///
+/// The demo's rooms, in the order the server has them: Office (Ceiling, Desk lamp, Shelf strip and the
+/// Floor lamp with its parts), Bedroom (Bedside left, Bedside right, Reading light, and a sensor with a
+/// presence rule), Kitchen (Pendant), Hallway (Hallway, and Landing, which does not answer) and an
+/// empty Garage; and one automation, "Bedroom off at night". The tests leave it as they found it.
 enum DemoHome {
     static let address = "http://localhost:8788"
     private static let port: UInt16 = 8788
@@ -34,7 +39,7 @@ enum DemoHome {
         app.launchArguments = ["-serverAddress", address]
         app.launch()
         XCTAssertTrue(
-            app.staticTexts["home-summary"].waitForExistence(timeout: patience), "The home never appeared", file: file,
+            app.element(id: "home-summary").waitForExistence(timeout: patience), "The home never appeared", file: file,
             line: line)
         return app
     }
@@ -64,5 +69,140 @@ extension XCUIElement {
         coordinate(withNormalizedOffset: start).press(
             forDuration: 0.05, thenDragTo: coordinate(withNormalizedOffset: end), withVelocity: .slow,
             thenHoldForDuration: 0.1)
+    }
+}
+
+extension XCUIApplication {
+    /// An element by its accessibility identifier, whatever kind it is.
+    @MainActor
+    func element(id: String) -> XCUIElement {
+        descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    /// A control by its spoken name, whatever kind of element it is.
+    @MainActor
+    func control(_ label: String) -> XCUIElement {
+        descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
+    /// Something that says this, whatever kind of element it is; or starts with it.
+    @MainActor
+    func text(_ label: String, beginsWith: Bool = false) -> XCUIElement {
+        guard beginsWith else { return control(label) }
+        return descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+    }
+
+    /// A tile on Home by the name it carries: its label is "Desk lamp, Hue color lamp · LCT015".
+    @MainActor
+    func tile(_ name: String) -> XCUIElement {
+        descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "\(name), ")).firstMatch
+    }
+
+    /// The round power button of a tile, the sheet or a part.
+    @MainActor
+    func power(_ name: String) -> XCUIElement { element(id: "power-\(name)") }
+
+    /// One of the three tabs.
+    @MainActor
+    func openTab(_ name: String) {
+        let tab = tabBars.buttons[name].exists ? tabBars.buttons[name] : buttons[name]
+        tab.tap()
+    }
+
+    /// Scrolls the page until the element can be touched, with the tab bar that floats over the foot of the
+    /// page out of the way: a tap at the middle of a tile under it would land on the bar, and one the test
+    /// makes on the element goes to whatever part of it is clear, which is its power button.
+    @MainActor
+    func reveal(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: DemoHome.patience), "\(element) never appeared", file: file, line: line)
+        let bar = tabBars.firstMatch
+        var tries = 0
+        var last = element.frame
+        while tries < 8 {
+            let underBar = bar.exists && bar.isHittable && element.frame.maxY > bar.frame.minY
+            if element.isHittable, !underBar { break }
+            swipeUp()
+            // The page keeps moving after the swipe; a touch on a moving page is meant to stop it, not to act.
+            RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+            tries += 1
+            // The end of the page: there is no more to scroll, so this is as clear as it gets.
+            if element.frame == last, element.isHittable { break }
+            last = element.frame
+        }
+    }
+
+    /// Closes the sheet over the page.
+    @MainActor
+    func closeSheet(file: StaticString = #filePath, line: UInt = #line) {
+        let close = element(id: "close-sheet")
+        XCTAssertTrue(close.waitForExistence(timeout: DemoHome.patience), "No sheet to close", file: file, line: line)
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: DemoHome.patience), "The sheet stayed", file: file, line: line)
+    }
+}
+
+extension String {
+    /// "70%" as 70.
+    var percent: Int? { Int(trimmingCharacters(in: CharacterSet(charactersIn: "% "))) }
+
+    /// "Hue 60°, saturation 80%" as 60.
+    var hue: Int? {
+        guard let match = firstMatch(of: /Hue (\d+)/) else { return nil }
+        return Int(match.1)
+    }
+
+    /// "Hue 60°, saturation 80%" as 80.
+    var saturation: Int? {
+        guard let match = firstMatch(of: /saturation (\d+)/) else { return nil }
+        return Int(match.1)
+    }
+
+    /// "2700 K" as 2700.
+    var kelvin: Int? {
+        guard let match = firstMatch(of: /(\d+) K/) else { return nil }
+        return Int(match.1)
+    }
+}
+
+extension DemoHome {
+    /// The server's own word on what the home is, read straight from the demo: what a screen shows can
+    /// only be what it was told, and these tests ask whether the server was told right.
+    static func state() throws -> [String: Any] {
+        let data = try Data(contentsOf: URL(string: "\(address)/api/v1/state")!)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    /// A device by its name, or nil when there is none (or the demo does not answer).
+    static func device(_ name: String) -> [String: Any]? {
+        let all = (try? state())?["devices"] as? [[String: Any]]
+        return all?.first { $0["name"] as? String == name }
+    }
+
+    /// A room by its name, or nil when there is none.
+    static func room(_ name: String) -> [String: Any]? {
+        let all = (try? state())?["groups"] as? [[String: Any]]
+        return all?.first { $0["name"] as? String == name }
+    }
+
+    /// The names of the devices a room holds, sorted; nil when there is no such room.
+    static func members(of room: String) -> [String]? {
+        guard let ids = Self.room(room)?["deviceIds"] as? [String],
+            let all = (try? state())?["devices"] as? [[String: Any]]
+        else { return nil }
+        return ids.compactMap { id in all.first { $0["id"] as? String == id }?["name"] as? String }.sorted()
+    }
+
+    /// Waits until the server says so: a change goes through the app, the queue and the network.
+    @MainActor
+    static func waitUntil(
+        _ what: String, timeout: TimeInterval = patience, file: StaticString = #filePath, line: UInt = #line,
+        _ holds: () throws -> Bool
+    ) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if (try? holds()) == true { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        }
+        XCTFail("The server never said \(what)", file: file, line: line)
     }
 }

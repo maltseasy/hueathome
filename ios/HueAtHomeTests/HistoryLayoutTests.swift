@@ -1,0 +1,82 @@
+import Foundation
+import Testing
+@testable import HueAtHome
+
+/// What the history of a light says (`History` in web/LightSheet.jsx).
+struct HistoryLayoutTests {
+    private func entry(_ what: String, by: String? = nil, _ set: Values? = nil, error: String? = nil) -> HistoryEntry {
+        HistoryEntry(at: "2026-12-11T10:15:30.000Z", device: "d", what: what, by: by, set: set, error: error)
+    }
+
+    // ---- what a step set ----
+
+    @Test func aStepIsSaidInAFewWordsInTheOrderOfTheKeys() {
+        #expect(HistoryLayout.said(["on": true]) == "On")
+        #expect(HistoryLayout.said(["on": false]) == "Off")
+        #expect(HistoryLayout.said(["on": true, "brightness": 80]) == "On, 80%")
+        #expect(HistoryLayout.said(["kelvin": 2700]) == "2700 K")
+        #expect(HistoryLayout.said(["color": "#ff0000"]) == "colour")
+        #expect(HistoryLayout.said(["effect": "none"]) == "no effect")
+        #expect(HistoryLayout.said(["effect": "slow_fade"]) == "Slow fade")
+        #expect(HistoryLayout.said(["segments": ["#ff0000", "#00ff00"]]) == "segment colours")
+        #expect(HistoryLayout.said(["speed": 30]) == "speed 30")
+        #expect(HistoryLayout.said(["occupied": true]) == "Someone here")
+        #expect(HistoryLayout.said(["occupied": false]) == "Empty")
+        #expect(HistoryLayout.said(["on": true, "brightness": 40, "color": "#00ff00", "speed": 5]) == "On, 40%, colour, speed 5")
+    }
+
+    @Test func aWhiteSaysItsWarmthAndNotItsColour() {
+        #expect(HistoryLayout.said(["kelvin": 3000, "color": "#ffd9a8"]) == "3000 K")
+    }
+
+    @Test func aStepThatSetNothingSaidIsJustChanged() {
+        #expect(HistoryLayout.said(nil) == "Changed")
+        #expect(HistoryLayout.said([:]) == "Changed")
+        #expect(HistoryLayout.said(["something": "else"]) == "Changed")
+    }
+
+    // ---- who did it ----
+
+    @Test func aCommandSaysWhoSentIt() {
+        #expect(HistoryLayout.told(entry("command", by: "page", ["on": true])) == "On from the page")
+        #expect(HistoryLayout.told(entry("command", by: "iPhone app", ["brightness": 50])) == "50% from the iPhone app")
+        #expect(HistoryLayout.told(entry("command", by: "API", ["on": false])) == "Off by the API")
+    }
+
+    @Test func aRuleSaysItselfInItsOwnWords() {
+        #expect(HistoryLayout.told(entry("command", by: "presence in Bedroom", ["on": true])) == "On by presence in Bedroom")
+        #expect(HistoryLayout.told(entry("command", by: "automation \"Wake up\"", ["on": true, "brightness": 20]))
+            == "On, 20% by automation \"Wake up\"")
+    }
+
+    @Test func aCommandThatFailedSaysSo() {
+        #expect(HistoryLayout.told(entry("command", by: "page", ["on": true], error: "Desk lamp did not answer")) == "On from the page: failed")
+    }
+
+    @Test func whatHappenedByItselfIsSaidAsSuch() {
+        #expect(HistoryLayout.told(entry("away")) == "Stopped answering")
+        #expect(HistoryLayout.told(entry("back")) == "Answering again")
+        #expect(HistoryLayout.told(entry("changed", ["on": true])) == "On, changed elsewhere")
+    }
+
+    @Test func aColourIsShownBesideAStepThatSetOneAndNotBesideAWhite() {
+        #expect(HistoryLayout.swatch(entry("command", by: "page", ["color": "#ff0000"])) == "#ff0000")
+        #expect(HistoryLayout.swatch(entry("command", by: "page", ["color": "#ffd9a8", "kelvin": 3000])) == nil)
+        #expect(HistoryLayout.swatch(entry("command", by: "page", ["on": true])) == nil)
+    }
+
+    // ---- when ----
+
+    @Test func aTimeIsTheClockTodayYesterdayAndThenTheDate() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let uk = Locale(identifier: "en_GB")
+        let now = try #require(Moments.parse("2026-12-11T18:00:00.000Z"))
+        func when(_ at: String) -> String { HistoryLayout.when(at, now: now, calendar: calendar, locale: uk) }
+        #expect(when("2026-12-11T09:05:00.000Z") == "09:05")
+        #expect(when("2026-12-11T00:00:00.000Z") == "00:00")
+        #expect(when("2026-12-10T23:59:00.000Z") == "Yesterday 23:59")
+        #expect(when("2026-12-08T09:05:00.000Z") == "8 Dec 09:05")
+        #expect(when("not a time") == "")
+    }
+}

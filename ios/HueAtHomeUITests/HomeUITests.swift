@@ -1,7 +1,6 @@
 import XCTest
 
-/// Home against the demo server. The Bedroom is the first room on the screen, so its lights
-/// are the ones touched: "Bedside left" (white only) and "Reading light" (colour).
+/// Home against the demo server.
 final class HomeUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -11,18 +10,33 @@ final class HomeUITests: XCTestCase {
     // ---- what shows ----
 
     @MainActor
-    func testTheHomeShowsItsLightsAndHowManyAreOn() {
+    func testHomeShowsEachRoomWithItsLightsItsSensorAndTheLightsThatDoNotAnswer() {
         let app = DemoHome.launch()
-        let summary = app.staticTexts["home-summary"].label
+        let summary = app.element(id: "home-summary").label
         XCTAssertNotNil(
-            summary.range(of: #"^(\d+ of \d+ lights? on|All lights off)$"#, options: .regularExpression),
+            summary.range(of: #"^(\d+ of \d+ on|All \d+ on|On|All off)$"#, options: .regularExpression),
             "Unexpected summary \"\(summary)\"")
-        XCTAssertTrue(app.switches["Bedside left power"].exists)
-        XCTAssertTrue(app.control("Bedside left brightness").exists)
-        XCTAssertTrue(app.buttons["Bedside left: more controls"].exists)
-        XCTAssertTrue(app.buttons["All off"].exists)
-        XCTAssertFalse(app.staticTexts["connecting"].exists)
-        XCTAssertFalse(app.staticTexts["offline-pill"].exists)
+        XCTAssertFalse(app.element(id: "connecting").exists)
+        XCTAssertFalse(app.element(id: "offline-pill").exists)
+
+        // A room is a tile of its own, and then a tile for each of its lights.
+        XCTAssertTrue(app.tile("Office").exists)
+        XCTAssertTrue(app.tile("Desk lamp").exists)
+        XCTAssertTrue(app.tile("Ceiling").exists)
+
+        // Further down: the Bedroom with its sensor, a room with one light, the light that is away.
+        let sensor = app.control("Bedroom sensor: Someone here")
+        app.reveal(sensor)
+        XCTAssertTrue(sensor.exists)
+        // A room with one light is that light: one tile, which carries the room's name and the light's.
+        XCTAssertTrue(app.tile("Kitchen").waitForExistence(timeout: DemoHome.patience))
+        XCTAssertFalse(app.tile("Pendant").exists)
+        XCTAssertTrue(app.tile("Kitchen").label.contains("Pendant"))
+        let landing = app.control("Landing")
+        app.reveal(landing)
+        XCTAssertTrue(app.text("Not answering").exists)
+        XCTAssertTrue(landing.isHittable)
+        XCTAssertFalse(app.text("Garage").exists, "An empty room has no block")
     }
 
     @MainActor
@@ -31,17 +45,17 @@ final class HomeUITests: XCTestCase {
         // Port 9 is the discard port: nothing serves HTTP there.
         app.launchArguments = ["-serverAddress", "http://localhost:9"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["offline-pill"].waitForExistence(timeout: DemoHome.patience))
-        XCTAssertTrue(app.staticTexts["connecting"].exists)
-        XCTAssertFalse(app.buttons["All off"].exists)
+        XCTAssertTrue(app.element(id: "offline-pill").waitForExistence(timeout: DemoHome.patience))
+        XCTAssertTrue(app.element(id: "connecting").exists)
+        XCTAssertFalse(app.element(id: "home-summary").exists)
     }
 
     // ---- power ----
 
     @MainActor
-    func testTheSwitchOnATileTurnsItsLightOffAndOnAgain() {
+    func testThePowerButtonOnATileTurnsItsLightOffAndOnAgain() {
         let app = DemoHome.launch()
-        let power = app.switches["Bedside left power"]
+        let power = app.power("Desk lamp")
         let before = power.spokenValue
 
         power.tap()
@@ -55,82 +69,72 @@ final class HomeUITests: XCTestCase {
     }
 
     @MainActor
-    func testAllOffSwitchesEveryLightOff() {
+    func testAllLightsOffSwitchesEveryLightOffAndOnAgain() {
         let app = DemoHome.launch()
-        let power = app.switches["Bedside left power"]
-        if power.spokenValue == "0" {
-            power.tap()
-            power.waitForValue("on") { $0 == "1" }
+        let all = app.power("All lights")
+        if all.spokenValue == "Off" {
+            all.tap()
+            all.waitForValue("on") { $0 == "On" }
         }
 
-        app.buttons["All off"].tap()
-        let summary = app.staticTexts["home-summary"]
-        let off = NSPredicate(format: "label == %@", "All lights off")
+        all.tap()
+        let summary = app.element(id: "home-summary")
+        let off = NSPredicate(format: "label == %@", "All off")
         wait(for: [expectation(for: off, evaluatedWith: summary)], timeout: DemoHome.patience)
-        XCTAssertEqual(power.spokenValue, "0")
+        XCTAssertEqual(app.power("Desk lamp").spokenValue, "Off")
 
-        // Leave the room lit for whoever looks at the demo next.
-        power.tap()
-        power.waitForValue("on") { $0 == "1" }
+        // Leave the demo lit for whoever looks at it next.
+        all.tap()
+        all.waitForValue("on") { $0 == "On" }
+        XCTAssertEqual(app.power("Desk lamp").spokenValue, "On")
     }
 
-    // ---- the brightness bar, built for fingers ----
+    // ---- dimming across a tile ----
 
     @MainActor
-    func testDraggingABarSidewaysSetsTheBrightness() throws {
+    func testDraggingAcrossATileDimsItAndATapOnItOpensIt() throws {
         let app = DemoHome.launch()
-        let bar = app.control("Bedside left brightness")
+        let tile = app.tile("Desk lamp")
+        app.reveal(tile)
+        XCTAssertEqual(app.power("Desk lamp").spokenValue, "On")
 
-        bar.drag(from: CGVector(dx: 0.2, dy: 0.5), to: CGVector(dx: 0.97, dy: 0.5))
-        bar.waitForValue("bright") { ($0.percent ?? 0) >= 90 }
+        tile.drag(from: CGVector(dx: 0.15, dy: 0.7), to: CGVector(dx: 0.95, dy: 0.7))
+        tile.waitForValue("bright") { ($0.percent ?? 0) >= 95 }
 
-        bar.drag(from: CGVector(dx: 0.9, dy: 0.5), to: CGVector(dx: 0.5, dy: 0.5))
-        bar.waitForValue("about half") { (40...60).contains($0.percent ?? 0) }
+        tile.drag(from: CGVector(dx: 0.9, dy: 0.7), to: CGVector(dx: 0.4, dy: 0.7))
+        tile.waitForValue("about half") { (35...65).contains($0.percent ?? 0) }
 
         // Still there once the app stops showing its own value: the server took it.
         RunLoop.current.run(until: Date().addingTimeInterval(3.5))
-        XCTAssertTrue((40...60).contains(try XCTUnwrap(bar.spokenValue.percent)), "Now \(bar.spokenValue)")
-        XCTAssertEqual(app.switches["Bedside left power"].spokenValue, "1")
+        XCTAssertTrue((35...65).contains(try XCTUnwrap(tile.spokenValue.percent)), "Now \(tile.spokenValue)")
+        XCTAssertEqual(app.element(id: "close-sheet").exists, false, "A drag opened the tile")
+
+        // Back to where the demo starts it.
+        tile.drag(from: CGVector(dx: 0.4, dy: 0.7), to: CGVector(dx: 0.7, dy: 0.7))
+        tile.waitForValue("high") { ($0.percent ?? 0) >= 70 }
+
+        tile.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.7)).tap()
+        XCTAssertTrue(app.element(id: "close-sheet").waitForExistence(timeout: DemoHome.patience), "A tap did not open it")
+        app.closeSheet()
     }
 
     @MainActor
-    func testATapOnABarSetsTheBrightnessWhereItLands() {
+    func testASwipeUpThatStartsOnATileScrollsThePageAndChangesNothing() {
         let app = DemoHome.launch()
-        let bar = app.control("Bedside left brightness")
-        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
-        bar.waitForValue("high") { (75...100).contains($0.percent ?? 0) }
-        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
-        bar.waitForValue("low") { (10...40).contains($0.percent ?? 0) }
-    }
+        let tile = app.tile("Desk lamp")
+        XCTAssertTrue(tile.waitForExistence(timeout: DemoHome.patience))
+        let before = tile.spokenValue
+        let top = tile.frame.minY
 
-    @MainActor
-    func testASwipeUpThatStartsOnABarScrollsThePageAndChangesNothing() {
-        let app = DemoHome.launch()
-        let bar = app.control("Bedside left brightness")
-        let before = bar.spokenValue
-        let top = bar.frame.minY
-
-        let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let start = tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         start.press(
             forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 4, dy: -220)), withVelocity: .slow,
             thenHoldForDuration: 0.2)
 
-        XCTAssertTrue(!bar.exists || bar.frame.minY < top - 100, "The page did not scroll")
-        if !bar.exists || !bar.isHittable { app.swipeDown() }
-        XCTAssertTrue(bar.waitForExistence(timeout: DemoHome.patience))
-        XCTAssertEqual(bar.spokenValue, before, "A scroll changed the brightness")
+        XCTAssertTrue(!tile.exists || tile.frame.minY < top - 100, "The page did not scroll")
+        XCTAssertFalse(app.element(id: "close-sheet").exists, "A scroll opened the tile")
+        if !tile.exists || !tile.isHittable { app.swipeDown() }
+        XCTAssertTrue(tile.waitForExistence(timeout: DemoHome.patience))
+        XCTAssertEqual(tile.spokenValue, before, "A scroll changed the brightness")
     }
-}
-
-extension XCUIApplication {
-    /// A control by its spoken name, whatever kind of element it is.
-    @MainActor
-    func control(_ label: String) -> XCUIElement {
-        descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
-    }
-}
-
-extension String {
-    /// "70%" as 70.
-    var percent: Int? { Int(trimmingCharacters(in: CharacterSet(charactersIn: "% "))) }
 }

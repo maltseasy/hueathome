@@ -67,7 +67,7 @@ private struct Toast: View {
             let shape = RoundedRectangle(cornerRadius: Self.radius)
             Text(toast.text)
                 // The page's 14 / 600, the same style as a chip.
-                .font(Theme.chip)
+                .font(Theme.label)
                 .foregroundStyle(Theme.danger.color)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)

@@ -36,9 +36,4 @@ struct ServerAddress: Equatable {
     func api(_ path: String) -> URL {
         URL(string: "/api/v1" + path, relativeTo: base)?.absoluteURL ?? base
     }
-
-    /// The server's own page, opened on one of its screens (`automations`, `settings`) when named.
-    func page(screen: String? = nil) -> URL {
-        URL(string: "/" + (screen.map { "#" + $0 } ?? ""), relativeTo: base)?.absoluteURL ?? base
-    }
 }

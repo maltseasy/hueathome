@@ -1,0 +1,96 @@
+import Foundation
+
+/// Every change to the home that is not a light's state, as the page makes it (web/LightSheet.jsx,
+/// Automations.jsx, Settings.jsx). Each is one request; a failure shows as the toast.
+extension LiveStore {
+    // ---- what happened ----
+
+    private struct Past: Decodable { var history: LossyList<HistoryEntry> }
+    private struct Hour: Decodable { var hour: LossyList<HourPoint> }
+
+    /// What happened to a device lately, the latest first; nil when the server did not say.
+    func history(of device: String, limit: Int = 8) async -> [HistoryEntry]? {
+        guard let data = await read("/history?device=\(device)&limit=\(limit)") else { return nil }
+        return (try? JSONDecoder().decode(Past.self, from: data))?.history.items
+    }
+
+    /// What a sensor said over its last hour, oldest first; nil when the server did not say.
+    func hour(of sensor: String) async -> [HourPoint]? {
+        guard let data = await read("/devices/\(sensor)/hour") else { return nil }
+        return (try? JSONDecoder().decode(Hour.self, from: data))?.hour.items
+    }
+
+    // ---- devices ----
+
+    @discardableResult
+    func rename(device id: String, to name: String) async -> Bool {
+        await call("PATCH", "/devices/\(id)", .object(["name": .string(name)]))
+    }
+
+    /// Moves a light or sensor into a room, or with nil out of the one it is in. The server keeps
+    /// a device in one room at most, so adding it to another takes it out of the first.
+    @discardableResult
+    func move(device id: String, to room: String?) async -> Bool {
+        guard let snapshot else { return false }
+        if let room, let group = snapshot.groups.first(where: { $0.id == room }) {
+            return await updateRoom(room, ["deviceIds": ids(group.deviceIds + [id])])
+        }
+        guard let now = snapshot.groups.first(where: { $0.deviceIds.contains(id) }) else { return true }
+        return await updateRoom(now.id, ["deviceIds": ids(now.deviceIds.filter { $0 != id })])
+    }
+
+    /// Forgets a device; a driver that still sees it reports it again.
+    @discardableResult
+    func remove(device id: String) async -> Bool {
+        await call("DELETE", "/devices/\(id)", timeout: APIClient.removal)
+    }
+
+    // ---- rooms ----
+
+    @discardableResult
+    func addRoom(named name: String) async -> Bool {
+        await call("POST", "/groups", .object(["name": .string(name)]))
+    }
+
+    /// Changes a room's `name`, `deviceIds` or `presence` (see `Presence.json`).
+    @discardableResult
+    func updateRoom(_ id: String, _ fields: [String: JSONValue]) async -> Bool {
+        await call("PATCH", "/groups/\(id)", .object(fields))
+    }
+
+    @discardableResult
+    func removeRoom(_ id: String) async -> Bool {
+        await call("DELETE", "/groups/\(id)")
+    }
+
+    // ---- automations ----
+
+    /// A new automation: `{name, when, actions}` as `POST /automations` takes it.
+    @discardableResult
+    func addAutomation(_ body: JSONValue) async -> Bool {
+        await call("POST", "/automations", body)
+    }
+
+    @discardableResult
+    func setAutomation(_ id: String, enabled: Bool) async -> Bool {
+        await call("PATCH", "/automations/\(id)", .object(["enabled": .bool(enabled)]))
+    }
+
+    @discardableResult
+    func removeAutomation(_ id: String) async -> Bool {
+        await call("DELETE", "/automations/\(id)")
+    }
+
+    // ---- integrations ----
+
+    /// Asks an integration to do something: pair a bridge, look for lamps. Only the fields the
+    /// action names are sent.
+    @discardableResult
+    func run(_ action: IntegrationAction, of integration: String, fields: [String: String] = [:]) async -> Bool {
+        var body: [String: JSONValue] = [:]
+        for field in action.fields ?? [] { body[field.name] = .string(fields[field.name] ?? "") }
+        return await call("POST", "/integrations/\(integration)/\(action.name)", .object(body))
+    }
+
+    private func ids(_ list: [String]) -> JSONValue { .array(list.map(JSONValue.string)) }
+}

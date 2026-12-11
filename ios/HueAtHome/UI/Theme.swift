@@ -1,74 +1,103 @@
 import SwiftUI
 import UIKit
 
-/// The design tokens of the page (the top of public/styles.css), so the app and the page look
-/// like one thing. Views take colours and sizes from here, never raw values.
+/// The page's look (web/look.css and the Mantine theme in web/main.jsx), so the app and the page
+/// are one thing. Views take colours and sizes from here, never raw values.
 enum Theme {
     // ---- colours, light and dark ----
 
-    static let background = Token(light: RGBA(0xF4F5F7), dark: RGBA(0x0E0F13))
-    static let surface = Token(light: RGBA(0xFFFFFF), dark: RGBA(0x181A20))
-    /// Hairlines: a tint over whatever is behind.
-    static let border = Token(light: RGBA(0x000000, alpha: 0.09), dark: RGBA(0xFFFFFF, alpha: 0.08))
-    static let text = Token(light: RGBA(0x15171C), dark: RGBA(0xF2F3F5))
-    static let muted = Token(light: RGBA(0x666C7C), dark: RGBA(0x9096A6))
-    /// Slider tracks, pills, chips, a switch that is off.
-    static let track = Token(light: RGBA(0xE2E4EA), dark: RGBA(0x2B2E38))
-    static let accent = Token(light: RGBA(0xF59A23), dark: RGBA(0xFFB454))
-    static let onAccent = Token(light: RGBA(0x231704), dark: RGBA(0x231704))
-    static let danger = Token(light: RGBA(0xC62F3B), dark: RGBA(0xFF7A7A))
+    /// Behind everything (`--page`).
+    static let page = Token(light: RGBA(0xF2F2F5), dark: RGBA(0x0B0B0D))
+    /// A room, or anything else that belongs together (`--block`).
+    static let block = Token(light: RGBA(0xFFFFFF), dark: RGBA(0x16161A))
+    /// A tile that is off, a chip that is not chosen (`--tile`).
+    static let tile = Token(light: RGBA(0xF1F1F4), dark: RGBA(0x232329))
+    /// Hairlines, a power button that is off, a plain chip: a tint over whatever is behind (`--edge`).
+    static let edge = Token(light: RGBA(0x000000, alpha: 0.07), dark: RGBA(0xFFFFFF, alpha: 0.08))
+    static let text = Token(light: RGBA(0x000000), dark: RGBA(0xECECF0))
+    /// Second lines and hints (Mantine's `dimmed`).
+    static let dimmed = Token(light: RGBA(0x868E96), dark: RGBA(0x85858D))
+    /// Buttons, chosen chips, switches: the page's amber.
+    static let accent = Token(light: RGBA(0xF5A300), dark: RGBA(0xFFB01C))
+    /// Text and icons on the accent.
+    static let onAccent = Token(light: RGBA(0x17171B), dark: RGBA(0x17171B))
+    static let danger = Token(light: RGBA(0xFA5252), dark: RGBA(0xFF6B6B))
+    /// A slider's empty part.
+    static let sliderTrack = Token(light: RGBA(0xE9ECEF), dark: RGBA(0x3F3F46))
+    /// An error: the toast and the offline pill.
     static let dangerSurface = Token(light: RGBA(0xFDE8EA), dark: RGBA(0x3A1D21))
-    /// A selected chip: a little accent over the surface.
-    static let selectedChip = Token(light: RGBA(0xFDEFDC), dark: RGBA(0x3D3328))
+    /// A text field.
+    static let field = Token(light: RGBA(0xFFFFFF), dark: RGBA(0x26262B))
 
-    // The same in both themes, as on the page: they show light itself, or are black tints.
+    // The same in both themes.
+    /// Dark ink on a pale light colour (`--ink`).
+    static let darkInk = Color(red: 0x17 / 255, green: 0x17 / 255, blue: 0x1B / 255)
     static let thumb = Color.white
-    static let ring = Color.black.opacity(0.12)
-    static let shadow = Token(light: RGBA(0x000000, alpha: 0.08), dark: RGBA(0x000000, alpha: 0.30))
-    /// The Temperature track, warm on the left.
-    static let whiteTrack = Gradient(stops: [
-        .init(color: RGBA(0xFFAB5E).color, location: 0),
-        .init(color: RGBA(0xFFE3C2).color, location: 0.55),
-        .init(color: RGBA(0xDFEAFF).color, location: 1),
-    ])
+    /// An integration's status dot: working, needs setting up, not answering.
+    static let working = RGBA(0x34C759)
+    static let needsSetup = RGBA(0xFFB01C)
+    static let notAnswering = RGBA(0xFF453A)
+    /// The warmth slider shows what it sets: warm on the left (`.warmth`).
+    static let warmthTrack = Gradient(colors: [RGBA(0xFF9F46).color, RGBA(0xFFE2C2).color, RGBA(0xDBE8FF).color])
+    /// How strongly a tile glows (`--shine`): its lights' colours over the tile.
+    static func shine(_ scheme: ColorScheme) -> Double { scheme == .dark ? 0.75 : 0.85 }
 
     // ---- sizes ----
 
-    static let cardRadius: CGFloat = 18
-    static let controlRadius: CGFloat = 10
-    static let sheetRadius: CGFloat = 22
+    static let pagePadding: CGFloat = 12
+    /// Between the parts of a screen that is not tiles: the setup question.
+    static let sectionGap: CGFloat = 24
+    static let blockRadius: CGFloat = 28
+    static let blockPadding: CGFloat = 10
+    /// A block of text and controls rather than tiles (`.block.text`).
+    static let textBlockPadding: CGFloat = 16
+    static let blockGap: CGFloat = 14
+    static let tileRadius: CGFloat = 18
+    static let tilePadding: CGFloat = 12
+    static let tileGap: CGFloat = 8
+    static let tileMinHeight: CGFloat = 124
+    /// Two tiles side by side on a phone; one each on a phone too narrow for two of these.
+    static let tileMinWidth: CGFloat = 150
+    /// The bar along a tile's foot that says how bright it is.
+    static let tileBarHeight: CGFloat = 6
+    static let power: CGFloat = 40
+    static let bigPower: CGFloat = 48
+    /// A slider is a bar to grab anywhere.
+    static let sliderHeight: CGFloat = 34
+    static let sliderRadius: CGFloat = 12
+    static let thumbWidth: CGFloat = 6
+    static let thumbHeight: CGFloat = 20
+    /// A slider also takes touches this far above and below itself.
+    static let sliderReach: CGFloat = 6
+    static let chipHeight: CGFloat = 36
+    static let controlRadius: CGFloat = 12
+    static let sheetRadius: CGFloat = 28
     /// The least a finger needs.
     static let touchTarget: CGFloat = 44
-    static let pagePadding: CGFloat = 16
-    static let sheetPadding: CGFloat = 18
-    static let barHeight: CGFloat = 40
-    static let barRadius: CGFloat = 12
-    static let thumbSize: CGFloat = 30
-    /// A bar also takes touches this far above and below itself.
-    static let barReach: CGFloat = 6
-    static let tileGap: CGFloat = 10
-    static let sectionGap: CGFloat = 24
-    static let swatchSize: CGFloat = 28
-    static let wheelLargest: CGFloat = 280
-    /// The wheel is never wider than this share of the screen.
-    static let wheelShare: CGFloat = 0.72
-    static let handleSize: CGFloat = 44
-    static let presetSize: CGFloat = 32
 
     // ---- text ----
-    // Text follows the system text size; each style is the nearest to the page's fixed size.
+    // Text follows the system text size; each style is the nearest to the page's.
 
+    /// "Home", "Automations", "Settings".
     static let title = Font.largeTitle.weight(.bold)
-    static let roomName = Font.title3.weight(.semibold)
+    /// A room's name on its big tile, and the panel's title.
+    static let bigName = Font.title2.weight(.bold)
     static let tileName = Font.subheadline.weight(.semibold)
-    static let status = Font.footnote
-    static let summary = Font.subheadline
-    static let chip = Font.subheadline.weight(.semibold)
-    static let label = Font.footnote.weight(.semibold)
-    static let value = Font.footnote.monospacedDigit()
-    static let caption = Font.caption.italic()
+    /// What a tile says under its name: the bulb, or how many are on.
+    static let about = Font.caption
+    static let bigAbout = Font.footnote
+    /// "70%" at a tile's top.
+    static let level = Font.footnote.weight(.semibold).monospacedDigit()
+    /// A block's own heading: an integration, "Rooms", a lamp's part.
+    static let blockTitle = Font.headline
+    /// Above a control: "Brightness", "Effect".
+    static let label = Font.subheadline.weight(.semibold)
+    static let hint = Font.subheadline.monospacedDigit()
+    static let body = Font.body
+    static let chip = Font.caption.weight(.semibold)
+    static let choice = Font.subheadline
     static let button = Font.body.weight(.semibold)
-    static let sheetTitle = Font.headline
+    static let small = Font.footnote
 }
 
 /// A colour with a light and a dark value.

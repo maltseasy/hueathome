@@ -52,6 +52,32 @@ extension Device {
             state: ["occupied": .bool(occupied)])
     }
 
+    /// A lamp's part: reached through its lamp.
+    static func part(
+        _ id: String, of lamp: String, name: String, on: Bool = true, capabilities: [String: Capability] = [:],
+        state: Values = [:]
+    ) -> Device {
+        var capabilities = capabilities
+        capabilities["on"] = Capability(type: "boolean")
+        return Device(
+            id: id, name: name, parent: lamp, capabilities: capabilities,
+            state: state.merging(["on": .bool(on)]) { current, _ in current })
+    }
+
+    func named(_ name: String) -> Device {
+        var copy = self
+        copy.name = name
+        return copy
+    }
+
+    func made(by integration: String, model: String? = nil, address: String? = nil) -> Device {
+        var copy = self
+        copy.integration = integration
+        copy.model = model
+        copy.address = address
+        return copy
+    }
+
     static func plug(_ id: String, name: String? = nil, on: Bool = false) -> Device {
         Device(
             id: id, name: name ?? id, kind: "plug", capabilities: ["on": Capability(type: "boolean")],
@@ -65,4 +91,20 @@ extension Snapshot {
         self.devices = devices
         self.groups = groups
     }
+}
+
+extension LightGroup {
+    static func room(_ id: String, _ name: String, _ deviceIds: [String], presence: Presence? = nil) -> LightGroup {
+        LightGroup(id: id, name: name, type: "room", deviceIds: deviceIds, presence: presence)
+    }
+}
+
+/// A list of values written as a list, in what a test expects the server to be sent.
+extension JSONValue: ExpressibleByArrayLiteral {
+    public init(arrayLiteral elements: JSONValue...) { self = .array(elements) }
+}
+
+/// A decimal written as one, in what a test gives a sensor to say.
+extension JSONValue: ExpressibleByFloatLiteral {
+    public init(floatLiteral value: Double) { self = .number(value) }
 }

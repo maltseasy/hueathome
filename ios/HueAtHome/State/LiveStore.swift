@@ -156,6 +156,31 @@ final class LiveStore {
         show(error.localizedDescription)
     }
 
+    // ---- everything else: names, rooms, automations, integrations ----
+
+    /// Sends one request that is not a light's state (see `Writes.swift`). A failure is shown as
+    /// the toast, as the page's `call` does; what it changed comes back on the event stream.
+    /// Returns whether it worked.
+    @discardableResult
+    func call(_ method: String, _ path: String, _ body: JSONValue? = nil, timeout: TimeInterval = APIClient.timeout) async -> Bool {
+        do {
+            try await client.call(method, path, body, timeout: timeout)
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            log.warning("Request failed: \(error.localizedDescription, privacy: .public)")
+            show(error.localizedDescription)
+            return false
+        }
+    }
+
+    /// A read that is for showing, not for state: nothing is said when it fails, as the page says nothing,
+    /// and nil lets a screen keep what it has.
+    func read(_ path: String) async -> Data? {
+        try? await client.call("GET", path)
+    }
+
     // ---- holds ----
 
     private func hold(_ changes: [TargetRef: Change]) {

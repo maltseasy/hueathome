@@ -98,12 +98,64 @@ struct SnapshotTests {
         #expect(snapshot.home.version == "0.2.0")
     }
 
-    @Test func aChangeOfATypeTheAppDoesNotKeepIsIgnored() throws {
+    @Test func aChangeOfATypeTheAppDoesNotKnowIsIgnored() throws {
         var snapshot = Snapshot(devices: [.light("a")])
         let before = snapshot
-        snapshot.apply(try decode(#"{"type":"automations","id":"x","value":{"id":"x","name":"Wake"}}"#))
         snapshot.apply(try decode(#"{"type":"somethingNew","value":{"a":1}}"#))
         #expect(snapshot == before)
+    }
+
+    @Test func anAutomationIsKeptAsItComesAndGoneWhenTheServerSaysNull() throws {
+        var snapshot = Snapshot()
+        let made = #"{"id":"x","name":"Wake","enabled":true,"when":{"time":"07:00","days":["mon"]},"actions":[],"nextRunAt":"2026-12-14T07:00:00.000Z","lastRunAt":null}"#
+        snapshot.apply(try decode(#"{"type":"automations","id":"x","value":\#(made)}"#))
+        #expect(snapshot.automations.map(\.name) == ["Wake"])
+        #expect(snapshot.automations.first?.when.days == ["mon"])
+        #expect(snapshot.automations.first?.nextRunAt == "2026-12-14T07:00:00.000Z")
+        snapshot.apply(try decode(#"{"type":"automations","id":"x","value":null}"#))
+        #expect(snapshot.automations.isEmpty)
+    }
+
+    @Test func aTimerAndAOneOffAreAutomationsToo() throws {
+        let once: Automation = try decode(#"{"id":"a","name":"Once","enabled":true,"when":{"at":"2026-12-14T07:00:00.000Z"},"actions":[]}"#)
+        let timer: Automation = try decode(#"{"id":"b","name":"Timer","enabled":false,"when":{"inMs":600000},"actions":[]}"#)
+        #expect(once.when.at != nil && once.when.time == nil)
+        #expect(timer.when.inMs == 600_000 && !timer.enabled)
+    }
+
+    @Test func aRoomCarriesItsPresenceRuleAndNullsMeanNone() throws {
+        let room: LightGroup = try decode(
+            #"{"id":"r","name":"Bedroom","type":"room","deviceIds":["a","s"],"presence":{"on":true,"from":null,"to":null,"offAfterMs":300000}}"#)
+        #expect(room.presence == Presence(on: true, from: nil, to: nil, offAfterMs: 300_000))
+        let bare: LightGroup = try decode(#"{"id":"r","name":"Hall","type":"room","deviceIds":[]}"#)
+        #expect(bare.presence == nil)
+    }
+
+    @Test func aPresenceRuleIsSentWholeWithItsNulls() {
+        let rule = Presence(on: true, from: "22:00", to: nil, offAfterMs: nil)
+        #expect(rule.json == .object(["on": true, "from": "22:00", "to": .null, "offAfterMs": .null]))
+    }
+
+    @Test func aDeviceSaysWhichBulbItIsAndAnIntegrationWhatItCanDo() throws {
+        let lamp: Device = try decode(
+            ##"{"id":"d","name":"Lamp","kind":"light","integration":"hue","model":"Hue color lamp · LCT015","address":"zigbee:0017880100000003","parent":null,"reachable":true,"capabilities":{"segments":{"type":"colors","count":8,"access":"w"}},"state":{"segments":["#ff0000","#00ff00"]}}"##)
+        #expect(lamp.model == "Hue color lamp · LCT015" && lamp.address == "zigbee:0017880100000003" && lamp.integration == "hue")
+        #expect(lamp.capabilities["segments"]?.count == 8)
+        #expect(lamp.state.segments == ["#ff0000", "#00ff00"])
+        let hue: Integration = try decode(
+            #"{"id":"hue","name":"Philips Hue","status":"setup","message":"Pair it","actions":[{"name":"pair","label":"Pair","fields":[{"name":"ip","label":"Bridge IP address"}]},{"name":"unpair","label":"Unpair","confirm":"Unpair the Hue bridge?"}]}"#)
+        #expect(hue.actions.map(\.name) == ["pair", "unpair"])
+        #expect(hue.actions[0].fields?.first?.name == "ip")
+        #expect(hue.actions[1].confirm != nil && hue.actions[1].fields == nil)
+    }
+
+    @Test func aSensorReportsWhetherSomeoneIsThereAndHowLightItIs() {
+        let sensor = Device(
+            id: "s", name: "S", kind: "sensor", state: ["occupied": true, "illuminance": .number(12.4)])
+        #expect(sensor.state.occupied == true && sensor.state.illuminance == 12.4 && sensor.isSensor)
+        #expect(Words.sees(sensor) == "Someone here")
+        #expect(Words.sees(Device(id: "s", name: "S", kind: "sensor")) == "No reading yet")
+        #expect(Words.sees(Device(id: "s", name: "S", kind: "sensor", reachable: false)) == "Sensor not answering")
     }
 
     @Test func removingADocumentThatIsNotThereChangesNothing() throws {
@@ -120,5 +172,26 @@ struct SnapshotTests {
         #expect(json.contains(#""brightness":40"#) && !json.contains("40.0"))
         #expect(json.contains(#""on":true"#))
         #expect(json.contains("#ff7a3d"))
+    }
+
+    // ---- what a sensor adds ----
+
+    @Test func aSensorsSinceAndAReadingsLabelAreKept() throws {
+        let json = ##"""
+            {"id":"s","name":"Bedroom sensor","kind":"sensor","since":"2026-12-11T10:15:30.000Z","reachable":true,
+             "capabilities":{"temperature":{"type":"number","unit":"°C","label":"Temperature","access":"r"}},
+             "state":{"temperature":20.4}}
+            """##
+        let sensor = try JSONDecoder().decode(Device.self, from: Data(json.utf8))
+        #expect(sensor.since == "2026-12-11T10:15:30.000Z")
+        #expect(sensor.capabilities["temperature"]?.label == "Temperature")
+        #expect(sensor.state["temperature"]?.doubleValue == 20.4)
+    }
+
+    @Test func aSensorThatHasNeverChangedHasNoSince() throws {
+        let json = ##"{"id":"s","name":"Sensor","kind":"sensor","since":null,"reachable":true,"capabilities":{},"state":{}}"##
+        #expect(try JSONDecoder().decode(Device.self, from: Data(json.utf8)).since == nil)
+        let light = ##"{"id":"l","name":"Lamp","kind":"light","reachable":true,"capabilities":{},"state":{}}"##
+        #expect(try JSONDecoder().decode(Device.self, from: Data(light.utf8)).since == nil)
     }
 }

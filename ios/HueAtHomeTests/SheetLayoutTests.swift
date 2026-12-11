@@ -2,170 +2,235 @@ import Foundation
 import Testing
 @testable import HueAtHome
 
+/// What the sheet offers a light, a sensor, a room or every light (web/LightSheet.jsx).
 struct SheetLayoutTests {
-    /// The sheet for a target of the demo home, with nothing picked from its chips.
-    private func sheet(_ ref: TargetRef, in snapshot: Snapshot) throws -> SheetModel {
-        let target = try #require(Targets.resolve(ref, in: snapshot))
-        return SheetLayout.sheet(for: target, edited: target)
+    private func sheet(_ ref: TargetRef, _ devices: [Device], _ groups: [LightGroup] = [], integrations: [Integration] = [])
+        throws -> SheetModel
+    {
+        var snapshot = Snapshot(devices: devices, groups: groups)
+        snapshot.integrations = integrations
+        return SheetLayout.sheet(for: try #require(Targets.resolve(ref, in: snapshot)), in: snapshot)
     }
 
-    private func demo(_ name: String) throws -> SheetModel {
-        let snapshot = try Fixtures.snapshot()
-        let device = try #require(snapshot.devices.first { $0.name == name })
-        return try sheet(.device(device.id), in: snapshot)
+    private let kelvin = Capability(type: "number", min: 2000, max: 6500, unit: "K")
+
+    // ---- a light ----
+
+    @Test func aLightGetsBrightnessWarmthAndColourFromWhatItCanDo() throws {
+        let lamp = Device.light("a", name: "Desk", brightness: 70, color: "#5000ff")
+        let model = try sheet(.device("a"), [lamp])
+        let controls = try #require(model.controls.first)
+        #expect(controls.name == nil && model.controls.count == 1)
+        #expect(controls.brightness?.range == 1...100 && controls.brightness?.value == 70)
+        #expect(controls.brightness?.text == "70%")
+        #expect(controls.canColor && controls.color == "#5000ff")
+        #expect(controls.warmth == nil)
+        #expect(!controls.picksMode)
     }
 
-    // ---- what each kind of light gets ----
+    @Test func aLightWithBothWhiteAndColourOffersTheChoiceAndOpensOnWhatItShows() throws {
+        let both = Device.light("a", color: "#ffd9a8", kelvin: 2700)
+        let white = try #require(try sheet(.device("a"), [both]).controls.first)
+        #expect(white.picksMode && white.opensOnWhite)
+        #expect(white.warmth?.range == 2000...6500 && white.warmth?.step == 50 && white.warmth?.value == 2700)
+        #expect(white.warmth?.text == "2700 K")
 
-    @Test func aColourLightGetsBrightnessTheWheelAndWhite() throws {
-        let model = try demo("Desk lamp")
-        #expect(model.title == "Desk lamp" && model.enabled && model.chips.isEmpty)
-        #expect(model.brightness?.value == 80 && model.brightness?.range == 1...100)
-        #expect(model.brightness?.valueText == "80%")
-        #expect(model.canSetColor && model.color == "#5000ff")
-        #expect(model.white?.range == 2000...6535 && model.white?.step == 50)
-        #expect(model.others.isEmpty)
+        let colour = try #require(try sheet(.device("a"), [.light("a", color: "#ff0000").withKelvinCapability(kelvin)]).controls.first)
+        #expect(colour.picksMode && !colour.opensOnWhite)
     }
 
-    @Test func aLightShowingAColourOpensOnColourWithNoTemperatureToShow() throws {
-        let model = try demo("Desk lamp")
-        #expect(!model.opensOnWhite)
-        #expect(model.white?.value == nil && model.white?.valueText == "")
+    @Test func aWhiteOnlyLightOpensOnWhiteWithNoChoice() throws {
+        let ceiling = Device.light("a", kelvin: 3000, colorWritable: false)
+        let controls = try #require(try sheet(.device("a"), [ceiling]).controls.first)
+        #expect(controls.opensOnWhite && !controls.canColor && !controls.picksMode)
     }
 
-    @Test func aColourLightShowingAWhiteOpensOnWhite() throws {
-        let lamp = Device.light("a", color: "#fdae66", kelvin: 2222)
-        let model = try sheet(.device("a"), in: Snapshot(devices: [lamp]))
-        #expect(model.canSetColor && model.opensOnWhite)
-        #expect(model.white?.valueText == "2200 K")
+    @Test func aValueTheServerOnlyReportsIsNoControl() throws {
+        let readOnly = Device.light("a", color: "#ff0000", colorWritable: false)
+        let controls = try #require(try sheet(.device("a"), [readOnly]).controls.first)
+        #expect(!controls.canColor)
+        var sensorLike = Device.light("b", brightness: nil)
+        sensorLike.capabilities["brightness"] = Capability(type: "number", access: "r")
+        #expect(try sheet(.device("b"), [sensorLike]).controls.first?.brightness == nil)
     }
 
-    @Test func aWhiteOnlyLightGetsTheTemperatureAloneSnappedToAStep() throws {
-        let model = try demo("Ceiling")
-        #expect(!model.canSetColor && model.color == nil)
-        #expect(model.opensOnWhite)
-        #expect(model.white?.value == 2700 && model.white?.valueText == "2700 K")
+    @Test func aRoomsEffectRowShowsTheEffectItsLightsRunSoNoneCanEndIt() throws {
+        let effects = Capability(type: "enum", values: ["none", "candle"])
+        var running = Device.light("a", name: "Left", extra: ["effect": "candle"])
+        running.capabilities["effect"] = effects
+        var quiet = Device.light("b", name: "Right", extra: ["effect": "none"])
+        quiet.capabilities["effect"] = effects
+        let room = LightGroup(id: "g", name: "Den", type: "room", deviceIds: ["a", "b"])
+        #expect(try sheet(.group("g"), [running, quiet], [room]).controls.first?.effect == "candle")
     }
 
-    @Test func aLightThatOnlyDimsGetsBrightnessAlone() throws {
-        let model = try demo("Landing")
-        #expect(model.brightness?.value == 60)
-        #expect(!model.canSetColor && model.white == nil && model.others.isEmpty)
+    @Test func effectsAndSpeedAreOfferedWithTheirWordsCapitalised() throws {
+        var lamp = Device.light("a")
+        lamp.capabilities["effect"] = Capability(type: "enum", values: ["none", "slow_fade", "candle"])
+        lamp.capabilities["speed"] = Capability(type: "number", min: 0, max: 100, unit: "%")
+        lamp.state["effect"] = "candle"
+        lamp.state["speed"] = 30
+        let controls = try #require(try sheet(.device("a"), [lamp]).controls.first)
+        #expect(controls.effects.map(\.label) == ["None", "Slow fade", "Candle"])
+        #expect(controls.effects.map(\.value) == ["none", "slow_fade", "candle"])
+        #expect(controls.effect == "candle")
+        #expect(controls.speed?.value == 30)
+        // None is what a light says when it has no effect on.
+        lamp.state["effect"] = nil
+        #expect(try sheet(.device("a"), [lamp]).controls.first?.effect == "none")
     }
 
-    @Test func aPlugGetsNoControls() throws {
-        let model = try demo("Coffee machine")
-        #expect(model.brightness == nil && !model.canSetColor && model.white == nil && model.others.isEmpty)
+    @Test func theTitleSaysWhichBulbItIsOrWhatReachesIt() throws {
+        let lamp = Device.light("a", name: "Desk").made(by: "hue", model: "Hue color lamp · LCT015", address: "zigbee:0017880100000003")
+        let hue = Integration(id: "hue", name: "Philips Hue", status: "ok")
+        #expect(try sheet(.device("a"), [lamp], integrations: [hue]).about == "Hue color lamp · LCT015")
+        #expect(try sheet(.device("a"), [Device.light("a").made(by: "hue")], integrations: [hue]).about == "Philips Hue")
     }
 
-    @Test func aLightWithEffectsGetsAChoice() throws {
-        let reading = try demo("Reading light")
-        guard case .choice(let effect)? = reading.others.first, reading.others.count == 1 else {
-            Issue.record("Expected one choice, got \(reading.others)")
-            return
-        }
-        #expect(effect.name == "effect" && effect.label == "Effect" && effect.value == "candle")
-        #expect(effect.options.first == "none" && effect.options.contains("candle"))
-
-        #expect(try demo("Shelf strip").others.map(\.id) == ["effect"])
+    @Test func theBulbIsDescribedByModelMakerAddressAndWhatItCan() throws {
+        let lamp = Device.light("a", color: "#ffd9a8", kelvin: 2700)
+            .made(by: "zigbee", model: "A19 RGBW", address: "zigbee:0017880100000003")
+        let zigbee = Integration(id: "zigbee", name: "Zigbee", status: "ok")
+        let rows: [AboutRow] = try sheet(.device("a"), [lamp], integrations: [zigbee]).aboutRows
+        #expect(rows.map(\.label) == ["Model", "Connected by", "Address", "Whites", "Colour"])
+        #expect(rows.map(\.value) == ["A19 RGBW", "Zigbee", "0017880100000003", "2000 to 6500 K", "Yes"])
     }
 
-    @Test func anUnreachableLightsControlsAreOff() throws {
-        #expect(try demo("Hallway").enabled == false)
+    @Test func aLightThatDoesNotAnswerSaysWhyAndHasNoControlsOrPower() throws {
+        let away = Device.light("a", reachable: false).made(by: "hue")
+        let hue = Integration(id: "hue", name: "Philips Hue", status: "unreachable", message: "The bridge is not answering.")
+        let model = try sheet(.device("a"), [away], integrations: [hue])
+        #expect(model.trouble == "The bridge is not answering.")
+        #expect(model.controls.isEmpty && !model.showsPower)
+        #expect(try sheet(.device("a"), [away]).trouble == "Not answering")
     }
 
-    // ---- a room ----
-
-    @Test func aRoomHasAChipPerLightAndEditsTheWholeRoom() throws {
-        let snapshot = try Fixtures.snapshot()
-        let bedroom = try #require(snapshot.groups.first { $0.name == "Bedroom" })
-        let model = try sheet(.group(bedroom.id), in: snapshot)
-        #expect(model.title == "Bedroom" && model.ref == .group(bedroom.id))
-        #expect(model.chips.map(\.name) == ["Bedside left", "Bedside right", "Reading light"])
-        #expect(model.chips.allSatisfy { $0.lit && $0.color != nil })
-        #expect(model.brightness?.value == 47)
-        #expect(model.canSetColor && model.white?.range == 2000...6535)
-        guard case .choice(let effect)? = model.others.first else {
-            Issue.record("Expected the room to offer its lights' effects")
-            return
-        }
-        #expect(effect.value == "candle")
+    @Test func aDeviceCanBeRenamedMovedAndRemoved() throws {
+        let model = try sheet(.device("a"), [.light("a")], [.room("r", "Office", ["a"])])
+        #expect(model.device?.id == "a" && model.inRoom == "r")
+        #expect(model.removal == "Remove this light")
+        #expect(model.room == nil && model.presence == nil)
+        #expect(try sheet(.device("a"), [.light("a")]).inRoom == nil)
     }
 
-    @Test func pickingALightOfARoomEditsThatLightWithItsOwnRanges() throws {
-        let wide = Device.light("wide", name: "Wide", brightness: 40, kelvin: 3000)
-        var narrow = Device.light("narrow", name: "Narrow", on: false, brightness: 90, kelvin: 2700)
-        narrow.capabilities["kelvin"] = Capability(type: "number", min: 2700, max: 4000, unit: "K")
-        let snapshot = Snapshot(devices: [wide, narrow], groups: [LightGroup(id: "g", name: "Den", type: "room", deviceIds: ["wide", "narrow"])])
-        let room = try #require(Targets.resolve(.group("g"), in: snapshot))
-        let member = try #require(Targets.resolve(.device("narrow"), in: snapshot))
+    // ---- a lamp with parts ----
 
-        let whole = SheetLayout.sheet(for: room, edited: room)
-        #expect(whole.white?.range == 2000...6500)
-        #expect(whole.chips.map(\.lit) == [false, true])
-        #expect(whole.editedName == "Den")
-
-        let picked = SheetLayout.sheet(for: room, edited: member)
-        #expect(picked.title == "Den" && picked.ref == .device("narrow"))
-        // The sheet keeps the room's name; its controls are spoken by the light's.
-        #expect(picked.editedName == "Narrow")
-        #expect(picked.white?.range == 2700...4000)
-        #expect(picked.brightness?.value == 90)
-        #expect(picked.chips.count == 2)
+    @Test func aLampsPartsEachGetABlockNamedAfterThemWithTheLampsNameTakenOff() throws {
+        let lamp = Device.light("lamp", name: "Floor lamp")
+        let ripple = Device.part(
+            "p1", of: "lamp", name: "Floor lamp ripple",
+            capabilities: ["speed": Capability(type: "number", min: 0, max: 100, unit: "%")], state: ["speed": 50])
+        let ring = Device.part(
+            "p2", of: "lamp", name: "Floor lamp ring",
+            capabilities: ["color": Capability(type: "color"), "segments": Capability(type: "colors", count: 8)],
+            state: ["color": "#ff0000", "segments": .array((0..<8).map { _ in .string("#ff0000") })])
+        let lower = Device.part("p3", of: "lamp", name: "Floor lamp lower light")
+        let model = try sheet(.device("lamp"), [lamp, ripple, ring, lower])
+        #expect(model.controls.map(\.name) == [nil, "Ripple", "Ring", "Lower light"])
+        #expect(model.controls[1].speed?.value == 50)
+        #expect(model.controls[2].segments.count == 8 && model.controls[2].hasRing)
+        #expect(model.controls[1].ref == .device("p1"))
     }
 
-    @Test func everyLightTogetherIsOfferedOnlyBrightnessColourAndWhite() throws {
-        let model = try sheet(.all, in: try Fixtures.snapshot())
-        #expect(model.title == "All lights" && model.ref == .all)
-        #expect(model.chips.isEmpty && model.others.isEmpty)
-        #expect(model.brightness != nil && model.canSetColor && model.white != nil)
+    @Test func aRingWithNoSegmentColoursYetShowsItsOneColourOnEach() throws {
+        let ring = Device.part(
+            "p", of: "lamp", name: "Floor lamp ring",
+            capabilities: ["color": Capability(type: "color"), "segments": Capability(type: "colors", count: 4)],
+            state: ["color": "#00ff00"])
+        let model = try sheet(.device("lamp"), [.light("lamp", name: "Floor lamp"), ring])
+        #expect(model.controls.last?.segments == Array(repeating: "#00ff00", count: 4))
     }
 
-    // ---- controls from descriptors ----
-
-    @Test func anyOtherCapabilityGetsAControlFromItsTypeAndUnknownTypesGetNone() throws {
-        var fan = Device.plug("fan", name: "Fan", on: true)
-        fan.capabilities["speed"] = Capability(type: "number", min: 1, max: 5)
-        fan.capabilities["fanMode"] = Capability(type: "enum", values: ["low_noise", "turbo"], assumed: true)
-        fan.capabilities["swing"] = Capability(type: "boolean")
-        fan.capabilities["dial"] = Capability(type: "knob")
-        fan.capabilities["rpm"] = Capability(type: "number", min: 0, max: 900, access: "r")
-        fan.state["speed"] = 3
-        fan.state["swing"] = true
-        let model = try sheet(.device("fan"), in: Snapshot(devices: [fan]))
-
-        #expect(model.others.map(\.id) == ["fanMode", "speed", "swing"])
-        guard case .choice(let mode) = model.others[0], case .number(let speed) = model.others[1],
-            case .toggle(let swing) = model.others[2]
-        else {
-            Issue.record("Unexpected controls \(model.others)")
-            return
-        }
-        #expect(mode.label == "Fan mode" && mode.value == nil && mode.assumed)
-        #expect(mode.options == ["low_noise", "turbo"])
-        #expect(speed.label == "Speed" && speed.value == 3 && speed.range == 1...5 && speed.valueText == "3")
-        #expect(swing.label == "Swing" && swing.value)
+    @Test func aPartIsNotLitWhileItsLampIsOff() throws {
+        let lamp = Device.light("lamp", name: "Floor lamp", on: false)
+        let ring = Device.part("p", of: "lamp", name: "Floor lamp ring", on: true)
+        let model = try sheet(.device("lamp"), [lamp, ring])
+        #expect(model.controls.last?.isOn == false)
     }
 
-    @Test func aValueTheDeviceCannotReportIsMarked() throws {
-        var lamp = Device.light("a", color: "#ff0000", kelvin: 3000)
-        lamp.capabilities["brightness"]?.assumed = true
-        lamp.capabilities["color"]?.assumed = true
-        let model = try sheet(.device("a"), in: Snapshot(devices: [lamp]))
-        #expect(model.brightness?.assumed == true && model.colorAssumed)
-        #expect(model.white?.assumed == false)
+    // ---- a sensor ----
+
+    @Test func aSensorHasItsPanelAndItsNightLightIsNamedForWhatItIs() throws {
+        var sensor = Device.sensor("s", name: "Bedroom sensor", occupied: true)
+        sensor.capabilities["on"] = Capability(type: "boolean")
+        sensor.capabilities["brightness"] = Capability(type: "number", min: 1, max: 100, unit: "%")
+        sensor.capabilities["illuminance"] = Capability(type: "number", unit: "lx", access: "r")
+        sensor.state["on"] = false
+        sensor.state["brightness"] = 30
+        sensor.state["illuminance"] = .number(12.4)
+        let model = try sheet(.device("s"), [sensor], [.room("r", "Bedroom", ["s"])])
+        #expect(model.isSensor && !model.showsPower)
+        #expect(model.sensor?.device.id == "s")
+        #expect(model.controls.map(\.name) == ["Its night light"])
+        #expect(model.removal == "Remove this sensor")
+        #expect(model.presence?.id == "r")
     }
 
-    @Test func aTemperatureAtTheTopOfTheRangeStaysThere() throws {
-        var lamp = Device.light("a", kelvin: 6535)
-        lamp.capabilities["kelvin"] = Capability(type: "number", min: 2000, max: 6535, unit: "K")
-        #expect(try sheet(.device("a"), in: Snapshot(devices: [lamp])).white?.valueText == "6535 K")
+    @Test func aSensorWithNothingToSetHasNoControls() throws {
+        let model = try sheet(.device("s"), [.sensor("s")])
+        #expect(model.controls.isEmpty && model.sensor?.device.id == "s")
+        #expect(model.presence == nil)
     }
 
-    @Test func wordsAreShownAsAPersonWritesThem() {
-        #expect(Words.capitalised("none") == "None")
-        #expect(Words.capitalised("slow_fade") == "Slow fade")
-        #expect(SheetLayout.label(for: "kelvin") == "Temperature")
-        #expect(SheetLayout.label(for: "fanMode") == "Fan mode")
+    @Test func aSensorKnowsHowLongItsRoomWaitsOnlyWhileSomethingInTheRoomIsOn() throws {
+        let rule = Presence(on: true, offAfterMs: 300_000)
+        let room = LightGroup.room("r", "Bedroom", ["a", "s"], presence: rule)
+        #expect(try sheet(.device("s"), [.light("a"), .sensor("s")], [room]).sensor?.offAfterMs == 300_000)
+        #expect(try sheet(.device("s"), [.light("a", on: false), .sensor("s")], [room]).sensor?.offAfterMs == nil)
+
+        // The page asks of every device in the room, a sensor's night light too.
+        var nightLight = Device.sensor("s")
+        nightLight.state["on"] = true
+        #expect(try sheet(.device("s"), [.light("a", on: false), nightLight], [room]).sensor?.offAfterMs == 300_000)
+
+        // A room with no wait set counts down nothing.
+        let none = LightGroup.room("r", "Bedroom", ["a", "s"], presence: Presence(on: true))
+        #expect(try sheet(.device("s"), [.light("a"), .sensor("s")], [none]).sensor?.offAfterMs == nil)
+    }
+
+    @Test func onlyASensorHasAPanel() throws {
+        #expect(try sheet(.device("a"), [.light("a")]).sensor == nil)
+        #expect(try sheet(.group("r"), [.sensor("s")], [.room("r", "Bedroom", ["s"])]).sensor == nil)
+    }
+
+    // ---- a room, and every light ----
+
+    @Test func aRoomWithASensorHoldsThePresenceRuleAndOneWithoutDoesNot() throws {
+        let withSensor = try sheet(
+            .group("r"), [.light("a"), .sensor("s")], [.room("r", "Bedroom", ["a", "s"])])
+        #expect(withSensor.presence?.id == "r" && withSensor.room?.id == "r")
+        let without = try sheet(.group("r"), [.light("a")], [.room("r", "Office", ["a"])])
+        #expect(without.presence == nil && without.room?.id == "r")
+        #expect(without.removal == "Delete this room" && without.device == nil)
+    }
+
+    @Test func aRoomOffersWhatItsLightsCanDoTogetherAndSaysHowManyAreOn() throws {
+        let model = try sheet(
+            .group("r"),
+            [.light("a", brightness: 60, color: "#ff0000"), .light("b", on: false, kelvin: 3000), .light("c", reachable: false)],
+            [.room("r", "Office", ["a", "b", "c"])])
+        let controls = try #require(model.controls.first)
+        #expect(controls.brightness != nil && controls.canColor && controls.warmth != nil)
+        #expect(model.about == "1 of 2 on")
+        #expect(model.isOn && model.showsPower)
+    }
+
+    @Test func aRoomWhoseLightsAllAreAwayIsOfferedNothing() throws {
+        let model = try sheet(.group("r"), [.light("a", reachable: false)], [.room("r", "Office", ["a"])])
+        #expect(model.about == "No light answers here" && !model.reachable && model.controls.isEmpty)
+    }
+
+    @Test func everyLightHasNoRoomSettingsNoPresenceAndNothingToRemove() throws {
+        let model = try sheet(.all, [.light("a"), .light("b", on: false), .sensor("s")], [.room("r", "Office", ["a", "s"])])
+        #expect(model.title == "All lights" && model.about == "1 of 2 on")
+        #expect(model.room == nil && model.presence == nil && model.removal == nil && model.device == nil)
+    }
+}
+
+private extension Device {
+    func withKelvinCapability(_ capability: Capability) -> Device {
+        var copy = self
+        copy.capabilities["kelvin"] = capability
+        return copy
     }
 }

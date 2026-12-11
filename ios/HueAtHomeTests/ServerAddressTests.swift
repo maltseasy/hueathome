@@ -32,11 +32,9 @@ struct ServerAddressTests {
         #expect(ServerAddress(typed: typed) == nil)
     }
 
-    @Test func apiAndPageAddressesAreBuiltFromTheBase() throws {
+    @Test func apiAddressesAreBuiltFromTheBase() throws {
         let address = try #require(ServerAddress(typed: "mac-mini"))
         #expect(address.api("/events").absoluteString == "http://mac-mini:8787/api/v1/events")
         #expect(address.api("/actions").absoluteString == "http://mac-mini:8787/api/v1/actions")
-        #expect(address.page().absoluteString == "http://mac-mini:8787/")
-        #expect(address.page(screen: "automations").absoluteString == "http://mac-mini:8787/#automations")
     }
 }

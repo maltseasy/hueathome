@@ -5,7 +5,29 @@ struct LightGroup: Decodable, Equatable, Identifiable {
     let id: String
     var name: String
     var type: String
+    /// Its lights, and the presence sensor that watches it.
     var deviceIds: [String]
+    /// What the room does when its sensor sees someone come, or no one for a while.
+    var presence: Presence?
+}
+
+/// How a room follows its presence sensor: on when someone comes (between `from` and `to`, when
+/// both are set), and off after no one for `offAfterMs`. Run by the server, never by this app.
+struct Presence: Decodable, Equatable {
+    var on = false
+    /// "07:00".
+    var from: String?
+    var to: String?
+    var offAfterMs: Int?
+
+    /// The four keys, nulls included: the server takes a presence rule only whole.
+    var json: JSONValue {
+        func text(_ value: String?) -> JSONValue { value.map(JSONValue.string) ?? .null }
+        return .object([
+            "on": .bool(on), "from": text(from), "to": text(to),
+            "offAfterMs": offAfterMs.map { .number(Double($0)) } ?? .null,
+        ])
+    }
 }
 
 /// One driver, and whether a person has to do something about it (docs/api.md, "Integrations").
@@ -15,8 +37,73 @@ struct Integration: Decodable, Equatable, Identifiable {
     /// `setup`, `ok` or `unreachable`.
     var status: String
     var message: String?
+    /// What a person can ask of it right now: pair a bridge, look for lamps, add a device.
+    var actions: [IntegrationAction] = []
 
     var needsAttention: Bool { status != "ok" }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, status, message, actions
+    }
+
+    init(id: String, name: String, status: String, message: String? = nil, actions: [IntegrationAction] = []) {
+        self.id = id
+        self.name = name
+        self.status = status
+        self.message = message
+        self.actions = actions
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        status = try container.decode(String.self, forKey: .status)
+        message = try container.decodeIfPresent(String.self, forKey: .message)
+        actions = try container.decodeIfPresent(LossyList<IntegrationAction>.self, forKey: .actions)?.items ?? []
+    }
+}
+
+/// Something an integration can do when asked: `POST /integrations/{id}/{name}` with its fields.
+struct IntegrationAction: Decodable, Equatable, Identifiable {
+    struct Field: Decodable, Equatable, Identifiable {
+        var name: String
+        var label: String
+        var id: String { name }
+    }
+
+    var name: String
+    /// The button's words.
+    var label: String
+    /// What has to be typed first, such as a bridge's address.
+    var fields: [Field]?
+    /// Set when the action undoes something: it then asks for a second tap.
+    var confirm: String?
+
+    var id: String { name }
+}
+
+/// Something that runs by itself: at a time, once, or after a while (docs/api.md, "Automations").
+struct Automation: Decodable, Equatable, Identifiable {
+    struct When: Decodable, Equatable {
+        /// "07:00", every day or on `days`.
+        var time: String?
+        /// `mon` to `sun`; nil means every day.
+        var days: [String]?
+        /// Once, at this ISO 8601 time.
+        var at: String?
+        /// Once, this long after it was made: a timer.
+        var inMs: Int?
+    }
+
+    let id: String
+    var name: String
+    var enabled: Bool
+    var when: When
+    /// The actions it sends, as the server has them.
+    var actions: JSONValue?
+    /// ISO 8601, or nil when it will not run again.
+    var nextRunAt: String?
 }
 
 /// The part of the home document this app reads.
@@ -30,9 +117,10 @@ struct Snapshot: Decodable, Equatable {
     var integrations: [Integration] = []
     var devices: [Device] = []
     var groups: [LightGroup] = []
+    var automations: [Automation] = []
 
     private enum CodingKeys: String, CodingKey {
-        case home, integrations, devices, groups
+        case home, integrations, devices, groups, automations
     }
 
     init() {}
@@ -43,16 +131,18 @@ struct Snapshot: Decodable, Equatable {
         integrations = try container.decodeIfPresent(LossyList<Integration>.self, forKey: .integrations)?.items ?? []
         devices = try container.decodeIfPresent(LossyList<Device>.self, forKey: .devices)?.items ?? []
         groups = try container.decodeIfPresent(LossyList<LightGroup>.self, forKey: .groups)?.items ?? []
+        automations = try container.decodeIfPresent(LossyList<Automation>.self, forKey: .automations)?.items ?? []
     }
 
     /// Folds one `change` event in (docs/api.md, "Live updates"): a whole document, or its removal.
-    /// A type this app does not keep (automations, one added later) is ignored.
+    /// A type this app does not keep (one added later) is ignored.
     mutating func apply(_ change: DocumentChange) {
         switch change {
         case .home(let value): home = value
         case .integration(let id, let value): Self.fold(&integrations, id: id, value: value)
         case .device(let id, let value): Self.fold(&devices, id: id, value: value)
         case .group(let id, let value): Self.fold(&groups, id: id, value: value)
+        case .automation(let id, let value): Self.fold(&automations, id: id, value: value)
         case .unknown: break
         }
     }
@@ -75,6 +165,7 @@ enum DocumentChange: Decodable, Equatable {
     case integration(id: String, Integration?)
     case device(id: String, Device?)
     case group(id: String, LightGroup?)
+    case automation(id: String, Automation?)
     case unknown
 
     private enum CodingKeys: String, CodingKey {
@@ -93,6 +184,7 @@ enum DocumentChange: Decodable, Equatable {
         case "integrations": self = .integration(id: id, try value(Integration.self))
         case "devices": self = .device(id: id, try value(Device.self))
         case "groups": self = .group(id: id, try value(LightGroup.self))
+        case "automations": self = .automation(id: id, try value(Automation.self))
         default: self = .unknown
         }
     }

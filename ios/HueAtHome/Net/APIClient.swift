@@ -32,6 +32,9 @@ struct APIClient {
     /// How long a command may take before the person is told it did not arrive. The server
     /// answers a light that does not respond within a few seconds itself.
     static let timeout: TimeInterval = 10
+    /// Removing a Zigbee device waits for it to leave the network: up to 15 s, and once more with force
+    /// when it does not answer (src/drivers/zigbee.js), so a removal that works can outlast a command.
+    static let removal: TimeInterval = 40
 
     var address: ServerAddress
     var transport: Transport = APIClient.urlSession()
@@ -58,6 +61,15 @@ struct APIClient {
     private func act(_ action: JSONValue) async throws -> [ActionResult] {
         let data = try await request("POST", "/actions", body: .object(["actions": .array([action])]))
         return (try? JSONDecoder().decode(Answer.self, from: data))?.results?.items ?? []
+    }
+
+    /// Any other request to `/api/v1`: a rename, a room, an automation, an integration's action.
+    /// Returns the answer's body (empty for 204); throws a `ServerError` fit to show.
+    @discardableResult
+    func call(_ method: String, _ path: String, _ body: JSONValue? = nil, timeout: TimeInterval = APIClient.timeout)
+        async throws -> Data
+    {
+        try await request(method, path, body: body, timeout: timeout)
     }
 
     private func request(_ method: String, _ path: String, body: JSONValue? = nil, timeout: TimeInterval = APIClient.timeout)

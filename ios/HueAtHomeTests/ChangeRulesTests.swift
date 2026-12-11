@@ -24,6 +24,13 @@ struct ChangeRulesTests {
         #expect(ChangeRules.merge(["color": red], ["brightness": 50]) == ["color": red, "brightness": 50])
     }
 
+    @Test func aRingsSegmentsAreAColourSourceToo() {
+        let segments: JSONValue = .array(["#ff0000", "#00ff00"])
+        #expect(ChangeRules.merge(["on": true, "color": red], ["segments": segments]) == ["on": true, "segments": segments])
+        #expect(ChangeRules.merge(["segments": segments, "brightness": 50], ["color": red]) == ["brightness": 50, "color": red])
+        #expect(ChangeRules.merge(["segments": segments], ["brightness": 50]) == ["segments": segments, "brightness": 50])
+    }
+
     @Test func endingAnEffectIsNotAColourSource() {
         #expect(ChangeRules.merge(["color": red], ["effect": "none"]) == ["color": red, "effect": "none"])
     }

@@ -23,11 +23,11 @@ struct TargetRef: Hashable, Identifiable {
 typealias Change = Values
 
 enum ChangeRules {
-    /// Keys that are, or belong to, the one colour source a Change may name.
-    static let colorKeys = ["color", "kelvin", "effect"]
+    /// Keys that are, or belong to, the one colour source a Change may name (`LOOKS` in src/home.js).
+    static let colorKeys = ["color", "kelvin", "effect", "segments"]
 
     static func namesColorSource(_ change: Change) -> Bool {
-        if change["color"] != nil || change["kelvin"] != nil { return true }
+        if change["color"] != nil || change["kelvin"] != nil || change["segments"] != nil { return true }
         if let effect = change["effect"], effect != .string("none") { return true }
         return false
     }

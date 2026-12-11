@@ -10,6 +10,9 @@ struct GroupState: Equatable {
     /// The colour or white of the first member that is lit.
     var color: String?
     var kelvin: Int?
+    /// What the members run: an effect one of them runs, else "none" where one says so. The Effect row
+    /// shows it chosen, and while it shows None a tap on None cannot end an effect that is running.
+    var effect: String?
 }
 
 /// What a sheet edits, resolved from a snapshot: a device, a group, or every light.
@@ -23,7 +26,7 @@ struct ResolvedTarget: Equatable {
     var reachable: Bool
     /// A group's devices, in name order.
     var members: [Device] = []
-    /// A device's parts, in name order.
+    /// A device's parts, in the order the server lists them (ripple, ring, lower light).
     var parts: [Device] = []
     var device: Device?
     var group: LightGroup?
@@ -65,11 +68,13 @@ enum Targets {
         let source = lit.isEmpty ? members : lit
         let first = source.first { $0.state.color != nil || $0.state.kelvin != nil } ?? source.first
         let levels = mean(source.compactMap(\.state.brightness)) ?? mean(members.compactMap(\.state.brightness))
+        let effects = source.compactMap(\.state.effect)
         return GroupState(
             on: !lit.isEmpty,
             brightness: levels,
             color: first?.state.color,
-            kelvin: first?.state.kelvin
+            kelvin: first?.state.kelvin,
+            effect: effects.first { $0 != "none" } ?? effects.first
         )
     }
 
@@ -121,7 +126,7 @@ enum Targets {
             state: device.state,
             lit: device.isLit && (parent?.isLit ?? true),
             reachable: device.reachable,
-            parts: byName(snapshot.devices.filter { $0.parent == ref.id }, name: \.name),
+            parts: snapshot.devices.filter { $0.parent == ref.id },
             device: device
         )
     }
@@ -135,10 +140,14 @@ enum Targets {
         if let brightness = state.brightness { values["brightness"] = .number(Double(brightness)) }
         if let color = state.color { values["color"] = .string(color) }
         if let kelvin = state.kelvin { values["kelvin"] = .number(Double(kelvin)) }
+        if let effect = state.effect { values["effect"] = .string(effect) }
+        // What the sheet offers is what a light that answers can take; a colour field no answering light
+        // could use would do nothing. With none answering it shows what the members could do.
+        let answering = members.filter(\.reachable)
         return ResolvedTarget(
             ref: ref,
             name: group?.name ?? allLightsName,
-            capabilities: union(members.map(\.capabilities)),
+            capabilities: union((answering.isEmpty ? members : answering).map(\.capabilities)),
             state: values,
             lit: state.on,
             reachable: members.contains(where: \.reachable),
