@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a command is aimed at: one device, or a group (a room, a zone, or `all`).
+/// What a command is aimed at: one device, or a group (a room, or `all`).
 struct TargetRef: Hashable, Identifiable {
     enum Kind: String {
         case device, group
@@ -24,12 +24,11 @@ typealias Change = Values
 
 enum ChangeRules {
     /// Keys that are, or belong to, the one colour source a Change may name.
-    static let colorKeys = ["color", "kelvin", "gradient", "gradientStyle", "effect", "loop"]
+    static let colorKeys = ["color", "kelvin", "effect"]
 
     static func namesColorSource(_ change: Change) -> Bool {
-        if change["color"] != nil || change["kelvin"] != nil || change["gradient"] != nil { return true }
+        if change["color"] != nil || change["kelvin"] != nil { return true }
         if let effect = change["effect"], effect != .string("none") { return true }
-        if let loop = change["loop"], !loop.isNull { return true }
         return false
     }
 

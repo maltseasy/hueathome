@@ -1,6 +1,6 @@
 import XCTest
 
-/// The sheet behind "…" and the scene chips, against the demo server.
+/// The sheet behind "…", against the demo server.
 final class SheetUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -93,52 +93,6 @@ final class SheetUITests: XCTestCase {
         app.tapDone()
         XCTAssertTrue(app.webViews.firstMatch.waitForNonExistence(timeout: DemoHome.patience))
         XCTAssertTrue(bar.isHittable, "Closing the page closed the sheet too")
-    }
-
-    // ---- scenes ----
-
-    @MainActor
-    func testASavedSceneBringsTheLightsBack() async throws {
-        try await DemoHome.removeScenes(named: "Bright")
-        addTeardownBlock { try? await DemoHome.removeScenes(named: "Bright") }
-        let app = DemoHome.launch()
-        let bar = app.control("Bedside left brightness")
-        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
-        bar.waitForValue("bright") { ($0.percent ?? 0) >= 75 }
-        // Let the lights report before they are saved.
-        try await Task.sleep(for: .seconds(1))
-
-        app.buttons["Save scene"].firstMatch.tap()
-        let name = app.textFields.firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: DemoHome.patience))
-        name.typeText("Bright")
-        app.buttons["Save"].tap()
-        let chip = app.buttons["Bright"].firstMatch
-        XCTAssertTrue(chip.waitForExistence(timeout: DemoHome.patience))
-
-        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).tap()
-        bar.waitForValue("dim") { ($0.percent ?? 100) <= 40 }
-
-        chip.tap()
-        bar.waitForValue("bright again") { ($0.percent ?? 0) >= 75 }
-        XCTAssertFalse(app.staticTexts["toast"].exists)
-    }
-
-    @MainActor
-    func testASceneCannotBeSavedUntilItHasAName() {
-        let app = DemoHome.launch()
-        app.buttons["Save scene"].firstMatch.tap()
-        let name = app.textFields.firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: DemoHome.patience))
-        XCTAssertFalse(app.buttons["Save"].isEnabled)
-
-        name.typeText("  ")
-        XCTAssertFalse(app.buttons["Save"].isEnabled, "Spaces are not a name")
-        name.typeText("Evening")
-        XCTAssertTrue(app.buttons["Save"].isEnabled)
-
-        app.buttons["Cancel"].tap()
-        XCTAssertFalse(app.buttons["Evening"].waitForExistence(timeout: 1), "Cancel saved the scene")
     }
 }
 

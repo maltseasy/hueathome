@@ -100,7 +100,7 @@ both `null` for always); `offAfterMs` switches it off after that long without an
 
 `ios/` holds a small native app for an iPhone on your tailnet. Home is native (rooms and tiles with power
 and brightness, and a sheet with brightness, colour and white); Automations and Settings open the web page
-inside the app. It was built before the page's rewrite and does not yet show what the page has gained since.
+inside the app, as do presence rules and renaming.
 
 It is not in the App Store: you build it on a Mac and put it on your own iPhone, with Xcode, an iPhone on
 iOS 18 or newer with Tailscale on, and an Apple Account (a free one will do).
@@ -119,11 +119,13 @@ iOS 18 or newer with Tailscale on, and an Apple Account (a free one will do).
    **Run**. The first time, the iPhone asks to trust this Mac and to turn on **Developer Mode** (Settings ›
    Privacy & Security), and with a free account to trust your certificate (Settings › General › VPN &
    Device Management).
-5. In the app, type the name or address of the Mac that runs the server, as Tailscale shows it, and tap
-   **Connect**.
+5. In the app, type the server's address and tap **Connect**: the Mac's name as Tailscale shows it, or a
+   whole `https://` address if the server is behind HTTPS (the server must know that name: see `hostname`
+   in `data/config.json`).
 
 Installed with a free Apple Account the app stops opening after 7 days: run it from Xcode again to renew
-it. The app keeps one thing on the phone, the server's address, and like the page it uses plain HTTP.
+it. The app keeps one thing on the phone, the server's address. It speaks HTTPS when the address says so,
+and plain HTTP otherwise, as the page does on the home network.
 
 ## Development
 

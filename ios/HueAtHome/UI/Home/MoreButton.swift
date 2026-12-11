@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The "…" on a tile, a room or a zone. It opens everything beyond power and brightness in the
+/// The "…" on a tile or a room. It opens everything beyond power and brightness in the
 /// sheet and never sends anything itself, so a stray tap costs nothing.
 struct MoreButton: View {
     /// What it belongs to, as spoken: "Desk lamp: more controls".

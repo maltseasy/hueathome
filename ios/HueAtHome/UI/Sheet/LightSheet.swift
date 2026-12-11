@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The sheet behind every "…": brightness, colour, white and the other simple controls of a
-/// light, a room, a zone or every light. It has no power switch on purpose: power stays on the
+/// light, a room or every light. It has no power switch on purpose: power stays on the
 /// tile and the room, and the store switches on whatever is edited while it is off.
 struct LightSheet: View {
     let store: LiveStore

@@ -12,8 +12,7 @@ struct SnapshotTests {
     @Test func theDemoSnapshotDecodesWithEveryDeviceAndGroup() throws {
         let snapshot = try Fixtures.snapshot()
         #expect(snapshot.devices.count == 11)
-        #expect(snapshot.groups.filter(\.isRoom).map(\.name).sorted() == ["Bedroom", "Garage", "Hallway", "Kitchen", "Office"])
-        #expect(snapshot.groups.filter { !$0.isRoom }.count == 2)
+        #expect(snapshot.groups.map(\.name).sorted() == ["Bedroom", "Garage", "Hallway", "Kitchen", "Office"])
         #expect(snapshot.integrations.map(\.status) == ["ok"])
         #expect(snapshot.home.version == "0.1.0")
     }
@@ -27,7 +26,6 @@ struct SnapshotTests {
         #expect(desk.state.brightness == 80)
         #expect(desk.state.color == "#5000ff")
         #expect(desk.state.kelvin == nil)
-        #expect(desk.state.loop == nil)
     }
 
     @Test func aWhiteOnlyLightHasAColourItCannotBeSet() throws {
@@ -35,23 +33,12 @@ struct SnapshotTests {
         #expect(ceiling.capabilities["color"] != nil)
         #expect(!ceiling.capabilities["color"].isWritable)
         #expect(ceiling.capabilities["kelvin"].isWritable)
-        #expect(!ceiling.capabilities["gradient"].isWritable)
     }
 
     @Test func anUnreachableLightThatReportsOnIsNotLit() throws {
         let hallway = try #require(try Fixtures.snapshot().devices.first { $0.name == "Hallway" })
         #expect(hallway.state.on)
         #expect(!hallway.isLit)
-    }
-
-    @Test func aGradientAndARunningLoopAreRead() throws {
-        let strip: Device = try decode(
-            """
-            {"id":"a","name":"Strip","kind":"light","parent":null,"reachable":true,"capabilities":{},
-             "state":{"on":true,"gradient":["#ff0000","#0000ff"],"loop":{"colors":["#ff0000","#00ff00"],"periodMs":60000}}}
-            """)
-        #expect(strip.state.gradient == ["#ff0000", "#0000ff"])
-        #expect(strip.state.loop != nil)
     }
 
     // ---- what this build has never seen ----
@@ -63,7 +50,7 @@ struct SnapshotTests {
              "devices":[{"id":"a","name":"Fan","kind":"fan","parent":null,"reachable":true,"newField":true,
                "capabilities":{"on":{"type":"boolean"},"speed":{"type":"dial","detents":[1,2,3]},"broken":"nope"},
                "state":{"on":true,"speed":{"level":2}}}],
-             "groups":[],"scenes":[],"automations":[{"id":"x"}],"people":[]}
+             "groups":[],"automations":[{"id":"x"}]}
             """)
         let fan = try #require(snapshot.devices.first)
         #expect(fan.kind == "fan" && !fan.isLight)
@@ -85,7 +72,7 @@ struct SnapshotTests {
 
     @Test func aSnapshotWithNothingInItIsEmptyNotAnError() throws {
         let snapshot: Snapshot = try decode("{}")
-        #expect(snapshot.devices.isEmpty && snapshot.groups.isEmpty && snapshot.scenes.isEmpty)
+        #expect(snapshot.devices.isEmpty && snapshot.groups.isEmpty)
     }
 
     // ---- change events ----
@@ -97,14 +84,12 @@ struct SnapshotTests {
         #expect(snapshot.devices.first?.state.on == true)
         #expect(snapshot.devices.first?.name == "Lamp")
 
-        snapshot.apply(try decode(#"{"type":"devices","id":"b","value":{"id":"b","name":"New","kind":"plug","reachable":true,"capabilities":{},"state":{}}}"#))
+        snapshot.apply(try decode(#"{"type":"devices","id":"b","value":{"id":"b","name":"New","kind":"sensor","reachable":true,"capabilities":{},"state":{}}}"#))
         #expect(snapshot.devices.map(\.id) == ["a", "b"])
 
         snapshot.apply(try decode(#"{"type":"groups","id":"g","value":null}"#))
         #expect(snapshot.groups.isEmpty)
 
-        snapshot.apply(try decode(#"{"type":"scenes","id":"s","value":{"id":"s","name":"Evening","groupId":"all","states":{"a":{"on":false}}}}"#))
-        #expect(snapshot.scenes.map(\.name) == ["Evening"])
     }
 
     @Test func theHomeDocumentIsReplacedWhole() throws {
@@ -125,15 +110,6 @@ struct SnapshotTests {
         var snapshot = Snapshot(devices: [.light("a")])
         snapshot.apply(try decode(#"{"type":"devices","id":"zzz","value":null}"#))
         #expect(snapshot.devices.map(\.id) == ["a"])
-    }
-
-    @Test func aSceneWithALoopInItIsDynamic() throws {
-        // Two hashes, because a colour's `"#` would end a one-hash raw string.
-        let still: LightScene = try decode(##"{"id":"s","name":"Evening","groupId":"all","states":{"a":{"on":true,"color":"#ff0000"}}}"##)
-        let moving: LightScene = try decode(
-            ##"{"id":"t","name":"Party","groupId":"all","states":{"a":{"on":true,"loop":{"colors":["#ff0000","#00ff00"],"periodMs":5000}}}}"##)
-        #expect(!still.isDynamic)
-        #expect(moving.isDynamic)
     }
 
     // ---- what is sent ----

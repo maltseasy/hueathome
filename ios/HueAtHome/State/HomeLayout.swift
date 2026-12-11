@@ -9,7 +9,7 @@ struct BarModel: Equatable {
     static let restingValue = 50
 }
 
-/// One light or plug as Home draws it.
+/// One light as Home draws it.
 struct TileModel: Identifiable, Equatable {
     /// The device id with its capability names: a light whose abilities change is a new tile.
     let id: String
@@ -23,19 +23,9 @@ struct TileModel: Identifiable, Equatable {
     var bar: BarModel?
     /// What the swatch and the tint show: nothing (the accent), one colour, or a gradient's stops.
     var colors: [String]
-    /// The play mark beside the name.
-    var looping: Bool
 }
 
-/// A row of scene chips for a room, a zone or the whole home.
-struct SceneRowModel: Equatable {
-    var ref: TargetRef
-    /// "Stop" shows while a light of the group plays a loop.
-    var showsStop: Bool
-    var scenes: [LightScene]
-}
-
-/// A room (with its tiles) or a zone (without) as Home draws it.
+/// A room with its tiles, as Home draws it.
 struct PanelModel: Identifiable, Equatable {
     let id: String
     var ref: TargetRef
@@ -46,7 +36,6 @@ struct PanelModel: Identifiable, Equatable {
     var enabled: Bool
     /// Nil when no member can be dimmed.
     var bar: BarModel?
-    var sceneRow: SceneRowModel?
     var tiles: [TileModel]
 }
 
@@ -67,13 +56,11 @@ struct HomeModel: Equatable {
     /// The "…" beside "All off", which opens every light in the sheet.
     var showsAllMore: Bool
     var notices: [NoticeModel]
-    var sceneRow: SceneRowModel?
     /// "No lights yet."
     var showsNoLights: Bool
     var rooms: [PanelModel]
     var looseTitle: String
     var loose: [TileModel]
-    var zones: [PanelModel]
 }
 
 /// What Home shows, as the page works it out (public/js/home-view.js, room-panel.js,
@@ -85,17 +72,13 @@ enum HomeLayout {
         let top = Targets.topDevices(shown)
         let lights = top.filter(\.isLight)
         let parts = Dictionary(grouping: shown.devices.filter { $0.parent != nil }, by: { $0.parent ?? "" })
-        let groups = Targets.byName(shown.groups, name: \.name)
-        let rooms = groups.filter(\.isRoom)
-        let scenes = Targets.byName(shown.scenes, name: \.name)
+        let rooms = Targets.byName(shown.groups, name: \.name)
         let inARoom = Set(rooms.flatMap(\.deviceIds))
         let needsAPerson = shown.integrations.contains(where: \.needsAttention)
 
         func panel(_ group: LightGroup) -> PanelModel {
             let members = top.filter { group.deviceIds.contains($0.id) }
-            return self.panel(
-                group, members: members, scenes: scenes.filter { $0.groupId == group.id },
-                tiles: group.isRoom ? members.map { tile($0, parts: parts[$0.id] ?? []) } : [])
+            return self.panel(group, members: members, tiles: members.map { tile($0, parts: parts[$0.id] ?? []) })
         }
 
         return HomeModel(
@@ -103,20 +86,14 @@ enum HomeLayout {
             showsAllOff: !lights.isEmpty,
             showsAllMore: lights.contains { $0.capabilities.count > 1 },
             notices: shown.integrations.filter { $0.needsAttention || top.isEmpty }.map(notice),
-            sceneRow: lights.isEmpty
-                ? nil
-                : SceneRowModel(
-                    ref: .all, showsStop: lights.contains { $0.state.loop != nil },
-                    scenes: scenes.filter { $0.groupId == TargetRef.allID }),
             showsNoLights: top.isEmpty && !needsAPerson,
             rooms: rooms.map(panel),
             looseTitle: rooms.isEmpty ? "Lights" : "Other lights",
-            loose: top.filter { !inARoom.contains($0.id) }.map { tile($0, parts: parts[$0.id] ?? []) },
-            zones: groups.filter { !$0.isRoom }.map(panel)
+            loose: top.filter { !inARoom.contains($0.id) }.map { tile($0, parts: parts[$0.id] ?? []) }
         )
     }
 
-    /// Lights only: a plug or an unreachable light never counts as on.
+    /// Lights only: an unreachable light never counts as on.
     static func summary(_ lights: [Device]) -> String {
         if lights.isEmpty { return "" }
         let lit = lights.filter(\.isLit).count
@@ -134,8 +111,7 @@ enum HomeLayout {
             isOn: device.isLit,
             reachable: device.reachable,
             bar: bar,
-            colors: colors(of: device, parts: parts),
-            looping: device.isLit && device.state.loop != nil
+            colors: colors(of: device, parts: parts)
         )
     }
 
@@ -151,20 +127,18 @@ enum HomeLayout {
         if !device.reachable { return "Unreachable" }
         if !device.state.on { return "Off" }
         var words = [bar.map { "\($0.value)%" } ?? "On"]
-        if device.state.loop != nil { words.append("Loop") }
         if let effect = device.state.effect, effect != "none" { words.append(Words.capitalised(effect)) }
         return words.joined(separator: " · ")
     }
 
-    /// The gradient, else the colour, else the colours of the parts that are on. Never worked
+    /// The colour, else the colours of the parts that are on. Never worked
     /// out from a temperature: the server's `color` is already the swatch of whatever shows.
     private static func colors(of device: Device, parts: [Device]) -> [String] {
-        if let gradient = device.state.gradient, !gradient.isEmpty { return gradient }
         if let color = device.state.color { return [color] }
         return parts.filter(\.state.on).compactMap(\.state.color)
     }
 
-    private static func panel(_ group: LightGroup, members: [Device], scenes: [LightScene], tiles: [TileModel]) -> PanelModel {
+    private static func panel(_ group: LightGroup, members: [Device], tiles: [TileModel]) -> PanelModel {
         let lit = members.filter(\.isLit)
         let canDim = members.contains { $0.capabilities["brightness"].isWritable }
         let level = Targets.groupState(members).brightness ?? BarModel.restingValue
@@ -172,20 +146,16 @@ enum HomeLayout {
             id: group.id,
             ref: .group(group.id),
             name: group.name,
-            status: status(of: group, lit: lit.count, total: members.count),
+            status: status(lit: lit.count, total: members.count),
             isOn: !lit.isEmpty,
             enabled: members.contains(where: \.reachable),
             bar: canDim ? BarModel(value: level, range: groupBarRange) : nil,
-            sceneRow: members.isEmpty && scenes.isEmpty
-                ? nil
-                : SceneRowModel(ref: .group(group.id), showsStop: members.contains { $0.state.loop != nil }, scenes: scenes),
             tiles: tiles
         )
     }
 
-    /// Every member counts in the total, plugs too; an unreachable one never counts as on.
-    private static func status(of group: LightGroup, lit: Int, total: Int) -> String {
-        guard group.isRoom else { return "\(lit > 0 ? "On" : "Off") · \(total) \(total == 1 ? "light" : "lights")" }
+    /// An unreachable member never counts as on.
+    private static func status(lit: Int, total: Int) -> String {
         if total == 0 { return "No lights" }
         if lit == 0 { return "All off" }
         return lit == total ? "All \(total) on" : "\(lit) of \(total) on"

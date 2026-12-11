@@ -12,7 +12,7 @@ enum Fixtures {
         return data
     }
 
-    /// `GET /api/v1/state`: 11 devices, 5 rooms and 2 zones.
+    /// `GET /api/v1/state`: the demo home’s devices and rooms.
     static func snapshot() throws -> Snapshot {
         try JSONDecoder().decode(Snapshot.self, from: data("state", "json"))
     }
@@ -45,6 +45,13 @@ extension Device {
         return Device(id: id, name: name ?? id, reachable: reachable, capabilities: capabilities, state: state)
     }
 
+    /// A presence sensor: in a room's `deviceIds`, never a tile.
+    static func sensor(_ id: String, name: String? = nil, occupied: Bool = false) -> Device {
+        Device(
+            id: id, name: name ?? id, kind: "sensor", capabilities: ["occupied": Capability(type: "boolean", access: "r")],
+            state: ["occupied": .bool(occupied)])
+    }
+
     static func plug(_ id: String, name: String? = nil, on: Bool = false) -> Device {
         Device(
             id: id, name: name ?? id, kind: "plug", capabilities: ["on": Capability(type: "boolean")],
@@ -53,10 +60,9 @@ extension Device {
 }
 
 extension Snapshot {
-    init(devices: [Device], groups: [LightGroup] = [], scenes: [LightScene] = []) {
+    init(devices: [Device], groups: [LightGroup] = []) {
         self.init()
         self.devices = devices
         self.groups = groups
-        self.scenes = scenes
     }
 }

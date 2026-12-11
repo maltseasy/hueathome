@@ -42,10 +42,13 @@ struct TargetsTests {
         #expect(Targets.groupState(members).color == "#ff0000")
     }
 
-    @Test func aGroupIsLoopingWhileAMemberPlaysALoop() {
-        let loop: JSONValue = .object(["colors": .array(["#ff0000", "#00ff00"]), "periodMs": 5000])
-        #expect(Targets.groupState([.light("a"), .light("b", extra: ["loop": loop])]).looping)
-        #expect(!Targets.groupState([.light("a", extra: ["loop": .null])]).looping)
+    @Test func aSensorIsNeitherListedNorAMemberOfARoomOrAll() {
+        let snapshot = Snapshot(
+            devices: [.light("a"), .sensor("s", occupied: true)],
+            groups: [LightGroup(id: "g", name: "Den", type: "room", deviceIds: ["a", "s"])])
+        #expect(Targets.topDevices(snapshot).map(\.id) == ["a"])
+        #expect(Targets.allLights(snapshot).map(\.id) == ["a"])
+        #expect(Targets.resolve(.group("g"), in: snapshot)?.members.map(\.id) == ["a"])
     }
 
     @Test func anEmptyGroupIsOffWithNoBrightness() {

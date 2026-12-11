@@ -45,19 +45,9 @@ struct APIClient {
         return home
     }
 
-    /// One Change for one light, room, zone or `all`.
+    /// One Change for one light, room or `all`.
     func send(_ change: Change, to target: TargetRef) async throws -> [ActionResult] {
         try await act(.object([target.kind.rawValue: .string(target.id), "set": .object(change)]))
-    }
-
-    /// Recalls a scene.
-    func recall(sceneID: String) async throws -> [ActionResult] {
-        try await act(.object(["scene": .string(sceneID)]))
-    }
-
-    /// Saves how the lights of a room, a zone or `all` look now as a scene.
-    func saveScene(named name: String, groupID: String) async throws {
-        _ = try await request("POST", "/scenes", body: .object(["name": .string(name), "groupId": .string(groupID)]))
     }
 
     private struct Answer: Decodable {

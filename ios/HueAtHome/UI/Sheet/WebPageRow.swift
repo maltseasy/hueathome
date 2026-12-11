@@ -37,7 +37,7 @@ struct WebPageRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Text("Names, rooms, scenes, loops and gradients are edited there.")
+            Text("Names, rooms and presence rules are edited there.")
                 .font(Theme.status)
                 .foregroundStyle(Theme.muted.color)
         }

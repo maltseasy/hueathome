@@ -73,7 +73,6 @@ struct LightTile: View {
                     .foregroundStyle(Theme.text.color)
                     // At the accessibility text sizes one line holds too little of a name.
                     .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
-                if tile.looping { PlayMark() }
             }
             Text(tile.status)
                 .font(Theme.status)

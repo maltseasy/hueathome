@@ -210,23 +210,6 @@ struct LiveStoreTests {
         #expect(rig.server.actions == [action(.all, ["on": false])])
     }
 
-    @Test func stopEndsTheMovingColoursWithoutSwitchingAnythingOn() async {
-        let looping = """
-            {"devices":[{"id":"a","name":"Lamp","kind":"light","reachable":true,
-              "capabilities":{"on":{"type":"boolean"},"loop":{"type":"loop"}},
-              "state":{"on":false,"loop":{"periodMs":5000}}}],
-             "groups":[{"id":"g","name":"Den","type":"room","deviceIds":["a"]}]}
-            """
-        let rig = await connected(looping)
-        #expect(rig.store.target(.device("a"))?.state.loop != nil)
-
-        rig.store.stopLoops(in: .group("g"))
-        #expect(rig.store.target(.device("a"))?.state.loop == nil)
-        #expect(rig.store.target(.device("a"))?.lit == false)
-        await until("it is sent") { rig.server.actions.count == 1 }
-        #expect(rig.server.actions == [action(.group("g"), ["loop": .null])])
-    }
-
     // ---- when it goes wrong ----
 
     @Test func aRefusedChangeSaysWhyAndShowsTheTruthAgain() async {
@@ -297,64 +280,6 @@ struct LiveStoreTests {
         rig.store.show("Second")
         #expect(rig.store.toast?.text == "Second" && rig.store.toast?.id != first?.id)
         rig.store.dismissToast()
-        #expect(rig.store.toast == nil)
-    }
-
-    // ---- scenes ----
-
-    @Test func aSceneIsRecalledAtOnceAndNothingIsShownAhead() async {
-        let rig = await connected()
-        let scene = LightScene(id: "evening", name: "Evening", groupId: "all", states: nil)
-        await rig.store.recall(scene)
-        #expect(rig.server.actions == [.object(["scene": "evening"])])
-        #expect(rig.store.toast == nil)
-        #expect(rig.store.shown == rig.store.snapshot)
-    }
-
-    @Test func aSceneALightDidNotTakeIsSaid() async {
-        let rig = await connected()
-        let scene = LightScene(id: "evening", name: "Evening", groupId: "all", states: nil)
-        rig.server.answer(#"{"results":[{"action":0,"device":"14d99c422a5b","ok":false}]}"#)
-        await rig.store.recall(scene)
-        #expect(rig.store.toast?.text == "A light did not take the scene.")
-
-        rig.server.unreachable = true
-        await rig.store.recall(scene)
-        #expect(rig.store.toast?.text == "Can't reach the server. Check this device is online.")
-    }
-
-    @Test func savingASceneTidiesItsNameAndNamesItsRoom() async throws {
-        let rig = await connected()
-        try await rig.store.saveScene(named: "  Movie   night \n", for: office)
-        try await rig.store.saveScene(named: "Evening", for: .all)
-        #expect(rig.server.paths == ["POST /api/v1/scenes", "POST /api/v1/scenes"])
-        #expect(
-            rig.server.bodies == [
-                .object(["name": "Movie night", "groupId": .string(office.id)]),
-                .object(["name": "Evening", "groupId": "all"]),
-            ])
-    }
-
-    @Test func aSceneWithoutANameIsNotSentAndSaysWhatToDo() async {
-        let rig = await connected()
-        do {
-            try await rig.store.saveScene(named: "   ", for: office)
-            Issue.record("Expected an empty name to be refused")
-        } catch {
-            #expect(error.localizedDescription == "Give the scene a name, such as Reading.")
-        }
-        #expect(rig.server.requests.isEmpty)
-    }
-
-    @Test func aSceneTheServerRefusesSaysTheServersReason() async {
-        let rig = await connected()
-        rig.server.answer(#"{"error":{"code":"bad_request","message":"Reading is already a scene here."}}"#, status: 400)
-        do {
-            try await rig.store.saveScene(named: "Reading", for: office)
-            Issue.record("Expected the save to fail")
-        } catch {
-            #expect(error.localizedDescription == "Reading is already a scene here.")
-        }
         #expect(rig.store.toast == nil)
     }
 }

@@ -58,7 +58,7 @@ struct SheetLayoutTests {
         #expect(model.brightness == nil && !model.canSetColor && model.white == nil && model.others.isEmpty)
     }
 
-    @Test func aLightWithEffectsGetsAChoiceAndGradientsAreLeftToThePage() throws {
+    @Test func aLightWithEffectsGetsAChoice() throws {
         let reading = try demo("Reading light")
         guard case .choice(let effect)? = reading.others.first, reading.others.count == 1 else {
             Issue.record("Expected one choice, got \(reading.others)")

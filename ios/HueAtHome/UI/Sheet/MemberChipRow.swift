@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "Lights to change" in a room's or a zone's sheet: every light together, or one of them. One
+/// "Lights to change" in a room's sheet: every light together, or one of them. One
 /// line that scrolls sideways, so a room of many lights never pushes the controls down.
 struct MemberChipRow: View {
     var chips: [MemberChip]

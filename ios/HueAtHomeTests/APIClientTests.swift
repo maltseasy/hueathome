@@ -31,27 +31,6 @@ struct APIClientTests {
             ])
     }
 
-    @Test func endingALoopIsSentAsAJsonNull() async throws {
-        let server = StubServer()
-        _ = try await server.client.send(["loop": .null], to: .group("bedroom"))
-        let sent = String(decoding: try #require(server.requests.first?.httpBody), as: UTF8.self)
-        #expect(sent.contains(#""loop":null"#))
-    }
-
-    @Test func aSceneIsRecalledByItsId() async throws {
-        let server = StubServer()
-        _ = try await server.client.recall(sceneID: "evening")
-        #expect(server.actions == [.object(["scene": "evening"])])
-    }
-
-    @Test func savingASceneNamesItAndItsGroup() async throws {
-        let server = StubServer()
-        server.answer(#"{"id":"s1","name":"Reading","groupId":"bedroom"}"#, status: 201)
-        try await server.client.saveScene(named: "Reading", groupID: "bedroom")
-        #expect(server.paths == ["POST /api/v1/scenes"])
-        #expect(server.bodies == [.object(["name": "Reading", "groupId": "bedroom"])])
-    }
-
     // ---- what comes back ----
 
     @Test func theAnswerSaysWhichDevicesTookTheChange() async throws {
@@ -86,7 +65,7 @@ struct APIClientTests {
         let server = StubServer()
         server.answer("<html>oops</html>", status: 500)
         await #expect(throws: ServerError(code: "http_500", message: "Request failed (500)")) {
-            _ = try await server.client.recall(sceneID: "x")
+            _ = try await server.client.send(["on": true], to: .all)
         }
     }
 

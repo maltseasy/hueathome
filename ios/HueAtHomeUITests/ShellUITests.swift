@@ -44,7 +44,7 @@ final class ShellUITests: XCTestCase {
         app.tapDone()
 
         app.buttons["Rooms, lights and bridges"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["Rooms and zones"].waitForExistence(timeout: DemoHome.patience))
+        XCTAssertTrue(app.webViews.staticTexts["Rooms"].waitForExistence(timeout: DemoHome.patience))
         app.tapDone()
 
         app.tapDone()

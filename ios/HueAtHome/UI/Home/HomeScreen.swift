@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Home: every room, light and zone the server knows, with power and brightness in reach and
+/// Home: every room and light the server knows, with power and brightness in reach and
 /// everything else one "…" away in the sheet.
 struct HomeScreen: View {
     let store: LiveStore
@@ -13,13 +13,11 @@ struct HomeScreen: View {
     /// for the same reason: the notice that opened it leaves Home as soon as pairing works.
     @State private var showsSetup = false
 
-    // The page's frame on a phone (`.app`, `.integrations`, `.chip-row`, `.zones`).
+    // The page's frame on a phone (`.app`, `.integrations`).
     private static let topPadding: CGFloat = 20
     private static let bottomPadding: CGFloat = 48
     private static let noticesTop: CGFloat = 20
     private static let noticeGap: CGFloat = 16
-    private static let sceneRowTop: CGFloat = 18
-    private static let zoneGap: CGFloat = 10
 
     var body: some View {
         // Worked out once per draw: the snapshot with what was just set laid over it.
@@ -59,10 +57,6 @@ struct HomeScreen: View {
             }
             .padding(.top, Self.noticesTop)
         }
-        if let row = model.sceneRow {
-            SceneChipRow(store: store, row: row)
-                .padding(.top, Self.sceneRowTop)
-        }
         if model.showsNoLights {
             CentredNotice(text: "No lights yet.")
         }
@@ -73,15 +67,6 @@ struct HomeScreen: View {
         if !model.loose.isEmpty {
             HomeSection(title: model.looseTitle) {
                 TileGrid(store: store, tiles: model.loose) { sheet = $0 }
-            }
-        }
-        if !model.zones.isEmpty {
-            HomeSection(title: "Zones") {
-                VStack(spacing: Self.zoneGap) {
-                    ForEach(model.zones) { panel in
-                        ZoneCard(store: store, panel: panel) { sheet = $0 }
-                    }
-                }
             }
         }
     }

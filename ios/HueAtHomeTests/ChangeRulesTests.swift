@@ -17,27 +17,15 @@ struct ChangeRulesTests {
     @Test func aNewerColourSourceDropsTheOlderOne() {
         #expect(ChangeRules.merge(["on": true, "kelvin": 2700], ["color": red]) == ["on": true, "color": red])
         #expect(ChangeRules.merge(["color": red, "brightness": 50], ["kelvin": 3000]) == ["brightness": 50, "kelvin": 3000])
-        #expect(ChangeRules.merge(["kelvin": 3000, "gradientStyle": "blend"], ["color": "#00ff00"]) == ["color": "#00ff00"])
-    }
-
-    @Test func aNewerGradientDropsTheOlderColourEffectAndGradientStyle() {
-        let gradient: JSONValue = .array(["#ff0000", "#0000ff"])
-        let older: Change = ["color": red, "effect": "candle", "gradientStyle": "mirror"]
-        #expect(ChangeRules.merge(older, ["gradient": gradient]) == ["gradient": gradient])
+        #expect(ChangeRules.merge(["kelvin": 3000, "effect": "candle"], ["color": "#00ff00"]) == ["color": "#00ff00"])
     }
 
     @Test func aChangeWithoutAColourSourceKeepsTheOlderOne() {
         #expect(ChangeRules.merge(["color": red], ["brightness": 50]) == ["color": red, "brightness": 50])
     }
 
-    @Test func endingAnEffectOrALoopIsNotAColourSource() {
+    @Test func endingAnEffectIsNotAColourSource() {
         #expect(ChangeRules.merge(["color": red], ["effect": "none"]) == ["color": red, "effect": "none"])
-        #expect(ChangeRules.merge(["color": red], ["loop": .null]) == ["color": red, "loop": .null])
-    }
-
-    @Test func startingAnEffectDropsARunningLoop() {
-        let loop: JSONValue = .object(["colors": .array([])])
-        #expect(ChangeRules.merge(["loop": loop], ["effect": "candle"]) == ["effect": "candle"])
     }
 
     @Test func transitionMsIsTheNewerOneOrAbsent() {

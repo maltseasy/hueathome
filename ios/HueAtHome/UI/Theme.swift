@@ -60,7 +60,6 @@ enum Theme {
 
     static let title = Font.largeTitle.weight(.bold)
     static let roomName = Font.title3.weight(.semibold)
-    static let zoneName = Font.body.weight(.semibold)
     static let tileName = Font.subheadline.weight(.semibold)
     static let status = Font.footnote
     static let summary = Font.subheadline

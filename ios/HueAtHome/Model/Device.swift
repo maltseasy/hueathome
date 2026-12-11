@@ -31,22 +31,13 @@ extension Dictionary where Key == String, Value == JSONValue {
     /// `"#rrggbb"`: the swatch of whatever the light shows, white included. Never computed here.
     var color: String? { self["color"]?.stringValue }
     var effect: String? { self["effect"]?.stringValue }
-    var gradient: [String]? {
-        guard let stops = self["gradient"]?.arrayValue else { return nil }
-        return stops.compactMap(\.stringValue)
-    }
-    /// The running loop, or nil while none runs. Only whether there is one matters to this app.
-    var loop: JSONValue? {
-        guard let loop = self["loop"], !loop.isNull else { return nil }
-        return loop
-    }
 }
 
-/// A light, plug or part of a lamp (docs/api.md, "Devices").
+/// A light, a presence sensor or part of a lamp (the API's `devices`).
 struct Device: Decodable, Equatable, Identifiable {
     let id: String
     var name: String
-    /// `light`, `plug` or `other`.
+    /// `light` or `sensor`.
     var kind: String
     /// The lamp this is a part of. Parts are reached through their lamp, never listed alone.
     var parent: String?
@@ -83,6 +74,9 @@ struct Device: Decodable, Equatable, Identifiable {
     }
 
     var isLight: Bool { kind == "light" }
+
+    /// A presence sensor is set up on the page, in its room's panel: it is no tile here.
+    var isSensor: Bool { kind == "sensor" }
 
     /// A light counts as on only while it is reachable: an unreachable one may still report on.
     var isLit: Bool { reachable && state.on }

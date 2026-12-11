@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The power switch of a light, a room or a zone: the system switch in the accent colour. It
+/// The power switch of a light or a room: the system switch in the accent colour. It
 /// keeps no value of its own; flipping it reports the new one and the store shows it at once.
 struct PowerSwitch: View {
     var isOn: Bool

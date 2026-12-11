@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What a tile, a zone and a notice sit on: a filled, rounded shape with a hairline around it.
+/// What a tile and a notice sit on: a filled, rounded shape with a hairline around it.
 struct CardBackground: View {
     var fill: Color
     var border: Color
@@ -25,7 +25,7 @@ struct CardBackground: View {
 }
 
 extension View {
-    /// The one soft shadow under a raised surface: a tile, a notice, a scene's chip.
+    /// The one soft shadow under a raised surface: a tile, a notice.
     func surfaceShadow(_ shown: Bool = true) -> some View {
         shadow(color: shown ? Theme.shadow.color : .clear, radius: SurfaceShadow.radius, y: SurfaceShadow.drop)
     }

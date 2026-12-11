@@ -1,25 +1,11 @@
 import Foundation
 
-/// A room or zone (docs/api.md, "Groups").
+/// A room (docs/api.md, "Collections").
 struct LightGroup: Decodable, Equatable, Identifiable {
     let id: String
     var name: String
-    /// `room` or `zone`. Anything that is not a room is shown with the zones.
     var type: String
     var deviceIds: [String]
-
-    var isRoom: Bool { type == "room" }
-}
-
-/// How the lights of a room, a zone or `all` looked when it was saved (docs/api.md, "Scenes").
-struct LightScene: Decodable, Equatable, Identifiable {
-    let id: String
-    var name: String
-    var groupId: String
-    var states: [String: Values]?
-
-    /// A scene that holds a loop moves: its chip carries the play mark.
-    var isDynamic: Bool { (states ?? [:]).values.contains { $0.loop != nil } }
 }
 
 /// One driver, and whether a person has to do something about it (docs/api.md, "Integrations").
@@ -44,10 +30,9 @@ struct Snapshot: Decodable, Equatable {
     var integrations: [Integration] = []
     var devices: [Device] = []
     var groups: [LightGroup] = []
-    var scenes: [LightScene] = []
 
     private enum CodingKeys: String, CodingKey {
-        case home, integrations, devices, groups, scenes
+        case home, integrations, devices, groups
     }
 
     init() {}
@@ -58,18 +43,16 @@ struct Snapshot: Decodable, Equatable {
         integrations = try container.decodeIfPresent(LossyList<Integration>.self, forKey: .integrations)?.items ?? []
         devices = try container.decodeIfPresent(LossyList<Device>.self, forKey: .devices)?.items ?? []
         groups = try container.decodeIfPresent(LossyList<LightGroup>.self, forKey: .groups)?.items ?? []
-        scenes = try container.decodeIfPresent(LossyList<LightScene>.self, forKey: .scenes)?.items ?? []
     }
 
     /// Folds one `change` event in (docs/api.md, "Live updates"): a whole document, or its removal.
-    /// A type this app does not keep (automations, people, one added later) is ignored.
+    /// A type this app does not keep (automations, one added later) is ignored.
     mutating func apply(_ change: DocumentChange) {
         switch change {
         case .home(let value): home = value
         case .integration(let id, let value): Self.fold(&integrations, id: id, value: value)
         case .device(let id, let value): Self.fold(&devices, id: id, value: value)
         case .group(let id, let value): Self.fold(&groups, id: id, value: value)
-        case .scene(let id, let value): Self.fold(&scenes, id: id, value: value)
         case .unknown: break
         }
     }
@@ -92,7 +75,6 @@ enum DocumentChange: Decodable, Equatable {
     case integration(id: String, Integration?)
     case device(id: String, Device?)
     case group(id: String, LightGroup?)
-    case scene(id: String, LightScene?)
     case unknown
 
     private enum CodingKeys: String, CodingKey {
@@ -111,7 +93,6 @@ enum DocumentChange: Decodable, Equatable {
         case "integrations": self = .integration(id: id, try value(Integration.self))
         case "devices": self = .device(id: id, try value(Device.self))
         case "groups": self = .group(id: id, try value(LightGroup.self))
-        case "scenes": self = .scene(id: id, try value(LightScene.self))
         default: self = .unknown
         }
     }

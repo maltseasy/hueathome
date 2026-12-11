@@ -62,7 +62,7 @@ struct MemberChip: Identifiable, Equatable {
     var lit: Bool
 }
 
-/// Everything the sheet shows for a light, a room, a zone or every light.
+/// Everything the sheet shows for a light, a room or every light.
 struct SheetModel: Equatable {
     var title: String
     /// What the controls show and send to: the target itself, or the member picked from the chips.
@@ -72,7 +72,7 @@ struct SheetModel: Equatable {
     var editedName: String
     /// False while what is edited cannot be reached: its controls then do nothing.
     var enabled: Bool
-    /// "All" is implied; empty unless the sheet is a room's or a zone's.
+    /// "All" is implied; empty unless the sheet is a room's.
     var chips: [MemberChip]
     var brightness: NumberField?
     /// The colour the wheel's handle sits on, when a colour can be set.
@@ -89,8 +89,8 @@ struct SheetModel: Equatable {
 /// What the sheet shows, following the page's light sheet (public/js/light-sheet.js,
 /// color-panel.js, controls.js) for the controls this app draws itself.
 enum SheetLayout {
-    /// Capabilities with their own control here, or left to the web page (gradients, loops).
-    static let notGeneric: Set<String> = ["on", "brightness", "kelvin", "color", "gradient", "gradientStyle", "loop"]
+    /// Capabilities with their own control here, or left to the web page.
+    static let notGeneric: Set<String> = ["on", "brightness", "kelvin", "color"]
     /// Every light together is offered only what any light understands.
     static let offeredToAll: Set<String> = ["brightness", "kelvin", "color"]
     /// A white is picked in steps a finger can hit (`step` in public/js/controls.js).

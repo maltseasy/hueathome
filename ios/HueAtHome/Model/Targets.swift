@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a room, a zone or `all` shows, since groups have no state of their own.
+/// What a room or `all` shows, since groups have no state of their own.
 struct GroupState: Equatable {
     /// On when any member is lit.
     var on = false
@@ -10,8 +10,6 @@ struct GroupState: Equatable {
     /// The colour or white of the first member that is lit.
     var color: String?
     var kelvin: Int?
-    /// Whether a member plays a loop.
-    var looping = false
 }
 
 /// What a sheet edits, resolved from a snapshot: a device, a group, or every light.
@@ -46,12 +44,13 @@ enum Targets {
         }
     }
 
-    /// Devices without a parent, in name order: what is listed. Parts are reached through their lamp.
+    /// Devices without a parent, in name order: what is listed. Parts are reached through their
+    /// lamp, and a sensor is left to the page.
     static func topDevices(_ snapshot: Snapshot) -> [Device] {
-        byName(snapshot.devices.filter { $0.parent == nil }, name: \.name)
+        byName(snapshot.devices.filter { $0.parent == nil && !$0.isSensor }, name: \.name)
     }
 
-    /// The devices `all` reaches: every light without a parent, never a plug.
+    /// The devices `all` reaches: every light without a parent.
     static func allLights(_ snapshot: Snapshot) -> [Device] {
         topDevices(snapshot).filter(\.isLight)
     }
@@ -65,14 +64,12 @@ enum Targets {
         let lit = members.filter(\.isLit)
         let source = lit.isEmpty ? members : lit
         let first = source.first { $0.state.color != nil || $0.state.kelvin != nil } ?? source.first
-        // Lit plugs have no level: then the lights' last brightness stands in, as when nothing is lit.
         let levels = mean(source.compactMap(\.state.brightness)) ?? mean(members.compactMap(\.state.brightness))
         return GroupState(
             on: !lit.isEmpty,
             brightness: levels,
             color: first?.state.color,
-            kelvin: first?.state.kelvin,
-            looping: source.contains { $0.state.loop != nil }
+            kelvin: first?.state.kelvin
         )
     }
 

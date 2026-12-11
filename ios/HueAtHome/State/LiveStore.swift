@@ -60,7 +60,7 @@ final class LiveStore {
         return Display.snapshot(snapshot, holds: holds, at: Date())
     }
 
-    /// A light, room, zone or `all` as the screen shows it, or nil when it is gone.
+    /// A light, room or `all` as the screen shows it, or nil when it is gone.
     func target(_ ref: TargetRef) -> ResolvedTarget? {
         guard let shown else { return nil }
         return Display.target(ref, in: shown, holds: holds, at: Date())
@@ -117,7 +117,7 @@ final class LiveStore {
 
     // ---- commands ----
 
-    /// Sets values on a light, a room, a zone or every light. `on` is never implied by the
+    /// Sets values on a light, a room or every light. `on` is never implied by the
     /// server, so a change to something that shows off switches it on as well.
     func set(_ change: Change, on ref: TargetRef) {
         guard let shown, let target = Display.target(ref, in: shown, holds: holds, at: Date()) else { return }
@@ -128,36 +128,6 @@ final class LiveStore {
 
     func allOff() {
         set(["on": false], on: .all)
-    }
-
-    /// Ends the moving colours of a room, a zone or every light, leaving power as it is.
-    func stopLoops(in ref: TargetRef) {
-        guard let shown, let target = Targets.resolve(ref, in: shown) else { return }
-        let stop: Change = ["loop": .null]
-        hold(Dictionary(uniqueKeysWithValues: target.members.map { (TargetRef.device($0.id), stop) }))
-        queue.push(stop, to: ref)
-    }
-
-    /// Recalls a scene. Nothing is shown ahead of the lights: they report as they change.
-    func recall(_ scene: LightScene) async {
-        do {
-            let results = try await client.recall(sceneID: scene.id)
-            if let failed = firstFailure(in: results, toGroup: true) {
-                show(failed.error?.message ?? "A light did not take the scene.")
-            }
-        } catch is CancellationError {
-        } catch {
-            show(error.localizedDescription)
-        }
-    }
-
-    /// Saves how a room, a zone or every light looks now. Throws with text to show by the name.
-    func saveScene(named name: String, for ref: TargetRef) async throws {
-        let words = name.split(whereSeparator: \.isWhitespace)
-        guard !words.isEmpty else {
-            throw ServerError(code: "bad_request", message: "Give the scene a name, such as Reading.")
-        }
-        try await client.saveScene(named: words.joined(separator: " "), groupID: ref.id)
     }
 
     private func send(_ change: Change, to ref: TargetRef) async throws {
