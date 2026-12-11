@@ -97,3 +97,16 @@ test('a lamp that is not looked for is not taken', async (t) => {
   await new Promise((resolve) => setTimeout(resolve, 400)); // the scan at start has been answered by now
   assert.deepEqual([config.govee.lamps, driver.status().status], [[], 'setup']);
 });
+
+test('the ring takes a colour per segment, a frame per colour, until one colour for all of it', async (t) => {
+  const { lamp, driver, seen } = await foundLamp(t);
+  const [red, blue] = ['#ff0000', '#0000ff'];
+  await driver.set(`${LAMP}/ring`, { segments: [red, red, blue, blue, blue, blue, red, red] });
+  await until(() => lamp.frames().length === 2);
+  assert.deepEqual(lamp.frames(), ['5 44 2 1 255 0 0 0 0 195', '5 44 2 1 0 0 255 0 0 60']);
+  assert.equal(seen['Floor lamp ring'].state.segments[2], blue);
+  await driver.set(`${LAMP}/ring`, { color: '#00ff00' });
+  await until(() => lamp.frames().length === 3);
+  assert.equal(lamp.frames()[2], '5 44 2 1 0 255 0 0 0 255');
+  assert.equal(seen['Floor lamp ring'].state.segments, null);
+});

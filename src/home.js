@@ -6,7 +6,7 @@ import { fail, kelvinToHex, vivid } from './color.js';
 /** A driver that has not answered a command by now is treated as away. */
 const ANSWER_MS = 5000;
 /** What a light shows is one of these; a new one replaces the others. */
-const LOOKS = ['color', 'kelvin', 'effect'];
+const LOOKS = ['color', 'kelvin', 'effect', 'segments'];
 const newId = () => randomBytes(6).toString('hex');
 const writable = (capability) => Boolean(capability) && capability.access !== 'r';
 const hasValues = (change) => Object.keys(change).some((key) => key !== 'transitionMs');
@@ -121,6 +121,7 @@ export function createHome({ db, drivers, log, version }) {
       else if (capability.type === 'number')
         fitted[key] = Math.min(capability.max, Math.max(capability.min, value));
       else if (capability.type === 'enum' && !capability.values.includes(value)) continue;
+      else if (capability.type === 'colors' && value.length !== capability.count) continue;
       else fitted[key] = key === 'color' ? vivid(value) : value;
     }
     return fitted;

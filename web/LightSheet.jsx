@@ -85,6 +85,41 @@ function Colour({ value, onPick }) {
   );
 }
 
+/** The ring seen from above, the room below it: a dot per segment as it shows, tapped to choose it. */
+function Segments({ colours, chosen, onChoose }) {
+  const flip = (n) => onChoose(chosen.includes(n) ? chosen.filter((each) => each !== n) : [...chosen, n]);
+  return (
+    <div>
+      <Group justify="space-between">
+        <Text size="sm" fw={600}>
+          Segments
+        </Text>
+        <Text size="sm" c="dimmed">
+          {chosen.length ? `${chosen.length} chosen: pick a colour` : 'Tap the ones to colour'}
+        </Text>
+      </Group>
+      <div className="segments">
+        <Text size="xs" c="dimmed" ta="center">
+          Seen from above, the room below
+        </Text>
+        {colours.map((hex, n) => (
+          <ColorSwatch
+            key={n}
+            component="button"
+            color={hex}
+            size={38}
+            className={chosen.includes(n) ? 'chosen' : undefined}
+            aria-pressed={chosen.includes(n)}
+            aria-label={`Segment ${n + 1}`}
+            style={{ '--turn': `${90 + n * 45}deg` }}
+            onClick={() => flip(n)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /**
  * A control for each thing the target can do. A change to something that is off switches it on too. With
  * a `name` it is one part of something bigger: its own switch on a line, its controls only while it is on.
@@ -96,9 +131,18 @@ function Controls({ target, capabilities, state, name }) {
   const [mode, setMode] = useState(state.kelvin || !colourful ? 'White' : 'Colour');
   const [color, holdColor] = useHeld(state.color ?? '#ffffff');
   const sendColor = useThrottledCallback((next) => set({ color: next }), 250);
+  const ringed = writable(capabilities.segments);
+  const [chosen, choose] = useState([]); // the segments a colour goes to; none, all of it
+  const [segments, holdSegments] = useHeld(
+    state.segments ?? Array(capabilities.segments?.count ?? 0).fill(state.color ?? '#ffffff'),
+  );
+  const sendSegments = useThrottledCallback((next) => set({ segments: next }), 250);
   const pick = (next) => {
     holdColor(next);
-    sendColor(next);
+    if (!ringed || chosen.length === 0) return sendColor(next);
+    const painted = segments.map((hex, n) => (chosen.includes(n) ? next : hex));
+    holdSegments(painted);
+    sendSegments(painted);
   };
   const effects = writable(capabilities.effect) ? capabilities.effect.values : [];
   return (
@@ -136,6 +180,7 @@ function Controls({ target, capabilities, state, name }) {
             />
           )}
           {colourful && mode === 'Colour' && <Colour value={color} onPick={pick} />}
+          {ringed && mode === 'Colour' && <Segments colours={segments} chosen={chosen} onChoose={choose} />}
           {effects.length > 0 && (
             <Choice
               label="Effect"

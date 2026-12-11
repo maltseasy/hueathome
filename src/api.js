@@ -6,12 +6,14 @@ import { fail } from './color.js';
 const API = '/api/v1';
 const PING_MS = 15_000;
 const name = z.string().trim().min(1).max(32);
+const color = z.string().regex(/^#[0-9a-f]{6}$/i);
 const Change = z
   .strictObject({
     on: z.boolean(),
     brightness: z.int().min(1).max(100),
     kelvin: z.int().min(1000).max(10_000),
-    color: z.string().regex(/^#[0-9a-f]{6}$/i),
+    color,
+    segments: z.array(color).min(1).max(64),
     effect: z.string(),
     speed: z.int().min(0).max(100),
     transitionMs: z.int().min(0).max(3_600_000),

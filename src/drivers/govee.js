@@ -53,7 +53,7 @@ const COLOR = assumed({ type: 'color' });
 const PART = { on: assumed(ON), brightness: assumed(PERCENT), kelvin: KELVIN };
 const PART_CAPABILITIES = {
   ripple: { ...PART, color: COLOR, speed: assumed({ type: 'number', min: 0, max: 100, unit: '%' }) },
-  ring: { ...PART, color: COLOR },
+  ring: { ...PART, color: COLOR, segments: assumed({ type: 'colors', count: 8 }) },
   lower: { ...PART, color: { ...COLOR, access: 'r' } },
 };
 const NEW_PARTS = {
@@ -84,6 +84,12 @@ function colourFrame(part, { color, kelvin }) {
     ...white,
     ...ring(part),
   );
+}
+/** The ring in a colour per segment: a frame per colour, with a mask of its segments (bit n, segment n + 1). */
+function segmentFrames(segments) {
+  const masks = new Map();
+  segments.forEach((hex, n) => masks.set(hex, (masks.get(hex) ?? 0) | (1 << n)));
+  return [...masks].map(([hex, mask]) => frame(0x05, 0x2c, PARTS.ring, 0x01, ...rgb(hex), 0, 0, mask, 0));
 }
 
 /** Govee lamps over the home network. `config.govee.lamps` holds each lamp and what it was last set to. */
@@ -134,6 +140,7 @@ export function goveeDriver({ config, save, log, net = NET }) {
         ...{ on: held.on, brightness: held.brightness, kelvin: held.kelvin },
         color: part === 'lower' ? kelvinToHex(held.kelvin) : held.color,
         ...(part === 'ripple' ? { speed: held.speed } : {}),
+        ...(part === 'ring' ? { segments: held.segments ?? null } : {}),
       },
     }));
     return [whole, ...parts];
@@ -193,9 +200,12 @@ export function goveeDriver({ config, save, log, net = NET }) {
     const hold = (each) =>
       Object.assign(
         parts[each],
-        each === 'lower' ? colour : { kelvin: colour.kelvin ?? null, color: swatch },
+        each === 'lower' ? colour : { kelvin: colour.kelvin ?? null, color: swatch, segments: undefined },
       );
     const held = ({ kelvin, color }) => (kelvin ? { kelvin } : { color });
+    /** What a part shows as it was last set here. */
+    const looks = (each) =>
+      parts[each].segments ? segmentFrames(parts[each].segments) : [colourFrame(each, held(parts[each]))];
     const sends = [];
     const frames = [];
     if (!part) {
@@ -214,7 +224,7 @@ export function goveeDriver({ config, save, log, net = NET }) {
         Object.assign(lamp, { color: swatch, kelvin: colour.kelvin ?? null, effect: 'none' });
       } else if (change.effect === 'none') {
         // Ending a scene: the lit parts go back to what was last set here.
-        frames.push(...litParts.map((each) => colourFrame(each, held(parts[each]))));
+        frames.push(...litParts.flatMap(looks));
         lamp.effect = 'none';
       } else if (change.effect) {
         frames.push(frame(0x05, 0x04, SCENES[change.effect] & 0xff, SCENES[change.effect] >> 8));
@@ -242,7 +252,11 @@ export function goveeDriver({ config, save, log, net = NET }) {
       if (part === 'ripple') self.speed = change.speed ?? self.speed;
       // Switching a part on sends all it shows, so it is right even if the Govee app changed it meanwhile.
       const all = change.on === true;
-      if (self.on && (colour || all)) frames.push(colourFrame(part, held(self)));
+      if (change.segments) {
+        Object.assign(self, { segments: change.segments, color: change.segments[0], kelvin: null });
+        Object.assign(lamp, { color: null, kelvin: null, effect: 'none' });
+      }
+      if (self.on && (colour || change.segments || all)) frames.push(...looks(part));
       if (self.on && (change.brightness !== undefined || all))
         frames.push(brightnessFrame(part, self.brightness));
       if (self.on && part === 'ripple' && (change.speed !== undefined || all)) {

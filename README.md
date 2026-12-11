@@ -82,8 +82,10 @@ The page uses `/api/v1`, and so can anything else on the network.
 | `POST`, `PATCH`, `DELETE` on the same paths | Rooms, automations, a light's name                                  |
 | `POST /integrations/:id/:action`            | `pair`, `search`, `unpair`, `scan`, `join`, `stopJoin`              |
 
-`set` takes `on`, `brightness` (1–100), `kelvin`, `color` (`#rrggbb`), `effect`, `speed` and
-`transitionMs`. A group is a room's id, or `all`. Changing a light that is
+`set` takes `on`, `brightness` (1–100), `kelvin`, `color` (`#rrggbb`), `effect`, `speed`, `segments` and
+`transitionMs`. `segments` is a colour for each segment, for a light with a `colors` capability of that
+`count` (the floor lamp's ring: 8, from the one facing the room, clockwise seen from above); `null` in its
+state while it shows one colour. A group is a room's id, or `all`. Changing a light that is
 off answers 409 unless the change says `on`; in a group such lights are left alone. Errors are
 `{error: {code, message, field?}}`.
 
