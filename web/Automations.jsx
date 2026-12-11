@@ -1,39 +1,23 @@
-import {
-  Button,
-  Chip,
-  Group,
-  Modal,
-  NumberInput,
-  Select,
-  Stack,
-  Switch,
-  Text,
-  TextInput,
-  Title,
-} from '@mantine/core';
+import { Button, Group, SegmentedControl, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
 import { useState } from 'react';
 import { call } from './api.js';
-import { Confirm, Level } from './controls.jsx';
+import { Choice, Confirm, Level, Sheet } from './controls.jsx';
 
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
-const KINDS = [
-  { value: 'time', label: 'At a time' },
-  { value: 'timer', label: 'In a while, once' },
-];
-const WHATS = [
-  { value: 'on', label: 'Switch on' },
-  { value: 'off', label: 'Switch off' },
-];
+const span = (minutes) =>
+  minutes < 60 ? `${minutes} min` : minutes === 60 ? '1 hour' : `${minutes / 60} hours`;
+const spans = (list, none) =>
+  list.map((minutes) => ({ value: String(minutes), label: minutes ? span(minutes) : none }));
 const NEW = {
   name: '',
-  kind: 'time',
+  kind: 'At a time',
   time: '07:00',
   days: DAYS,
-  minutes: 20,
+  minutes: '30',
   target: 'group:all',
-  what: 'on',
+  what: 'Switch on',
   brightness: 100,
-  fadeMin: 0,
+  fadeMin: '0',
 };
 
 /** "07:00 on mon, tue" / "Once at …". One saved for something the server no longer does says so. */
@@ -43,79 +27,81 @@ function whenText({ time, at, days }) {
   return time ? `${time}${on}` : 'No longer runs';
 }
 
+/** A new automation, every choice in view: when, on or off, which lights, how bright, how slowly. */
 function Form({ snap, onDone }) {
   const [form, setForm] = useState(NEW);
   const put = (key) => (value) => {
     const next = value?.currentTarget ? value.currentTarget.value : value; // read now: the event is emptied later
     setForm((old) => ({ ...old, [key]: next }));
   };
-  const targets = [
-    { value: 'group:all', label: 'All lights' },
-    ...snap.groups.map((group) => ({ value: `group:${group.id}`, label: group.name })),
-    ...snap.devices
-      .filter((device) => !device.parent)
-      .map((device) => ({ value: `device:${device.id}`, label: device.name })),
-  ];
+  const tops = snap.devices.filter((device) => !device.parent && device.kind !== 'sensor');
+  const rooms = snap.groups.filter((group) => group.deviceIds.length > 0);
+  const places = [{ id: 'all', name: 'All lights' }, ...rooms].map(({ id, name }) => ({
+    value: `group:${id}`,
+    label: name,
+  }));
+  const lights = tops.map((device) => ({ value: `device:${device.id}`, label: device.name }));
+  const timer = form.kind !== 'At a time';
+  const on = form.what === 'Switch on';
+  // Named after what it does, unless a name is typed: "Bedroom on at 07:00".
+  const target = [...places, ...lights].find((each) => each.value === form.target)?.label; // none: it was removed meanwhile
+  const named = `${target} ${on ? 'on' : 'off'} ${timer ? `in ${span(Number(form.minutes))}` : `at ${form.time}`}`;
   async function save() {
     const when = { time: form.time, ...(form.days.length < 7 ? { days: form.days } : {}) };
     const [type, id] = form.target.split(':');
-    const fade = form.fadeMin ? { transitionMs: form.fadeMin * 60000 } : {};
-    const set =
-      form.what === 'off' ? { on: false, ...fade } : { on: true, brightness: form.brightness, ...fade };
+    const fade = Number(form.fadeMin) ? { transitionMs: form.fadeMin * 60000 } : {};
+    const set = on ? { on: true, brightness: form.brightness, ...fade } : { on: false, ...fade };
     const body = {
-      name: form.name.trim() || 'Automation',
-      when: form.kind === 'timer' ? { inMs: form.minutes * 60000 } : when,
+      name: (form.name.trim() || named).slice(0, 32),
+      when: timer ? { inMs: form.minutes * 60000 } : when,
       actions: [{ [type]: id, set }],
     };
     if (await call('POST', '/automations', body)) onDone();
   }
   return (
-    <Stack>
-      <TextInput label="Name" maxLength={32} value={form.name} onChange={put('name')} />
-      <Select label="When" data={KINDS} value={form.kind} allowDeselect={false} onChange={put('kind')} />
-      {form.kind === 'timer' && (
-        <NumberInput
-          label="Minutes from now"
-          min={1}
-          max={1440}
-          value={form.minutes}
-          onChange={put('minutes')}
-        />
-      )}
-      {form.kind === 'time' && (
+    <Stack pb="xl">
+      <SegmentedControl fullWidth data={['At a time', 'Timer']} value={form.kind} onChange={put('kind')} />
+      {timer ? (
+        <Choice data={spans([5, 10, 15, 30, 60, 120])} value={form.minutes} onChange={put('minutes')} />
+      ) : (
         <>
-          <TextInput label="Time" type="time" value={form.time} onChange={put('time')} />
-          <Chip.Group multiple value={form.days} onChange={put('days')}>
-            <Group gap={4}>
-              {DAYS.map((day) => (
-                <Chip key={day} value={day} size="xs">
-                  {day}
-                </Chip>
-              ))}
-            </Group>
-          </Chip.Group>
+          <TextInput type="time" size="md" aria-label="Time" value={form.time} onChange={put('time')} />
+          <Choice
+            multiple
+            data={DAYS.map((day) => ({ value: day, label: day[0].toUpperCase() + day.slice(1) }))}
+            value={form.days}
+            onChange={put('days')}
+          />
         </>
       )}
-      <Select label="Do" data={WHATS} value={form.what} allowDeselect={false} onChange={put('what')} />
-      <Select
-        label="To"
-        data={targets}
-        value={form.target}
-        allowDeselect={false}
-        searchable
-        onChange={put('target')}
+      <SegmentedControl
+        fullWidth
+        data={['Switch on', 'Switch off']}
+        value={form.what}
+        onChange={put('what')}
       />
-      {form.what === 'on' && (
-        <Level label="Brightness" min={1} max={100} value={form.brightness} onSend={put('brightness')} />
+      <Choice label="Which lights" data={places} value={form.target} onChange={put('target')} />
+      <Choice label="Or one light" data={lights} value={form.target} onChange={put('target')} />
+      {on && (
+        <Level
+          label="Brightness"
+          hint={(value) => `${value}%`}
+          min={1}
+          max={100}
+          value={form.brightness}
+          onSend={put('brightness')}
+        />
       )}
-      <NumberInput
-        label="Fade over minutes"
-        min={0}
-        max={60}
+      <Choice
+        label="Fade"
+        data={spans([0, 1, 5, 15, 30], 'Instant')}
         value={form.fadeMin}
         onChange={put('fadeMin')}
       />
-      <Button onClick={save}>Save</Button>
+      <TextInput label="Name" placeholder={named} maxLength={32} value={form.name} onChange={put('name')} />
+      <Button size="md" disabled={!target || (!timer && form.days.length === 0)} onClick={save}>
+        Save
+      </Button>
     </Stack>
   );
 }
@@ -163,9 +149,17 @@ export function Automations({ snap }) {
       <Button size="md" onClick={() => setAdding(true)}>
         New automation
       </Button>
-      <Modal opened={adding} onClose={() => setAdding(false)} title="New automation">
+      <Sheet
+        opened={adding}
+        onClose={() => setAdding(false)}
+        title={
+          <Text fw={750} fz={22}>
+            New automation
+          </Text>
+        }
+      >
         <Form snap={snap} onDone={() => setAdding(false)} />
-      </Modal>
+      </Sheet>
     </Stack>
   );
 }

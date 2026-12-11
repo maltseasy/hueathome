@@ -1,5 +1,5 @@
-import { Button, Slider, Switch, Text, TextInput } from '@mantine/core';
-import { useThrottledCallback } from '@mantine/hooks';
+import { Button, Chip, Drawer, Group, Slider, Switch, Text, TextInput } from '@mantine/core';
+import { useMediaQuery, useThrottledCallback } from '@mantine/hooks';
 import { useEffect, useRef, useState } from 'react';
 
 /** A card opens on a tap, but not on one that began on a `data-control`: a slider let go of outside itself
@@ -36,8 +36,59 @@ export function useHeld(value) {
   return [held ?? value, setHeld];
 }
 
+/** Wider than a phone: room for every light on one screen, and for the panel beside them. */
+export const useWide = () => useMediaQuery('(min-width: 62em)');
+
+/**
+ * The panel: up from the bottom on a phone, at the right on anything wider. With `beside` the page stays
+ * in use next to it on a laptop, so a tap on another card shows that one.
+ */
+export function Sheet({ opened, onClose, title, children, beside = false }) {
+  const wide = useWide();
+  const over = !(wide && beside);
+  return (
+    <Drawer
+      opened={opened}
+      onClose={onClose}
+      title={title}
+      position={wide ? 'right' : 'bottom'}
+      size={wide ? 440 : '88%'}
+      radius={wide ? 0 : 'xl'}
+      withOverlay={over}
+      lockScroll={over}
+      shadow="xl"
+      styles={{ title: { flex: 1 } }}
+      trapFocus={false}
+    >
+      {children}
+    </Drawer>
+  );
+}
+
+/** A few choices, all in view and one tap each: chips that wrap. With `multiple`, any number of them. */
+export function Choice({ label, data, value, onChange, multiple = false }) {
+  return (
+    <div>
+      {label && (
+        <Text size="sm" fw={600} mb={8}>
+          {label}
+        </Text>
+      )}
+      <Chip.Group multiple={multiple} value={value} onChange={onChange}>
+        <Group gap={8}>
+          {data.map((each) => (
+            <Chip key={each.value} value={each.value} size="md" radius="xl" variant="filled">
+              {each.label}
+            </Chip>
+          ))}
+        </Group>
+      </Chip.Group>
+    </div>
+  );
+}
+
 /** A slider that follows the finger and sends about five values a second while it moves. */
-export function Level({ label, value, onSend, className, ...props }) {
+export function Level({ label, hint, value, onSend, className, ...props }) {
   const [shown, hold] = useHeld(value ?? props.min);
   const send = useThrottledCallback(onSend, 200);
   const move = (next) => {
@@ -47,9 +98,14 @@ export function Level({ label, value, onSend, className, ...props }) {
   return (
     <div className={className} data-control>
       {label && (
-        <Text size="sm" fw={500} mb={6}>
-          {label}
-        </Text>
+        <Group justify="space-between" mb={6}>
+          <Text size="sm" fw={600}>
+            {label}
+          </Text>
+          <Text size="sm" c="dimmed">
+            {hint?.(shown)}
+          </Text>
+        </Group>
       )}
       <Slider value={shown} onChange={move} size={10} thumbSize={24} label={null} {...props} />
     </div>

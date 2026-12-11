@@ -30,6 +30,24 @@ body {
 .card.away {
   opacity: 0.45;
 }
+@media (hover: hover) {
+  .card:hover {
+    filter: brightness(1.06);
+  }
+}
+/* The card the panel is about. */
+.card.picked {
+  outline: 3px solid var(--mantine-color-text);
+  outline-offset: 2px;
+  scroll-margin: 16px;
+}
+
+/* The page: under it the tabs on a phone; on a laptop the tabs at its left and the panel at its right. */
+.page {
+  max-width: 720px;
+  margin-inline: auto;
+  padding: 16px 16px 110px;
+}
 /* A lit card is its lights' colours; everything on it is drawn in an ink that reads on them. */
 .card.lit {
   color: var(--ink);
@@ -95,4 +113,75 @@ body {
 }
 .tabs button[aria-current] {
   color: var(--mantine-color-text);
+}
+
+/* A room's card and its lights in one grid: two columns on a phone, as many as fit on a laptop. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (min-width: 36em) {
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  }
+}
+.grid > .room {
+  grid-column: span 2;
+}
+
+/* Colour as a place to put a finger: hue across, pale at the bottom, vivid at the top. */
+.field {
+  position: relative;
+  height: 190px;
+  border-radius: 20px;
+  background:
+    linear-gradient(to bottom, transparent, #fff),
+    linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  cursor: crosshair;
+  touch-action: none;
+}
+.pin {
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  margin: -15px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 45%);
+  pointer-events: none;
+}
+
+/* On a laptop the tabs are a rail at the left. */
+@media (min-width: 62em) {
+  .page {
+    max-width: 1480px;
+    padding: 24px 32px 48px 128px;
+  }
+  .page.beside {
+    padding-right: 472px;
+  }
+  .page.narrow > :not(.tabs) {
+    max-width: 640px;
+  }
+  .tabs {
+    inset: 0 auto 0 0;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 4px;
+    width: 96px;
+    padding: 24px 10px;
+    border-top: 0;
+    border-right: 1px solid var(--edge);
+  }
+  .tabs button {
+    flex: none;
+    max-width: none;
+    padding: 12px 0;
+    border-radius: 16px;
+  }
+  .tabs button[aria-current] {
+    background: var(--edge);
+  }
 }

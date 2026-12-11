@@ -1,9 +1,11 @@
-import { Center, Container, Loader, UnstyledButton } from '@mantine/core';
+import { Center, Loader, UnstyledButton } from '@mantine/core';
 import { useHash } from '@mantine/hooks';
 import { IconAdjustmentsHorizontal, IconClock, IconHome } from '@tabler/icons-react';
-import { createElement, useRef, useState } from 'react';
+import { createElement, useEffect, useRef, useState } from 'react';
 import { useLive } from './api.js';
 import { Automations } from './Automations.jsx';
+import { useWide } from './controls.jsx';
+import { cx } from './look.jsx';
 import { Home, Room } from './Home.jsx';
 import { LightSheet } from './LightSheet.jsx';
 import { Settings } from './Settings.jsx';
@@ -17,6 +19,12 @@ export function App() {
   const [hash, setHash] = useHash();
   const [sheet, setSheet] = useState(null); // {device: id} or {group: id}: what the sheet shows
   const inside = useRef(false); // whether "back" leads to this page's own Home
+  const wide = useWide();
+  const picked = sheet?.device ?? sheet?.group; // the card the panel is about
+  // The panel takes room from the cards, which then move: the one it is about stays in view.
+  useEffect(() => {
+    document.querySelector('.card.picked')?.scrollIntoView({ block: 'nearest' });
+  }, [picked]);
   if (!snap) {
     return (
       <Center h="100dvh">
@@ -32,9 +40,11 @@ export function App() {
   };
   const back = () => (inside.current ? window.history.back() : setHash(''));
   return (
-    <Container size="sm" p="md" pb={110}>
-      {place === 'room' && <Room snap={snap} id={id} open={setSheet} back={back} />}
-      {place !== 'room' && tab === 'home' && <Home snap={snap} open={setSheet} go={go} />}
+    <div className={cx('page', sheet && 'beside', tab !== 'home' && 'narrow')}>
+      {place === 'room' && <Room snap={snap} id={id} open={setSheet} back={back} picked={picked} />}
+      {place !== 'room' && tab === 'home' && (
+        <Home snap={snap} open={setSheet} go={go} wide={wide} picked={picked} />
+      )}
       {tab === 'automations' && <Automations snap={snap} />}
       {tab === 'settings' && <Settings snap={snap} open={setSheet} />}
       <nav className="tabs">
@@ -50,6 +60,6 @@ export function App() {
         ))}
       </nav>
       <LightSheet snap={snap} target={sheet} onClose={() => setSheet(null)} />
-    </Container>
+    </div>
   );
 }
