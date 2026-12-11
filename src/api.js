@@ -24,6 +24,17 @@ const Actions = z
   .array(z.union([target('device'), target('group')]))
   .min(1)
   .max(20);
+const History = z.strictObject({
+  device: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+});
+/** Who sent a command: a browser says where its page came from; the iPhone app goes by its own name. */
+const by = (req) =>
+  req.headers.origin || req.headers.referer
+    ? 'page'
+    : /HueAtHome/.test(req.headers['user-agent'] ?? '')
+      ? 'iPhone app'
+      : 'API';
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const When = z.union([
   z.strictObject({
@@ -107,10 +118,13 @@ export function registerApi(app, { home, automations, webDir, hostname }) {
   });
 
   app.post(`${API}/actions`, async (req, reply) => {
-    const results = await home.act(z.strictObject({ actions: Actions }).parse(req.body).actions);
+    const results = await home.act(z.strictObject({ actions: Actions }).parse(req.body).actions, by(req));
     const failed = results.length > 0 && results.every((result) => !result.ok);
     return reply.code(failed ? 502 : 200).send(failed ? { error: results[0].error, results } : { results });
   });
+
+  // What happened to the devices, the latest first: `?device=<id>&limit=<n>`.
+  app.get(`${API}/history`, (req) => ({ history: home.past(History.parse(req.query)) }));
 
   app.post(`${API}/integrations/:id/:action`, async (req) => {
     await home.runAction(req.params.id, req.params.action, req.body ?? {});

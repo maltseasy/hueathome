@@ -276,6 +276,73 @@ function Presence({ room }) {
 }
 
 /** Which bulb this is. Two of the same model differ only in their hardware address. */
+const WHO = { page: 'from the page', 'iPhone app': 'from the iPhone app', API: 'by the API' };
+
+/** What a step in the history set, in a few words. */
+function said(set = {}) {
+  const words = [];
+  if (set.on !== undefined) words.push(set.on ? 'On' : 'Off');
+  if (set.brightness !== undefined) words.push(`${set.brightness}%`);
+  if (set.kelvin) words.push(`${set.kelvin} K`);
+  else if (set.color) words.push('colour');
+  if (set.effect) words.push(set.effect === 'none' ? 'no effect' : titled(set.effect));
+  if (set.segments) words.push('segment colours');
+  if (set.speed !== undefined) words.push(`speed ${set.speed}`);
+  if (set.occupied !== undefined) words.push(set.occupied ? 'Someone here' : 'Empty');
+  return words.join(', ') || 'Changed';
+}
+
+function told({ what, by, set, error }) {
+  if (what === 'away') return 'Stopped answering';
+  if (what === 'back') return 'Answering again';
+  if (what === 'changed') return `${said(set)}, changed elsewhere`;
+  return `${said(set)} ${WHO[by] ?? `by ${by}`}${error ? ': failed' : ''}`;
+}
+
+function when(at) {
+  const date = new Date(at);
+  const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5);
+  if (days === 0) return time;
+  if (days === 1) return `Yesterday ${time}`;
+  return `${date.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time}`;
+}
+
+/** What happened to a light lately and who did it, the latest first: the server's history. */
+function History({ device }) {
+  const [past, setPast] = useState([]);
+  const now = JSON.stringify([device.state, device.reachable]);
+  useEffect(() => {
+    const ask = new AbortController();
+    const timer = setTimeout(() => {
+      fetch(`/api/v1/history?device=${device.id}&limit=8`, { signal: ask.signal })
+        .then((res) => res.json())
+        .then((json) => setPast(json.history ?? []))
+        .catch(() => {});
+    }, 600); // after a drag has settled
+    return () => (clearTimeout(timer), ask.abort());
+  }, [device.id, now]);
+  if (past.length === 0) return null;
+  return (
+    <div className="block text">
+      <Text size="sm" fw={600} mb={6}>
+        History
+      </Text>
+      {past.map((entry, n) => (
+        <Group key={`${entry.at}-${n}`} justify="space-between" wrap="nowrap" gap="sm" py={3}>
+          <Group gap={6} wrap="nowrap">
+            {entry.set?.color && !entry.set.kelvin && <ColorSwatch color={entry.set.color} size={12} />}
+            <Text size="sm">{told(entry)}</Text>
+          </Group>
+          <Text size="sm" c="dimmed" style={{ flexShrink: 0 }}>
+            {when(entry.at)}
+          </Text>
+        </Group>
+      ))}
+    </div>
+  );
+}
+
 function About({ device: { model, via, address, capabilities } }) {
   const { kelvin } = capabilities;
   const rows = {
@@ -400,6 +467,7 @@ export function LightSheet({ snap, target, onClose }) {
                 <NameField name={it.name} onSave={(name) => call('PATCH', `/devices/${it.id}`, { name })} />
                 <Where snap={snap} device={it} />
               </Stack>
+              <History device={it} />
               <div className="block text">
                 <About device={it} />
               </div>

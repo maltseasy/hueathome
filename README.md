@@ -78,6 +78,7 @@ The page uses `/api/v1`, and so can anything else on the network.
 | `GET /state`                                | `home`, `integrations`, `devices`, `groups`, `automations`          |
 | `GET /events`                               | Server-Sent Events: `state` once, then `change` `{type, id, value}` |
 | `POST /actions`                             | `{actions: [{device \| group, set}]}`                               |
+| `GET /history`                              | What happened, latest first: `?device=<id>&limit=<n>` (see below)   |
 | `GET /devices`, `/groups`, `/automations`   | A collection, or one document with `/:id`                           |
 | `POST`, `PATCH`, `DELETE` on the same paths | Rooms, automations, a light's name                                  |
 | `POST /integrations/:id/:action`            | `pair`, `search`, `unpair`, `scan`, `join`, `stopJoin`              |
@@ -91,6 +92,11 @@ off answers 409 unless the change says `on`; in a group such lights are left alo
 
 A device says which one it is: `model`, its make and model (`null` if unknown), and `address`, its hardware
 address.
+
+The history (`data/history.db`, kept 90 days) holds each command with who sent it (`by`: `page`, `iPhone
+app`, `API`, an automation or a room's presence) and what it set, a change a device reported that no command
+here made (`changed`), and each time a device stopped or started answering (`away`, `back`). Steps from the
+same place within 3 seconds are one entry. Each entry is `{at, device, what, by, set, error}`.
 
 A room may carry `presence: {on, from, to, offAfterMs}`: `on` switches the room on when its sensor (a
 device of `kind: "sensor"` among its `deviceIds`) sees someone, between `from` and `to` (`"HH:MM"`, or

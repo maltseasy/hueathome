@@ -10,18 +10,23 @@ const LOOKS = ['color', 'kelvin', 'effect', 'segments'];
 const newId = () => randomBytes(6).toString('hex');
 const writable = (capability) => Boolean(capability) && capability.access !== 'r';
 const hasValues = (change) => Object.keys(change).some((key) => key !== 'transitionMs');
+/** What a device reports for a while after a command is that command settling, not a change made elsewhere. */
+const SETTLE_MS = 3000;
+/** Readings that change by themselves all day: not history. */
+const READINGS = ['illuminance'];
 
 /**
  * Everything the server owns: devices (matched to what the drivers report) and rooms.
  * A driver is `{id, name, start(report, changed), stop(), status(), actions, set(nativeId, change), remove?}`.
  */
-export function createHome({ db, drivers, log, version }) {
+export function createHome({ db, drivers, log, version, history }) {
   const data = Object.assign(db.data, { devices: [], groups: [], automations: [], ...db.data });
   const events = new EventEmitter().setMaxListeners(0);
   const byDriver = Object.fromEntries(drivers.map((driver) => [driver.id, driver]));
   const live = new Map(); // device id -> { state, reachable } as its driver last reported
   const said = new Map(); // what the event stream last said of each document
   const slots = new Map(); // device id -> the command on its way and the one waiting behind it
+  const commanded = new Map(); // device id -> when a command was last sent to it
   const save = () => db.write().catch((err) => log.error(err, 'Saving failed'));
 
   function find(type, id) {
@@ -82,6 +87,7 @@ export function createHome({ db, drivers, log, version }) {
       const stored = { kind, integration: driver.id, nativeId, address, parent: parent?.id ?? null };
       stored.model = seen.model || null;
       Object.assign(device, stored, { capabilities });
+      remember(device, live.get(device.id), seen);
       live.set(device.id, { state: seen.state, reachable: seen.reachable });
       emit('devices', device.id, serve(device));
     }
@@ -127,11 +133,30 @@ export function createHome({ db, drivers, log, version }) {
     return fitted;
   }
 
-  /** Sends one fitted Change to one device, shows it at once, and answers how it went. */
-  async function apply(device, change, action) {
+  /** Keeps in the history what a device reports that changed by itself: no command from here made it. */
+  function remember(device, before, seen) {
+    if (!before || !history) return; // first seen since the server started
+    if (before.reachable !== seen.reachable)
+      history.record(device.id, seen.reachable ? 'back' : 'away', null);
+    if (Date.now() - (commanded.get(device.id) ?? 0) < SETTLE_MS) return;
+    const set = Object.fromEntries(
+      Object.entries(seen.state ?? {}).filter(
+        ([key, value]) =>
+          !READINGS.includes(key) && JSON.stringify(before.state[key]) !== JSON.stringify(value),
+      ),
+    );
+    if (Object.keys(set).length) history.record(device.id, 'changed', null, { set });
+  }
+
+  /** Sends one fitted Change to one device, shows it at once, keeps it in the history, and answers how it went. */
+  async function apply(device, change, action, by) {
+    const { transitionMs: _transitionMs, ...set } = change;
+    commanded.set(device.id, Date.now());
     try {
       await send(device, change);
-      const { transitionMs: _transitionMs, ...values } = change;
+      commanded.set(device.id, Date.now());
+      history?.record(device.id, 'command', by, { set });
+      const values = { ...set };
       const entry = live.get(device.id) ?? { state: {}, reachable: false };
       if (values.kelvin) values.color = kelvinToHex(values.kelvin);
       else if (values.color && entry.state.kelvin !== undefined) values.kelvin = null;
@@ -142,6 +167,7 @@ export function createHome({ db, drivers, log, version }) {
       log.warn({ device: device.name, error: err.message }, 'Command failed');
       const code = err.statusCode ? err.code : 'device_unreachable';
       const message = err.statusCode ? err.message : `${device.name} did not answer`;
+      history?.record(device.id, 'command', by, { set, error: message });
       return { action, device: device.id, ok: false, error: { code, message } };
     }
   }
@@ -154,8 +180,8 @@ export function createHome({ db, drivers, log, version }) {
           data.devices.filter((d) => d.id === id && d.kind !== 'sensor'),
         );
 
-  /** Runs actions in order, each finished before the next, and answers one entry per device. */
-  async function act(actions) {
+  /** Runs actions in order, each finished before the next, and answers one entry per device. `by` says who asked. */
+  async function act(actions, by = 'API') {
     const results = [];
     for (const [index, action] of actions.entries()) {
       const one = action.device ? find('devices', action.device) : null;
@@ -167,7 +193,7 @@ export function createHome({ db, drivers, log, version }) {
         .filter((device) => switches || lit(device))
         .map((device) => [device, fit(device, action.set)])
         .filter(([, change]) => hasValues(change))
-        .map(([device, change]) => apply(device, change, index));
+        .map(([device, change]) => apply(device, change, index, by));
       results.push(...(await Promise.all(jobs)));
     }
     return results;
@@ -244,5 +270,21 @@ export function createHome({ db, drivers, log, version }) {
 
   const removeGroup = (id) => drop('groups', id);
   const documents = { saveGroup, removeGroup, renameDevice, removeDevice };
-  return { data, events, newId, find, emit, save, drop, snapshot, act, runAction, start, stop, ...documents };
+  const past = (query) => history?.list(query) ?? [];
+  return {
+    data,
+    events,
+    newId,
+    find,
+    emit,
+    save,
+    drop,
+    snapshot,
+    act,
+    past,
+    runAction,
+    start,
+    stop,
+    ...documents,
+  };
 }

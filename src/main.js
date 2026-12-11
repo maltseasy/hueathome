@@ -9,6 +9,7 @@ import { esphomeDriver } from './drivers/esphome.js';
 import { goveeDriver } from './drivers/govee.js';
 import { hueDriver } from './drivers/hue.js';
 import { zigbeeDriver } from './drivers/zigbee.js';
+import { createHistory } from './history.js';
 import { createHome } from './home.js';
 
 const { version } = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url)));
@@ -33,7 +34,9 @@ export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers }) {
     esphomeDriver(options),
   ];
   if (mqttUrl) drivers.push(zigbeeDriver({ ...options, url: mqttUrl }));
+  const history = createHistory({ dir });
   const home = createHome({
+    history,
     db: await JSONFilePreset(`${dir}/home.json`, {}),
     drivers,
     log: app.log,
@@ -44,6 +47,7 @@ export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers }) {
   app.addHook('onClose', async () => {
     automations.stop();
     await home.stop();
+    history.close();
   });
   automations.start();
   home.start();

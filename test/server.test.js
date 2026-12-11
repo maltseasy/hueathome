@@ -323,3 +323,20 @@ test('an older home.json still loads, and a light the bridge no longer lists can
   assert.equal((await api('PATCH', `/devices/${(await state()).devices[0].id}`, {})).body.name, 'Desk lamp');
   assert.equal((await state()).devices.length, 3);
 });
+
+test('the history keeps each command with who sent it, a drag as one, and a change made elsewhere', async (t) => {
+  const { act, api, device, bridge } = await startApp(t);
+  const lamp = await device('Desk lamp');
+  const ceiling = await device('Ceiling');
+  for (let i = 1; i <= 5; i += 1) await act({ device: lamp.id, set: { brightness: i * 10 } });
+  bridge.push({ id: 'light-2', on: { on: true } }); // the ceiling, switched on with the Hue app
+  const of = async (id) => (await api('GET', `/history${id ? `?device=${id}` : ''}`)).body.history;
+  await until(async () => (await of(ceiling.id)).length === 1);
+  assert.deepEqual(
+    (await of()).map(({ device: id, what, by, set }) => [id, what, by, set]),
+    [
+      [ceiling.id, 'changed', null, { on: true }],
+      [lamp.id, 'command', 'API', { brightness: 50 }],
+    ],
+  );
+});

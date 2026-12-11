@@ -39,7 +39,9 @@ export function createAutomations({ home, log }) {
     if (!room?.presence) return;
     lit.set(sensor, on);
     log.info({ room: room.name, on }, 'Presence switched a room');
-    home.act([{ group: room.id, set: { on } }]).catch((err) => log.error(err, 'Presence failed'));
+    home
+      .act([{ group: room.id, set: { on } }], `presence in ${room.name}`)
+      .catch((err) => log.error(err, 'Presence failed'));
   }
 
   /** Switches a sensor's room off once it has seen no one for as long as that room asks now: the time may
@@ -80,7 +82,9 @@ export function createAutomations({ home, log }) {
 
   async function run(automation) {
     log.info({ automation: automation.name }, 'Running automation');
-    await home.act(automation.actions).catch((err) => log.error(err, 'Automation failed'));
+    await home
+      .act(automation.actions, `automation "${automation.name}"`)
+      .catch((err) => log.error(err, 'Automation failed'));
     if (!data.automations.includes(automation)) return; // deleted while its commands were on their way
     if (automation.when.at) return remove(automation.id); // a timer runs once, even one that failed
     automation.lastRunAt = new Date().toISOString();
