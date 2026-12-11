@@ -174,6 +174,8 @@ test('a page on another site cannot drive the lights', async (t) => {
   const body = { actions: [{ device: (await device('Desk lamp')).id, set: { on: false } }] };
   assert.equal((await api('POST', '/actions', body, { origin: 'https://example.com' })).status, 403);
   assert.equal((await api('GET', '/state', undefined, { host: 'lights.example.com' })).status, 403);
+  const named = { host: 'lights.example.org', origin: 'https://lights.example.org' }; // its name in config.json
+  assert.equal((await api('POST', '/actions', body, named)).status, 200);
   assert.equal(
     (await api('POST', '/actions', body, { host: 'lights.local:8787', origin: 'http://lights.local:8787' }))
       .status,

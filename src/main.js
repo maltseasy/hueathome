@@ -40,7 +40,7 @@ export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers }) {
     version,
   });
   const automations = createAutomations({ home, log: app.log });
-  registerApi(app, { home, automations, webDir: here('../dist') });
+  registerApi(app, { home, automations, webDir: here('../dist'), hostname: config.data.hostname });
   app.addHook('onClose', async () => {
     automations.stop();
     await home.stop();

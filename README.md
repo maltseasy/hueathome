@@ -21,6 +21,8 @@ npm start       # http://<this computer>:8787
 
 Settings: `PORT` (8787), `HOST` (all interfaces), `DATA_DIR` (`data/`), `LOG_LEVEL` (`info`),
 `MQTT_URL` (the broker Zigbee2MQTT talks to, like `mqtt://127.0.0.1:1883`; without it there is no Zigbee).
+To reach it under a domain of your own, through a reverse proxy, add `"hostname": "lights.example.com"` to
+`data/config.json`.
 
 As a macOS login service that restarts itself and keeps the Mac awake:
 

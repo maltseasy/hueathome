@@ -149,7 +149,7 @@ export async function startApp(t, { home, extraDrivers = [], lights } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hueathome-'));
   const bridge = await fakeBridge(lights);
   const hue = { ip: bridge.url, username: 'test-key', bridgeId: 'TESTBRIDGE' };
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ hue }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ hue, hostname: 'lights.example.org' }));
   if (home) fs.writeFileSync(path.join(dir, 'home.json'), JSON.stringify(home));
   const makeDrivers = (options) => [hueDriver(options), ...extraDrivers];
   const starting = buildApp({ dir, level: 'silent', makeDrivers });

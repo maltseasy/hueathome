@@ -54,7 +54,7 @@ const WRITES = {
 };
 
 /** The /api/v1 routes, the event stream and the page, on a Fastify app. */
-export function registerApi(app, { home, automations, webDir }) {
+export function registerApi(app, { home, automations, webDir, hostname }) {
   const snapshot = () => ({ ...home.snapshot(), automations: home.data.automations.map(automations.serve) });
   const save = { devices: home.renameDevice, groups: home.saveGroup, automations: automations.save };
   const remove = { devices: home.removeDevice, groups: home.removeGroup, automations: automations.remove };
@@ -67,7 +67,7 @@ export function registerApi(app, { home, automations, webDir }) {
   // There is no login, so a page on another site must not be able to drive the lights through a browser here.
   app.addHook('onRequest', async (req) => {
     const host = String(req.headers.host).replace(/:\d+$/, '');
-    const ownHost = /^(\[[0-9a-f:]+\]|[\d.]+|[^.]+|.+\.local|.+\.ts\.net)$/i.test(host);
+    const ownHost = host === hostname || /^(\[[0-9a-f:]+\]|[\d.]+|[^.]+|.+\.local|.+\.ts\.net)$/i.test(host);
     const { origin } = req.headers;
     const ownOrigin = !origin || (URL.canParse(origin) && new URL(origin).host === req.headers.host);
     if (!ownHost || (!['GET', 'HEAD'].includes(req.method) && !ownOrigin)) {
