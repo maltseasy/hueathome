@@ -939,7 +939,7 @@ const member = (p, name) =>
 test('create a zone: name, type and lights, sent as one new group', async () => {
   const p = await mount(home());
   p.showTab('Settings');
-  [...p.$$('#settings button')].find((button) => button.textContent === 'New room or zone').click();
+  [...p.$$('.settings button')].find((button) => button.textContent === 'New room or zone').click();
   assert.equal(p.sheet.querySelector('.sheet-title').textContent, 'New room or zone');
   assert.ok(p.sheetButton('Cancel'));
   p.type(p.sheet.querySelector('input[type=text]'), ' Reading  corner ');
@@ -959,7 +959,7 @@ test('create a zone: name, type and lights, sent as one new group', async () => 
 
 test('renaming a room in its details sends the name alone', async () => {
   const p = await mount(home());
-  p.$$('#settings .group-row')[0].click();
+  p.$$('.settings .group-row')[0].click();
   p.type(p.sheet.querySelector('input[type=text]'), 'Main bedroom');
   p.sheetButton('Save').click();
   await until(() => p.sheet === undefined);
@@ -970,7 +970,7 @@ test('renaming a room in its details sends the name alone', async () => {
 
 test('adding a light to a room says where it is now, and it leaves its old room on Home', async () => {
   const p = await mount(home());
-  p.$$('#settings .group-row')[1].click();
+  p.$$('.settings .group-row')[1].click();
   assert.equal(member(p, 'Ceiling').querySelector('.member-hint').textContent, 'In Bedroom');
   member(p, 'Ceiling').querySelector('input').click();
   p.sheetButton('Save').click();
@@ -984,7 +984,7 @@ test('adding a light to a room says where it is now, and it leaves its old room 
 test('a refused group shows the reason at its name and keeps what was typed', async () => {
   const p = await mount(home());
   p.server.handler = () => errorAnswer(400, 'bad_request', 'Give the room a name.', 'name');
-  [...p.$$('#settings button')].find((button) => button.textContent === 'New room or zone').click();
+  [...p.$$('.settings button')].find((button) => button.textContent === 'New room or zone').click();
   p.sheetButton('Create').click();
   await until(() => p.sheet.querySelector('.field-error').textContent !== '');
   assert.equal(p.sheet.querySelector('.field-error').textContent, 'Give the room a name.');
@@ -993,7 +993,7 @@ test('a refused group shows the reason at its name and keeps what was typed', as
 
 test('editing a group keeps what was changed while live updates arrive', async () => {
   const p = await mount(home());
-  p.$$('#settings .group-row')[0].click();
+  p.$$('.settings .group-row')[0].click();
   const box = p.sheet.querySelector('input[type=text]');
   p.type(box, 'Snug');
   member(p, 'Plug').querySelector('input').click();
@@ -1005,7 +1005,7 @@ test('editing a group keeps what was changed while live updates arrive', async (
 
 test('deleting a zone asks first, then deletes it', async () => {
   const p = await mount(home());
-  p.$$('#settings .group-row')[2].click();
+  p.$$('.settings .group-row')[2].click();
   p.sheetButton('Delete this zone').click();
   assert.equal(
     p.sheet.querySelector('.confirm-question').textContent,
@@ -1022,7 +1022,7 @@ test('deleting a zone asks first, then deletes it', async () => {
 
 test('saving the location sends numbers, and the away delay in milliseconds', async () => {
   const p = await mount(home());
-  const form = p.$('#settings .settings-section:last-child form');
+  const form = p.$('.settings .settings-section:last-child form');
   const [latitude, longitude, timeZone, away] = form.querySelectorAll('input');
   p.type(latitude, '43.6532');
   p.type(longitude, '-79,38');
@@ -1043,7 +1043,7 @@ test('saving the location sends numbers, and the away delay in milliseconds', as
 
 test('a location that is not a number is refused at its field, and nothing is sent', async () => {
   const p = await mount(home());
-  const form = p.$('#settings .settings-section:last-child form');
+  const form = p.$('.settings .settings-section:last-child form');
   p.type(form.querySelector('input'), 'north');
   p.submit(form);
   await settle();
@@ -1057,7 +1057,7 @@ test("switching tabs keeps the other tab's DOM and what was typed in it", async 
   p.showTab('Settings');
   assert.equal(p.visible(tile), false);
   assert.equal(p.$('.tabbar-button[aria-current=page]').textContent.trim(), 'Settings');
-  const latitude = p.$('#settings form input');
+  const latitude = p.$('.settings form input');
   p.type(latitude, '12');
   p.server.updateDevice('desk', { brightness: 55 });
   p.showTab('Home');
@@ -1066,6 +1066,78 @@ test("switching tabs keeps the other tab's DOM and what was typed in it", async 
   assert.equal(controls(tile).brightness.value, '55');
   p.showTab('Settings');
   assert.equal(latitude.value, '12');
+});
+
+test('the address changing to a screen while the page is open switches to it, keeping what was typed', async () => {
+  const p = await mount(home());
+  const tile = p.tile('Desk lamp');
+  await p.goTo('#settings');
+  assert.ok(p.visible(p.$('#screen-settings')));
+  assert.equal(p.visible(tile), false);
+  assert.deepEqual(p.currentTabs(), ['Settings']);
+  const latitude = p.$('.settings form input');
+  p.type(latitude, '12');
+
+  await p.goTo('#automations');
+  assert.ok(p.visible(p.$('#screen-automations')));
+  assert.equal(p.visible(p.$('#screen-settings')), false);
+  assert.deepEqual(p.currentTabs(), ['Automations']);
+
+  await p.goTo('#settings');
+  assert.ok(p.visible(latitude));
+  assert.equal(latitude.value, '12');
+
+  await p.goTo('');
+  assert.equal(p.tile('Desk lamp'), tile);
+  assert.ok(p.visible(tile));
+  assert.deepEqual(p.currentTabs(), ['Home']);
+});
+
+test('the address changing to another screen closes an open sheet and puts focus on that tab', async () => {
+  const p = await mount(home());
+  // As from the keyboard: the "…" button has focus when it opens the sheet.
+  p.tile('Desk lamp').querySelector('.more-button').focus();
+  p.openSheet(p.tile('Desk lamp'));
+  assert.ok(p.sheet);
+
+  await p.goTo('#settings');
+  assert.equal(p.sheet, undefined);
+  assert.equal(p.$('.app').hasAttribute('inert'), false);
+  assert.ok(p.visible(p.$('#screen-settings')));
+  assert.equal(p.doc.activeElement.textContent.trim(), 'Settings');
+});
+
+test('the address changing to the screen already showing leaves an open sheet alone', async () => {
+  const p = await mount(home(), { address: '/#home' });
+  const sheet = p.openSheet(p.tile('Desk lamp'));
+  await p.goTo('');
+  assert.equal(p.sheet, sheet);
+});
+
+test('the address changing to a fragment the page does not know leaves the screen as it is', async () => {
+  const p = await mount(home());
+  p.showTab('Settings');
+  await p.goTo('#nowhere');
+  assert.ok(p.visible(p.$('#screen-settings')));
+  assert.deepEqual(p.currentTabs(), ['Settings']);
+});
+
+test('pressing a tab puts its screen in the address without adding to the history', async () => {
+  const p = await mount(home());
+  const entries = p.window.history.length;
+  p.showTab('Settings');
+  assert.equal(p.window.location.href, 'http://home.test/#settings');
+  p.showTab('Automations');
+  assert.equal(p.window.location.href, 'http://home.test/#automations');
+  assert.equal(p.window.history.length, entries);
+});
+
+test('pressing Home clears the fragment and keeps the rest of the address', async () => {
+  const p = await mount(home(), { address: '/?from=phone#settings' });
+  p.showTab('Home');
+  assert.ok(p.visible(p.$('#screen-home')));
+  assert.equal(p.window.location.href, 'http://home.test/?from=phone');
+  assert.equal(p.window.history.length, 1);
 });
 
 // ---- integration cards --------------------------------------------------------------

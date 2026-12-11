@@ -378,9 +378,10 @@ export function closePages() {
 /**
  * Loads the real index.html and starts the App against a FakeServer serving `state`.
  * By default the stream is open and the snapshot has arrived when this resolves.
+ * `address` is the path the page is opened at, such as "/#settings" for the Settings screen.
  */
-export async function mount(state, { connect = true, ...options } = {}) {
-  const { window } = new JSDOM(html, { url: 'http://home.test/', pretendToBeVisual: true });
+export async function mount(state, { connect = true, address = '/', ...options } = {}) {
+  const { window } = new JSDOM(html, { url: `http://home.test${address}`, pretendToBeVisual: true });
   globalThis.document = window.document;
   const server = state instanceof FakeServer ? state : new FakeServer(state);
   const app = new App({
@@ -415,7 +416,7 @@ export async function mount(state, { connect = true, ...options } = {}) {
     /** An integration card on Home (shown while it needs a person). */
     card: byName('#content .card-integration', 'h2'),
     /** An integration card in Settings (always there). */
-    settingsCard: byName('#settings .card-integration', 'h2'),
+    settingsCard: byName('.settings .card-integration', 'h2'),
     /** Text of every element matching `selector`, in page order. */
     texts: (selector) => [...doc.querySelectorAll(selector)].map((node) => node.textContent),
     /** True if the element exists and neither it nor an ancestor is hidden. */
@@ -522,6 +523,22 @@ export async function mount(state, { connect = true, ...options } = {}) {
     /** Switches to a tab of the page: "Home", "Automations" or "Settings". */
     showTab(name) {
       [...doc.querySelectorAll('.tabbar-button')].find((tab) => tab.textContent.trim() === name).click();
+    },
+    /** The text of every tab marked as the one showing: there should be exactly one. */
+    currentTabs() {
+      return [...doc.querySelectorAll('.tabbar-button[aria-current=page]')].map((tab) =>
+        tab.textContent.trim(),
+      );
+    },
+    /**
+     * Changes the fragment of the page's address ("#settings", or "" for none), as a link or
+     * another app does, and resolves once the page has heard of it.
+     */
+    goTo(hash) {
+      return new Promise((resolve) => {
+        window.addEventListener('hashchange', resolve, { once: true });
+        window.location.hash = hash;
+      });
     },
     /**
      * A finger on the colour wheel, a disc 200px across at the top left of the screen: `path`

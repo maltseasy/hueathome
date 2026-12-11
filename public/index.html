@@ -22,6 +22,10 @@
   <body>
     <p class="offline" id="offline" role="status" hidden>Can't reach the server. Retrying…</p>
     <div class="app">
+      <!--
+        A screen's address is its data-screen name as the fragment: /#automations, /#settings.
+        Nothing may have such a name as its id, or the browser scrolls to it at that address.
+      -->
       <nav class="tabbar" aria-label="Screens">
         <button type="button" class="tabbar-button" data-screen="home" aria-current="page">
           <span class="tabbar-icon tabbar-icon-home" aria-hidden="true"></span>Home
@@ -54,9 +58,7 @@
           </div>
         </header>
 
-        <main id="content">
-          <p class="notice" id="loading">Connecting…</p>
-        </main>
+        <main id="content"></main>
       </div>
 
       <div class="screen" id="screen-automations" hidden>
@@ -65,7 +67,7 @@
             <h1>Automations</h1>
           </div>
         </header>
-        <main id="automations"></main>
+        <main id="automations-content"></main>
       </div>
 
       <div class="screen" id="screen-settings" hidden>
@@ -74,8 +76,11 @@
             <h1>Settings</h1>
           </div>
         </header>
-        <main id="settings"></main>
+        <main id="settings-content"></main>
       </div>
+
+      <!-- After the screens, so it shows under whichever of them the page opened on. -->
+      <p class="notice" id="loading">Connecting…</p>
     </div>
 
     <div class="toast" id="toast" role="alert" hidden></div>

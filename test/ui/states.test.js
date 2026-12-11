@@ -37,6 +37,25 @@ test('before the snapshot arrives: shows "Connecting…" and nothing else', asyn
   assert.equal(p.$$('.card-integration').length, 0);
   assert.equal(p.$('#all-off').hidden, true);
   assert.equal(p.$('#all-more').hidden, true);
+  assert.equal(p.visible(p.$('.home')), false);
+});
+
+test('before the snapshot arrives on Automations or Settings: "Connecting…" too, and nothing to press', async () => {
+  const automations = await mount(automationHome(), { address: '/#automations', connect: false });
+  assert.ok(automations.visible(automations.$('#loading')));
+  assert.equal(automations.visible(automations.$('.automations-empty')), false);
+  assert.equal(automations.visible(automations.$('.new-automation')), false);
+  automations.server.connect();
+  assert.equal(automations.visible(automations.$('#loading')), false);
+  assert.ok(automations.visible(automations.$('.new-automation')));
+
+  const settings = await mount(home(), { address: '/#settings', connect: false });
+  assert.ok(settings.visible(settings.$('#loading')));
+  assert.equal(settings.visible(settings.$('.settings form')), false);
+  assert.equal(settings.visible(settings.$('.settings')), false);
+  settings.server.connect();
+  assert.equal(settings.visible(settings.$('#loading')), false);
+  assert.ok(settings.visible(settings.$('.settings form')));
 });
 
 test('the page opens the event stream and nothing else to learn the state', async () => {
@@ -646,27 +665,64 @@ test('tabs: Home shows first, then Automations and Settings', async () => {
   assert.equal(p.visible(p.$('#screen-settings')), false);
 });
 
+test('opened at /#automations: shows Automations at once and marks its tab current', async () => {
+  const p = await mount(automationHome(), { address: '/#automations', connect: false });
+  assert.ok(p.visible(p.$('#screen-automations')));
+  assert.equal(p.visible(p.$('#screen-home')), false);
+  assert.equal(p.visible(p.$('#screen-settings')), false);
+  assert.deepEqual(p.currentTabs(), ['Automations']);
+
+  p.server.connect();
+  assert.ok(p.visible(p.$('.automation-card')));
+  assert.equal(p.window.location.href, 'http://home.test/#automations');
+});
+
+test('opened at /#settings: shows Settings and marks its tab current', async () => {
+  const p = await mount(home(), { address: '/#settings' });
+  assert.ok(p.visible(p.$('#screen-settings')));
+  assert.equal(p.visible(p.$('#screen-home')), false);
+  assert.equal(p.visible(p.$('#screen-automations')), false);
+  assert.deepEqual(p.currentTabs(), ['Settings']);
+});
+
+test('opened at /#home or at a fragment the page does not know: shows Home', async () => {
+  for (const address of ['/#home', '/#nowhere', '/#']) {
+    const p = await mount(home(), { address });
+    assert.ok(p.visible(p.$('#screen-home')), address);
+    assert.equal(p.visible(p.$('#screen-automations')), false, address);
+    assert.equal(p.visible(p.$('#screen-settings')), false, address);
+    assert.deepEqual(p.currentTabs(), ['Home'], address);
+  }
+});
+
+test("nothing on the page has a screen's name as its id, so its address does not scroll the page", async () => {
+  // A browser opening /#settings scrolls to an element with that id, past the screen's title.
+  // jsdom does not scroll, so what is checked is that there is nothing to scroll to.
+  const p = await mount(home());
+  for (const tab of p.$$('.tabbar-button')) assert.equal(p.doc.getElementById(tab.dataset.screen), null);
+});
+
 test('settings: integrations, rooms then zones with their light counts, and the home', async () => {
   const p = await mount(home());
-  assert.deepEqual(p.texts('#settings .section-title'), ['Integrations', 'Rooms and zones', 'Home']);
-  assert.deepEqual(p.texts('#settings .group-row'), [
+  assert.deepEqual(p.texts('.settings .section-title'), ['Integrations', 'Rooms and zones', 'Home']);
+  assert.deepEqual(p.texts('.settings .group-row'), [
     'BedroomRoom · 2 lights',
     'OfficeRoom · 1 light',
     'UpstairsZone · 2 lights',
   ]);
-  assert.equal(p.visible(p.$('#settings .muted')), false);
+  assert.equal(p.visible(p.$('.settings .muted')), false);
 });
 
 test('settings without rooms says so', async () => {
   const p = await mount(unpaired());
   p.showTab('Settings');
-  assert.ok(p.visible(p.$('#settings .muted')));
-  assert.equal(p.$('#settings .muted').textContent, 'No rooms yet.');
+  assert.ok(p.visible(p.$('.settings .muted')));
+  assert.equal(p.$('.settings .muted').textContent, 'No rooms yet.');
 });
 
 test('settings without a location: the home fields are empty with examples', async () => {
   const p = await mount(home());
-  const fields = [...p.$$('#settings .field')].map((field) => [
+  const fields = [...p.$$('.settings .field')].map((field) => [
     field.querySelector('.field-label').textContent,
     field.querySelector('input').value,
   ]);
@@ -677,7 +733,7 @@ test('settings without a location: the home fields are empty with examples', asy
     ['Away delay, in minutes', ''],
   ]);
   assert.equal(
-    p.$('#settings .home-sun').textContent,
+    p.$('.settings .home-sun').textContent,
     'Without a location, automations at sunrise or sunset and "It is dark" cannot run.',
   );
 });
@@ -693,13 +749,13 @@ test('settings with a location shows it, and the away delay in minutes', async (
     sunsetAt: '2026-12-04T21:40:56Z',
   };
   const p = await mount(state);
-  assert.equal(p.$('#settings .home-sun').textContent, 'Today: sunrise 07:34, sunset 16:40.');
+  assert.equal(p.$('.settings .home-sun').textContent, 'Today: sunrise 07:34, sunset 16:40.');
   assert.deepEqual(
-    p.$$('#settings .field input').map((input) => input.value),
+    p.$$('.settings .field input').map((input) => input.value),
     ['43.65', '-79.38', 'America/Toronto', '3'],
   );
   p.server.change('home', undefined, { ...state.home, sunriseAt: null, sunsetAt: null });
-  assert.equal(p.$('#settings .home-sun').textContent, 'Today the sun does not rise or set here.');
+  assert.equal(p.$('.settings .home-sun').textContent, 'Today the sun does not rise or set here.');
 });
 
 // ---- live updates -----------------------------------------------------------------

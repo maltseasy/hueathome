@@ -5,6 +5,7 @@ import { GroupSheet } from './group-sheet.js';
 import { HomeView } from './home-view.js';
 import { LightSheet } from './light-sheet.js';
 import { LiveState } from './live-state.js';
+import { addressOfScreen, screenOfHash } from './screen-address.js';
 import { SettingsView } from './settings-view.js';
 import { Sheet } from './sheet.js';
 import { Toast } from './toast.js';
@@ -32,6 +33,7 @@ export class App {
   #holdMs;
   #loading;
   #offline;
+  #window;
   #tabs;
   #screens;
   #settleTimer = null;
@@ -94,17 +96,19 @@ export class App {
         }
       },
     });
-    root.getElementById('automations').append(this.#automations.element);
+    root.getElementById('automations-content').append(this.#automations.element);
     this.#settings = new SettingsView({
       onIntegrationAction: integrationAction,
       onOpenGroup: (id) => this.#sheet.open(new GroupSheet(id, this.#live.state, ctx)),
       onSaveHome: (changes) => api.updateHome(changes),
     });
-    root.getElementById('settings').append(this.#settings.element);
+    root.getElementById('settings-content').append(this.#settings.element);
+    this.#showViews(false);
 
+    this.#window = root.defaultView;
     this.#tabs = [...root.querySelectorAll('.tabbar-button')];
     this.#screens = this.#tabs.map((tab) => root.getElementById(`screen-${tab.dataset.screen}`));
-    for (const tab of this.#tabs) tab.addEventListener('click', () => this.#showScreen(tab));
+    for (const tab of this.#tabs) tab.addEventListener('click', () => this.#chooseScreen(tab));
 
     this.#live = new LiveState({
       EventSource,
@@ -118,6 +122,8 @@ export class App {
   }
 
   start() {
+    this.#showAddressedScreen();
+    this.#window.addEventListener('hashchange', this.#showAddressedScreen);
     this.#live.start();
     this.#clockTimer = setInterval(() => {
       if (this.#live.state) this.#automations.render(this.#live.state, this.#now());
@@ -125,6 +131,7 @@ export class App {
   }
 
   stop() {
+    this.#window.removeEventListener('hashchange', this.#showAddressedScreen);
     this.#live.stop();
     this.#sheet.close();
     clearTimeout(this.#settleTimer);
@@ -136,10 +143,19 @@ export class App {
     const state = this.#live.state;
     if (!state) return;
     this.#loading.hidden = true;
+    this.#showViews(true);
     this.#home.render(state);
     this.#automations.render(state, this.#now());
     this.#settings.render(state);
     this.#sheet.update(state);
+  }
+
+  /**
+   * Before the first snapshot a view has nothing true to show ("No automations yet.", an empty
+   * location form that would save as no location), so until then only "Connecting…" shows.
+   */
+  #showViews(shown) {
+    for (const view of [this.#home, this.#automations, this.#settings]) view.element.hidden = !shown;
   }
 
   /** Screens are built once and only hidden, so each keeps its scroll and anything typed in it. */
@@ -151,6 +167,33 @@ export class App {
       this.#screens[index].hidden = !selected;
     });
   }
+
+  /**
+   * A tab press also puts its screen in the address, so a reload stays on it. The history entry
+   * is replaced, not added to: Back leaves the page instead of walking back through the tabs.
+   */
+  #chooseScreen(tab) {
+    this.#showScreen(tab);
+    const { history, location } = this.#window;
+    history.replaceState(history.state, '', addressOfScreen(tab.dataset.screen, location));
+  }
+
+  /**
+   * Shows the screen the address names, when the page opens and when a link or Back changes the
+   * fragment. A name that is no screen's, or the screen already showing, changes nothing. A sheet
+   * belongs to the screen it was opened from, so it closes first, and focus that was on the
+   * screen being hidden goes to the tab of the new one instead of nowhere.
+   */
+  #showAddressedScreen = () => {
+    const name = screenOfHash(this.#window.location.hash);
+    const tab = this.#tabs.find((each) => each.dataset.screen === name);
+    if (!tab || tab.getAttribute('aria-current') === 'page') return;
+    this.#sheet.close();
+    const leaving = this.#screens.find((screen) => !screen.hidden);
+    const hadFocus = leaving.contains(this.#window.document.activeElement);
+    this.#showScreen(tab);
+    if (hadFocus) tab.focus();
+  };
 
   /** Sends one Action. A target that did not take it is a failure the person should hear about. */
   async #send(api, { kind, id }, change) {

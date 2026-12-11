@@ -1,0 +1,227 @@
+import Foundation
+import Observation
+import os
+
+/// An error shown at the bottom of the screen for a few seconds.
+struct ToastMessage: Equatable, Identifiable {
+    let id: Int
+    var text: String
+}
+
+/// The live state of one server and the only way the screens change it. State comes from the
+/// event stream alone; a command is shown at once, held against the server's slower echo, and
+/// sent through the queue.
+@Observable
+final class LiveStore {
+    /// How long to wait before opening a dropped stream again (`RETRY_MS` in public/js/live-state.js).
+    static let retryDelay: Duration = .seconds(5)
+    /// How long an error stays up unless tapped away (public/js/toast.js).
+    static let toastDuration: Duration = .seconds(4)
+
+    let address: ServerAddress
+    /// What the server last sent. Nil until the first snapshot: then only "Connecting…" shows.
+    private(set) var snapshot: Snapshot?
+    /// The stream dropped and is being retried. What was last known stays on screen.
+    private(set) var offline = false
+    private(set) var toast: ToastMessage?
+
+    private var holds = HoldBook()
+
+    @ObservationIgnored private let client: APIClient
+    @ObservationIgnored private let source: EventSource
+    @ObservationIgnored private let retryDelay: Duration
+    @ObservationIgnored private let gaps: CommandQueue.Gaps
+    @ObservationIgnored private let log = Logger(subsystem: "hueathome", category: "store")
+    @ObservationIgnored private var listening: Task<Void, Never>?
+    @ObservationIgnored private var expiry: Task<Void, Never>?
+    @ObservationIgnored private var toastTimer: Task<Void, Never>?
+    @ObservationIgnored private var toastCount = 0
+    @ObservationIgnored private lazy var queue = CommandQueue(
+        send: { [weak self] target, change in try await self?.send(change, to: target) },
+        gaps: gaps,
+        onError: { [weak self] error in self?.fail(error) })
+
+    init(
+        address: ServerAddress, client: APIClient? = nil, source: EventSource? = nil,
+        retryDelay: Duration = LiveStore.retryDelay, gaps: CommandQueue.Gaps = CommandQueue.Gaps()
+    ) {
+        self.address = address
+        self.client = client ?? APIClient(address: address)
+        self.source = source ?? LiveEventSource.make()
+        self.retryDelay = retryDelay
+        self.gaps = gaps
+    }
+
+    // ---- what the screens draw ----
+
+    /// The snapshot with what the person just set laid over it.
+    var shown: Snapshot? {
+        guard let snapshot else { return nil }
+        return Display.snapshot(snapshot, holds: holds, at: Date())
+    }
+
+    /// A light, room, zone or `all` as the screen shows it, or nil when it is gone.
+    func target(_ ref: TargetRef) -> ResolvedTarget? {
+        guard let shown else { return nil }
+        return Display.target(ref, in: shown, holds: holds, at: Date())
+    }
+
+    // ---- the stream ----
+
+    /// Opens the stream and keeps it open, trying again after a drop. Each connection starts
+    /// with a snapshot, so opening it is also how the app catches up after being away.
+    func start() {
+        guard listening == nil else { return }
+        listening = Task { [weak self, source, address, retryDelay] in
+            while !Task.isCancelled {
+                do {
+                    for try await event in source(address) { self?.take(event) }
+                } catch {}
+                if Task.isCancelled { return }
+                self?.lost()
+                try? await Task.sleep(for: retryDelay)
+            }
+        }
+    }
+
+    /// Closes the stream, as when the app leaves the screen.
+    func stop() {
+        listening?.cancel()
+        listening = nil
+    }
+
+    private func take(_ event: ServerSentEvent) {
+        let data = Data(event.data.utf8)
+        switch event.name {
+        case "state":
+            guard let fresh = try? JSONDecoder().decode(Snapshot.self, from: data) else {
+                log.error("Could not read the snapshot")
+                return
+            }
+            if offline || snapshot == nil { log.info("Event stream connected") }
+            snapshot = fresh
+            offline = false
+        case "change":
+            // A change means nothing without the snapshot it changes.
+            guard snapshot != nil, let change = try? JSONDecoder().decode(DocumentChange.self, from: data) else { return }
+            snapshot?.apply(change)
+        default:
+            break
+        }
+    }
+
+    private func lost() {
+        if !offline { log.warning("Event stream lost") }
+        offline = true
+    }
+
+    // ---- commands ----
+
+    /// Sets values on a light, a room, a zone or every light. `on` is never implied by the
+    /// server, so a change to something that shows off switches it on as well.
+    func set(_ change: Change, on ref: TargetRef) {
+        guard let shown, let target = Display.target(ref, in: shown, holds: holds, at: Date()) else { return }
+        let full = ChangeRules.withPower(change, isOn: ChangeRules.reaches(change, target))
+        hold(Display.holds(for: full, to: ref, in: shown))
+        queue.push(full, to: ref)
+    }
+
+    func allOff() {
+        set(["on": false], on: .all)
+    }
+
+    /// Ends the moving colours of a room, a zone or every light, leaving power as it is.
+    func stopLoops(in ref: TargetRef) {
+        guard let shown, let target = Targets.resolve(ref, in: shown) else { return }
+        let stop: Change = ["loop": .null]
+        hold(Dictionary(uniqueKeysWithValues: target.members.map { (TargetRef.device($0.id), stop) }))
+        queue.push(stop, to: ref)
+    }
+
+    /// Recalls a scene. Nothing is shown ahead of the lights: they report as they change.
+    func recall(_ scene: LightScene) async {
+        do {
+            let results = try await client.recall(sceneID: scene.id)
+            if let failed = firstFailure(in: results, toGroup: true) {
+                show(failed.error?.message ?? "A light did not take the scene.")
+            }
+        } catch is CancellationError {
+        } catch {
+            show(error.localizedDescription)
+        }
+    }
+
+    /// Saves how a room, a zone or every light looks now. Throws with text to show by the name.
+    func saveScene(named name: String, for ref: TargetRef) async throws {
+        let words = name.split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else {
+            throw ServerError(code: "bad_request", message: "Give the scene a name, such as Reading.")
+        }
+        try await client.saveScene(named: words.joined(separator: " "), groupID: ref.id)
+    }
+
+    private func send(_ change: Change, to ref: TargetRef) async throws {
+        let results = try await client.send(change, to: ref)
+        guard let failed = firstFailure(in: results, toGroup: ref.kind == .group) else { return }
+        throw ServerError(
+            code: failed.error?.code ?? "failed", message: failed.error?.message ?? "A light did not take the change.")
+    }
+
+    /// The first entry that failed in a way the person cannot already see. A light shown as
+    /// unreachable is expected not to answer a room's command: the others still changed.
+    private func firstFailure(in results: [ActionResult], toGroup: Bool) -> ActionResult? {
+        results.first { result in
+            guard !result.ok else { return false }
+            guard toGroup, result.error?.code == "device_unreachable", let id = result.device else { return true }
+            return snapshot?.devices.first { $0.id == id }?.reachable != false
+        }
+    }
+
+    /// After a failure the truth shows at once: nothing the person set is kept on screen.
+    private func fail(_ error: Error) {
+        if error is CancellationError { return }
+        log.warning("Command failed: \(error.localizedDescription, privacy: .public)")
+        holds.releaseAll()
+        expiry?.cancel()
+        show(error.localizedDescription)
+    }
+
+    // ---- holds ----
+
+    private func hold(_ changes: [TargetRef: Change]) {
+        let until = Date().addingTimeInterval(HoldBook.duration)
+        for (target, change) in changes { holds.hold(change, for: target, until: until) }
+        scheduleExpiry()
+    }
+
+    /// Wakes when the next hold runs out, so the screen goes back to what the server says.
+    private func scheduleExpiry() {
+        expiry?.cancel()
+        guard let next = holds.nextExpiry else { return }
+        let wait = max(0, next.timeIntervalSinceNow) + 0.001
+        expiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self else { return }
+            self.holds.prune(at: Date())
+            self.scheduleExpiry()
+        }
+    }
+
+    // ---- the toast ----
+
+    func show(_ text: String) {
+        toastCount += 1
+        toast = ToastMessage(id: toastCount, text: text)
+        toastTimer?.cancel()
+        toastTimer = Task { [weak self] in
+            try? await Task.sleep(for: Self.toastDuration)
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
+        }
+    }
+
+    func dismissToast() {
+        toastTimer?.cancel()
+        toast = nil
+    }
+}

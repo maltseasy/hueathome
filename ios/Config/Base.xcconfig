@@ -1,0 +1,9 @@
+// Settings shared by every build. Who signs the app is yours, not the repo's: copy
+// Local.xcconfig.example to Local.xcconfig (git ignores it) and fill it in.
+ALWAYS_SEARCH_USER_PATHS = NO
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+BUNDLE_ID_PREFIX = com.example
+
+// Last, so what Local.xcconfig sets wins. The "?" keeps a missing file from being an error.
+#include? "Local.xcconfig"

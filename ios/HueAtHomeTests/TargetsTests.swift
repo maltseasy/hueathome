@@ -1,0 +1,134 @@
+import Foundation
+import Testing
+@testable import HueAtHome
+
+struct TargetsTests {
+    private func room(_ ids: [String], id: String = "g", type: String = "room") -> LightGroup {
+        LightGroup(id: id, name: "Room", type: type, deviceIds: ids)
+    }
+
+    // ---- what a group shows ----
+
+    @Test func aGroupIsOnWhenAnyMemberIsLit() {
+        #expect(Targets.groupState([.light("a", on: false), .light("b", on: true)]).on)
+        #expect(!Targets.groupState([.light("a", on: false), .light("b", on: false)]).on)
+    }
+
+    @Test func anUnreachableMemberThatReportsOnDoesNotLightTheGroup() {
+        #expect(!Targets.groupState([.light("a", on: true, reachable: false)]).on)
+    }
+
+    @Test func aGroupShowsTheMeanBrightnessOfItsLitMembers() {
+        let state = Targets.groupState([.light("a", brightness: 35), .light("b", brightness: 70), .light("c", on: false, brightness: 100)])
+        #expect(state.brightness == 53)
+    }
+
+    @Test func withNothingLitAGroupShowsTheMeanOfEveryMember() {
+        let state = Targets.groupState([.light("a", on: false, brightness: 20), .light("b", on: false, brightness: 61)])
+        #expect(state.brightness == 41)
+    }
+
+    @Test func membersWithoutABrightnessAreLeftOutOfTheMean() {
+        let state = Targets.groupState([.light("a", brightness: 30), .plug("p", on: true)])
+        #expect(state.on && state.brightness == 30)
+        #expect(Targets.groupState([.plug("p", on: true)]).brightness == nil)
+    }
+
+    @Test func aGroupShowsTheColourOfItsFirstLitMemberThatHasOne() {
+        let members: [Device] = [
+            .light("a", on: false, color: "#111111"), .plug("p", on: true), .light("b", color: "#ff0000"),
+            .light("c", color: "#00ff00"),
+        ]
+        #expect(Targets.groupState(members).color == "#ff0000")
+    }
+
+    @Test func aGroupIsLoopingWhileAMemberPlaysALoop() {
+        let loop: JSONValue = .object(["colors": .array(["#ff0000", "#00ff00"]), "periodMs": 5000])
+        #expect(Targets.groupState([.light("a"), .light("b", extra: ["loop": loop])]).looping)
+        #expect(!Targets.groupState([.light("a", extra: ["loop": .null])]).looping)
+    }
+
+    @Test func anEmptyGroupIsOffWithNoBrightness() {
+        #expect(Targets.groupState([]) == GroupState())
+    }
+
+    // ---- resolving a target ----
+
+    @Test func aGroupResolvesToItsMembersInNameOrder() throws {
+        let snapshot = Snapshot(
+            devices: [.light("z", name: "Zed"), .light("a", name: "alpha"), .light("m", name: "Mid"), .light("x", name: "Elsewhere")],
+            groups: [room(["z", "a", "m", "gone"])])
+        let target = try #require(Targets.resolve(.group("g"), in: snapshot))
+        #expect(target.members.map(\.name) == ["alpha", "Mid", "Zed"])
+        #expect(target.name == "Room" && target.lit && target.reachable)
+    }
+
+    @Test func allIsEveryLightWithoutAParentAndNeverAPlug() throws {
+        var part = Device.light("part", name: "Ring")
+        part.parent = "lamp"
+        let snapshot = Snapshot(devices: [.light("lamp", name: "Lamp"), part, .plug("p", on: true), .light("b", name: "Bulb")])
+        let target = try #require(Targets.resolve(.all, in: snapshot))
+        #expect(target.members.map(\.id) == ["b", "lamp"])
+        #expect(target.name == "All lights")
+    }
+
+    @Test func aGroupOrDeviceThatIsGoneResolvesToNothing() {
+        let snapshot = Snapshot(devices: [.light("a")])
+        #expect(Targets.resolve(.group("nope"), in: snapshot) == nil)
+        #expect(Targets.resolve(.device("nope"), in: snapshot) == nil)
+    }
+
+    @Test func aGroupIsUnreachableOnlyWhenEveryMemberIs() throws {
+        let snapshot = Snapshot(
+            devices: [.light("a", reachable: false), .light("b", reachable: false), .light("c")],
+            groups: [room(["a", "b"]), room(["a", "c"], id: "h")])
+        #expect(try #require(Targets.resolve(.group("g"), in: snapshot)).reachable == false)
+        #expect(try #require(Targets.resolve(.group("h"), in: snapshot)).reachable)
+    }
+
+    @Test func aDeviceResolvesWithItsPartsAndAPartIsLitOnlyWhileItsLampIs() throws {
+        var ring = Device.light("ring", name: "Ring")
+        ring.parent = "lamp"
+        var beam = Device.light("beam", name: "Beam")
+        beam.parent = "lamp"
+        let snapshot = Snapshot(devices: [.light("lamp", name: "Lamp", on: false), ring, beam])
+        let lamp = try #require(Targets.resolve(.device("lamp"), in: snapshot))
+        #expect(lamp.parts.map(\.name) == ["Beam", "Ring"])
+        #expect(try #require(Targets.resolve(.device("ring"), in: snapshot)).lit == false)
+    }
+
+    // ---- a group's capabilities ----
+
+    @Test func aGroupCanDoWhateverAnyMemberCan() {
+        let union = Targets.union([
+            ["on": Capability(type: "boolean"), "kelvin": Capability(type: "number", min: 2200, max: 6500, unit: "K")],
+            [
+                "on": Capability(type: "boolean"), "kelvin": Capability(type: "number", min: 2000, max: 4000, unit: "K"),
+                "color": Capability(type: "color", access: "r"), "effect": Capability(type: "enum", values: ["none", "candle"]),
+            ],
+            ["color": Capability(type: "color"), "effect": Capability(type: "enum", values: ["none", "fire"], assumed: true)],
+        ])
+        #expect(union["kelvin"]?.min == 2000 && union["kelvin"]?.max == 6500)
+        #expect(union["color"].isWritable)
+        #expect(union["effect"]?.values == ["none", "candle", "fire"])
+        #expect(union["effect"]?.assumed == true)
+        #expect(union["brightness"] == nil)
+    }
+
+    @Test func aColourNoMemberCanSetStaysReadOnlyForTheGroup() {
+        let union = Targets.union([["color": Capability(type: "color", access: "r")], ["color": Capability(type: "color", access: "r")]])
+        #expect(!union["color"].isWritable)
+    }
+
+    // ---- the demo home ----
+
+    @Test func theDemoBedroomShowsAllThreeLightsOn() throws {
+        let snapshot = try Fixtures.snapshot()
+        let bedroom = try #require(snapshot.groups.first { $0.name == "Bedroom" })
+        let target = try #require(Targets.resolve(.group(bedroom.id), in: snapshot))
+        #expect(target.members.map(\.name) == ["Bedside left", "Bedside right", "Reading light"])
+        #expect(target.lit)
+        #expect(target.state.brightness == 47)
+        #expect(target.capabilities["effect"]?.values?.contains("candle") == true)
+    }
+}

@@ -2,6 +2,7 @@
 
 Self-hosted home lighting control: a Node server on the home Mac talks to devices on the LAN
 (Philips Hue today, other brands later) and serves a web page that any device on the tailnet can open.
+`ios/` is a small iPhone app over the same API.
 Hobby project: keep it lean. Zero runtime dependencies; dev dependencies are only ESLint, Prettier and jsdom.
 
 ## Commands
@@ -14,6 +15,10 @@ Hobby project: keep it lean. Zero runtime dependencies; dev dependencies are onl
 | `npm test`                | Tests only (`node --test "test/**/*.test.js"`). One file: `node --test test/ui/states.test.js`.                           |
 | `npm run format`          | Apply Prettier.                                                                                                           |
 | `npm run service:install` | Run as a macOS login service (launchd); also `service:status`, `service:uninstall`. Logs: `~/Library/Logs/hueathome.log`. |
+
+The iPhone app's tests are not part of `npm run check`. Run them when `ios/` or what it relies on
+(`/api/v1`, the page's `#automations` and `#settings` addresses) changes, with `npm run demo` running:
+`xcodebuild test -project ios/HueAtHome.xcodeproj -scheme HueAtHome -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ios/build`
 
 ## Layout
 
@@ -59,6 +64,7 @@ src/                     server (Node, ES modules)
     bridge-text.js       what a device sends back, cut and checked before it is saved, shown or logged
 public/                  the web page (plain ES modules, no build step)
   js/app.js              App: the live state from the event stream, the Home, Automations and Settings tabs, the sheet
+  js/screen-address.js   pure: a tab's address is its URL fragment (/#automations, /#settings); Home is the bare address
   js/home-view.js, settings-view.js   the two screens
   js/sheet.js            the one sheet (role=dialog, not <dialog>): focus, inert, Escape, drill in and back
   js/light-sheet.js      a device, room or `all` in the sheet; color-panel.js (Colour/White, gradient stops),
@@ -77,6 +83,14 @@ test/unit                pure logic          test/integration   real server + Fa
 test/ui                  the page in jsdom   test/support       fakes and helpers
 scripts/demo.js          demo server
 scripts/service.js       install/remove the macOS login service (the launchd logic is login-service.js)
+ios/                     the iPhone app (SwiftUI, Swift 6, iOS 18+): Home is native, the rest opens the page inside it
+  HueAtHome/Model        pure: the snapshot and its changes, targets, colour, slider and tint maths
+  HueAtHome/Net          the server's address, APIClient, Server-Sent Events (EventSource)
+  HueAtHome/State        LiveStore (live state, held values, toasts), CommandQueue, what Home and the sheet show
+  HueAtHome/UI           Theme, the finger-first touch recogniser and bar; Shell (setup, Settings, the page), Home, Sheet
+  HueAtHomeTests         Swift Testing: pure logic, and the store against a stub server
+  HueAtHomeUITests       XCTest in the Simulator against `npm run demo`
+  Config/                Base.xcconfig; Local.xcconfig (ignored) holds the owner's team id and bundle prefix
 ```
 
 ## Architecture rules
@@ -108,6 +122,13 @@ scripts/service.js       install/remove the macOS login service (the launchd log
   removing sits behind a confirm), never on a stray tap. No hover-only controls.
 - Private state uses `#private` fields. Non-obvious public methods and constants get a short JSDoc/comment
   that says _why_, not what.
+- **The iPhone app follows the page.** It shows what the page would show for the same snapshot and sends
+  the same changes (`public/js` is its reference), keeps the same finger-first rules, and holds nothing
+  but the server's address. What it does not draw itself it opens in the page, never a second copy.
+- **The app's code belongs to the main actor by default.** A closure a framework may call from another
+  thread (a dynamic `UIColor`, a `Shape`'s path) must be `@Sendable` and touch nothing isolated: SwiftUI
+  draws off the main thread while something animates, and a closure tied to the main actor stops the
+  app there. This rule exists because a theme colour did exactly that when a chip was tapped.
 
 ## Logging
 
@@ -128,6 +149,9 @@ Logging is a feature here: it is how problems on a headless home server get diag
   `interactions.test.js`). Adding a control or state without one is not done.
 - Server behaviour is tested end to end in `test/integration/` against `FakeBridge`; tests never contact
   a real bridge or the internet.
+- The iPhone app's rules are tested as pure logic and through `LiveStore` against a stub server
+  (`ios/HueAtHomeTests`); what a finger does is tested in the Simulator against the demo server
+  (`ios/HueAtHomeUITests`). A new control or screen there comes with one of each.
 - Test names are plain sentences describing behaviour. Assert on what a person would observe
   (text, values, requests sent), not on implementation details.
 - For visual changes, also run `npm run demo` and look at the page in Chrome at phone and desktop widths,

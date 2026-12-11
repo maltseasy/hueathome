@@ -1,0 +1,62 @@
+import Foundation
+@testable import HueAtHome
+
+/// What the demo server (`npm run demo`) sent on 2026-12-07, saved under Fixtures/.
+enum Fixtures {
+    private final class Anchor {}
+
+    static func data(_ name: String, _ ext: String) -> Data {
+        guard let url = Bundle(for: Anchor.self).url(forResource: name, withExtension: ext),
+            let data = try? Data(contentsOf: url)
+        else { fatalError("Missing fixture \(name).\(ext)") }
+        return data
+    }
+
+    /// `GET /api/v1/state`: 11 devices, 5 rooms and 2 zones.
+    static func snapshot() throws -> Snapshot {
+        try JSONDecoder().decode(Snapshot.self, from: data("state", "json"))
+    }
+
+    /// The first bytes of `GET /api/v1/events`: a snapshot, then three device changes.
+    static func eventStream() -> Data { data("events", "txt") }
+}
+
+/// Short ways to make documents for tests.
+extension Device {
+    static func light(
+        _ id: String, name: String? = nil, on: Bool = true, brightness: Int? = 50, color: String? = nil,
+        kelvin: Int? = nil, reachable: Bool = true, colorWritable: Bool = true, extra: Values = [:]
+    ) -> Device {
+        var capabilities: [String: Capability] = ["on": Capability(type: "boolean")]
+        var state: Values = ["on": .bool(on)]
+        if let brightness {
+            capabilities["brightness"] = Capability(type: "number", min: 1, max: 100, unit: "%")
+            state["brightness"] = .number(Double(brightness))
+        }
+        if let color {
+            capabilities["color"] = Capability(type: "color", access: colorWritable ? nil : "r")
+            state["color"] = .string(color)
+        }
+        if let kelvin {
+            capabilities["kelvin"] = Capability(type: "number", min: 2000, max: 6500, unit: "K")
+            state["kelvin"] = .number(Double(kelvin))
+        }
+        state.merge(extra) { _, new in new }
+        return Device(id: id, name: name ?? id, reachable: reachable, capabilities: capabilities, state: state)
+    }
+
+    static func plug(_ id: String, name: String? = nil, on: Bool = false) -> Device {
+        Device(
+            id: id, name: name ?? id, kind: "plug", capabilities: ["on": Capability(type: "boolean")],
+            state: ["on": .bool(on)])
+    }
+}
+
+extension Snapshot {
+    init(devices: [Device], groups: [LightGroup] = [], scenes: [LightScene] = []) {
+        self.init()
+        self.devices = devices
+        self.groups = groups
+        self.scenes = scenes
+    }
+}

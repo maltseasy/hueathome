@@ -56,6 +56,9 @@ prints the exact addresses when it starts). The first time, type the bridge's IP
 shows it in its settings, with your bridge's details), press the link button on the bridge and tap
 **Pair**.
 
+Each tab has its own address: add `#automations` or `#settings` to open the page on that tab, and a
+reload stays on the tab you were on.
+
 If the router later gives the bridge a new address, the page says it can't reach the bridge: type the new
 address there and tap **Use this address**. The server checks that the bridge at that address is the
 one it paired with and keeps using its key, so there is no button to press. (A pairing made by an older
@@ -133,12 +136,62 @@ The service runs with the `PORT`, `HOST`, `DATA_DIR` and `LOG_LEVEL` given to th
 `HOST=100.x.y.z npm run service:install`. Every install starts afresh, so give them again each time you
 run it: a setting you leave out goes back to its default.
 
+## iPhone app
+
+`ios/` holds a small native app for an iPhone on your tailnet. Home is native: the summary and
+**All off**, rooms, zones and tiles with power and brightness, scene chips with **Save scene** and
+**Stop**, and the sheet behind **…** with brightness, the colour wheel, white and a room's **Lights
+to change** chips. Everything else stays in the web page, which the app opens inside itself:
+**Automations** and **Rooms, lights and bridges** from the gear, and **More in the web page** at the
+foot of a sheet for loops, gradients, names and a room's scenes.
+
+It is not in the App Store: you build it on a Mac and put it on your own iPhone. You need Xcode 27 or
+newer, an iPhone on iOS 18 or newer with Tailscale on, and an Apple Account (a free one will do).
+
+1. In Xcode, open **Settings › Apple Accounts**, add your Apple Account, then **Manage
+   Certificates… › + › Apple Development**.
+2. Find your team id: the ten letters and digits after `OU=` in
+
+   ```sh
+   security find-certificate -c "Apple Development" -p | openssl x509 -noout -subject
+   ```
+
+3. Tell the build who signs the app. Copy the example and put your team id and a prefix of your own
+   in the copy, which git ignores:
+
+   ```sh
+   cp ios/Config/Local.xcconfig.example ios/Config/Local.xcconfig
+   ```
+
+4. Connect the iPhone by cable and unlock it. Open `ios/HueAtHome.xcodeproj`, choose the iPhone at the
+   top of the window and press **Run**. The first time, the iPhone asks to trust this Mac and to turn
+   on **Developer Mode** (Settings › Privacy & Security), and with a free account to trust your
+   certificate as well (Settings › General › VPN & Device Management).
+5. In the app, type the name or address of the computer that runs the server, as Tailscale shows it
+   (for example `mac-mini`), and tap **Connect**.
+
+Installed with a free Apple Account the app stops opening after 7 days: run it from Xcode again to
+renew it. With a paid developer membership it lasts a year.
+
+The app keeps one thing on the phone, the server's address, and talks only to that address. Like the
+page it uses plain HTTP, so it switches off iOS's rule against unencrypted connections for itself;
+there is no key or login to keep, because the server has none.
+
 ## Develop
 
 ```sh
 npm install      # dev tools only; the server itself has no dependencies
 npm run demo     # the page against a fake bridge, on http://localhost:8788
 npm run check    # lint, format check and tests
+```
+
+The iPhone app has its own tests, which run in the Simulator. Its UI tests drive the app against the
+demo server and skip themselves when it is not running:
+
+```sh
+npm run demo     # in another terminal
+xcodebuild test -project ios/HueAtHome.xcodeproj -scheme HueAtHome \
+  -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ios/build
 ```
 
 The dev tools need a newer Node.js than the server does: 22.22.2 or later in the 22 line, 24.15 or
