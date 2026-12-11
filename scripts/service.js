@@ -1,7 +1,8 @@
 // Runs the server as a macOS login service (launchd): `npm run service:install` / `service:uninstall`.
 // An install builds the page and restarts the server. With a Zigbee stick it also runs Zigbee2MQTT on it, as
 // a service of its own that an install leaves running. It keeps the stick of the last install unless
-// ZIGBEE_PORT is given (empty: no stick).
+// ZIGBEE_PORT is given: its address, `auto` for a stick Zigbee2MQTT can find by itself (macOS names one
+// after the USB port it is in, so an address is good until it is moved), or empty for no stick.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -104,8 +105,9 @@ if (process.argv[2] === 'uninstall') {
   }
   console.log('Removed the login service.');
 } else {
-  const last = /<key>ZIGBEE2MQTT_CONFIG_SERIAL_PORT<\/key>\s*<string>([^<]*)</.exec(read(plist(ZIGBEE)));
-  const stick = process.env.ZIGBEE_PORT ?? last?.[1] ?? '';
+  const last = read(plist(ZIGBEE));
+  const port = /<key>ZIGBEE2MQTT_CONFIG_SERIAL_PORT<\/key>\s*<string>([^<]*)</.exec(last)?.[1];
+  const stick = process.env.ZIGBEE_PORT ?? port ?? (last && 'auto');
   const env = { KEEP_AWAKE: '1', ...(stick ? { MQTT_URL } : {}) };
   for (const key of ['PORT', 'HOST', 'DATA_DIR', 'LOG_LEVEL'])
     if (process.env[key]) env[key] = process.env[key];
@@ -118,7 +120,8 @@ if (process.argv[2] === 'uninstall') {
     const folder = path.join(data, 'zigbee2mqtt');
     settle(folder);
     const program = [node, path.join(root, 'node_modules/zigbee2mqtt/index.js')];
-    const settings = { ZIGBEE2MQTT_DATA: folder, ZIGBEE2MQTT_CONFIG_SERIAL_PORT: stick };
+    const settings = { ZIGBEE2MQTT_DATA: folder };
+    if (stick !== 'auto') settings.ZIGBEE2MQTT_CONFIG_SERIAL_PORT = stick;
     // Started outside any git repository: inside one it takes itself for a checkout and tries to rebuild.
     install(ZIGBEE, program, settings, '/', logs('hueathome-zigbee2mqtt'), true);
   } else {
@@ -126,6 +129,6 @@ if (process.argv[2] === 'uninstall') {
     fs.rmSync(plist(ZIGBEE), { force: true });
   }
   install(SERVER, [node, path.join(root, 'src/main.js')], env, root, logs('hueathome'));
-  const zigbee = stick ? ` and Zigbee2MQTT on the stick at ${stick}` : '';
+  const zigbee = stick ? ` and Zigbee2MQTT on the stick (${stick})` : '';
   console.log(`Installed with ${node}${zigbee}. Log: ${logs('hueathome')}`);
 }

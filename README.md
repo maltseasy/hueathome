@@ -32,16 +32,17 @@ npm run service:uninstall
 The log is `~/Library/Logs/hueathome.log`. macOS asks once whether Node may find devices on the local
 network: allow it, or the bridge and lamps are never found.
 
-With a Zigbee stick, the first install names its serial port, and needs an MQTT broker on this Mac:
+With a Zigbee stick, the first install asks for it, and needs an MQTT broker on this Mac:
 
 ```sh
 brew install mosquitto
 printf 'listener 1883 127.0.0.1\nallow_anonymous true\n' > "$(brew --prefix)/etc/mosquitto/mosquitto.conf"
 brew services start mosquitto
-ZIGBEE_PORT=/dev/cu.usbserial-… npm run service:install
+ZIGBEE_PORT=auto npm run service:install
 ```
 
-That runs Zigbee2MQTT on the stick as a second login service, which later installs leave running. It
+That runs Zigbee2MQTT on the stick as a second login service, which later installs leave running (a stick
+it does not find by itself needs its address: `ZIGBEE_PORT=/dev/cu.usbserial-…`). It
 keeps the Zigbee network (its key, its devices) in `data/zigbee2mqtt/`, logs to `data/zigbee2mqtt/log/`, and
 has a page of its own on http://127.0.0.1:8088 for what a single device can be set to, firmware updates and
 the map of the network.
