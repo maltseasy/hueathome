@@ -97,6 +97,7 @@ export function goveeDriver({ config, save, log, net = NET }) {
       ...base,
       nativeId: lamp.device,
       address: `govee:${lamp.device}`,
+      model: `Govee ${lamp.sku}`,
       parent: null,
       name,
       capabilities,

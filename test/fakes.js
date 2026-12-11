@@ -60,6 +60,7 @@ function resources(lights) {
     },
     {
       ...{ id: `device-${id}`, type: 'device', metadata: { name } },
+      product_data: { product_name: 'Hue color lamp', model_id: 'LCT015' },
       services: [
         { rid: id, rtype: 'light' },
         { rid: `zigbee-${id}`, rtype: 'zigbee_connectivity' },

@@ -108,6 +108,7 @@ export function hueDriver({ config, save, log }) {
       address: /^[0-9a-f]{16}$/.test(mac) ? `zigbee:${mac}` : null,
       name: owner.metadata?.name ?? light.metadata?.name ?? 'Light',
       kind: light.dimming ? 'light' : 'plug',
+      model: [owner.product_data?.product_name, owner.product_data?.model_id].filter(Boolean).join(' · '),
       parent: null,
       reachable: link ? link.status === 'connected' : true,
       capabilities,

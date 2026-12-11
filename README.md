@@ -84,6 +84,9 @@ The page uses `/api/v1`, and so can anything else on the network.
 off answers 409 unless the change says `on`; in a group such lights are left alone. Errors are
 `{error: {code, message, field?}}`.
 
+A device says which one it is: `model`, its make and model (`null` if unknown), and `address`, its hardware
+address.
+
 A room may carry `presence: {on, from, to, offAfterMs}`: `on` switches the room on when its sensor (a
 device of `kind: "sensor"` among its `deviceIds`) sees someone, between `from` and `to` (`"HH:MM"`, or
 both `null` for always); `offAfterMs` switches it off after that long without anyone (`null` for never).

@@ -83,7 +83,8 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     const known = devices.get(id);
     const device =
       known?.topic === topic ? known : { topic, values: {}, away: false, waiting: [], quietUntil: 0 };
-    devices.set(id, Object.assign(device, { capabilities, colour, name, kind }));
+    const made = definition ? `${definition.vendor} ${definition.model}` : model;
+    devices.set(id, Object.assign(device, { capabilities, colour, name, kind, model: made }));
     if (device === known) return;
     if (known) client.unsubscribe(topics(known)); // renamed in Zigbee2MQTT
     client.subscribe(topics(device));
@@ -141,10 +142,9 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
       if (capabilities.illuminance) state.illuminance = values.illuminance ?? null;
     }
     const address = `zigbee:${id.replace(/^0x/, '').toLowerCase()}`;
-    const { name, kind } = device;
-    report([
-      { nativeId: id, address, name, kind, parent: null, reachable: !device.away, capabilities, state },
-    ]);
+    const { name, kind, model } = device;
+    const reachable = !device.away;
+    report([{ nativeId: id, address, name, kind, model, parent: null, reachable, capabilities, state }]);
   }
 
   /** A device's own topic: all Zigbee2MQTT knows of it, sent after a command to it and whenever it reports. */

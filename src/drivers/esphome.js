@@ -37,6 +37,7 @@ export function esphomeDriver({ config, save, log }) {
         address: link.title ? `esphome:${link.title}/${id}` : null,
         name: light.name ?? id,
         kind: 'light',
+        model: `ESPHome ${link.title ?? host}`,
         parent: null,
         reachable: link.up,
         capabilities: dims ? { on: ON, brightness: PERCENT } : { on: ON },

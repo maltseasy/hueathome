@@ -45,9 +45,9 @@ export function createHome({ db, drivers, log, version }) {
     save();
   }
 
-  /** A device as the API serves it: without its driver's ids, with its live state. */
+  /** A device as the API serves it: without its driver's id, with its live state. */
   function serve(device) {
-    const { nativeId: _nativeId, address: _address, ...doc } = device;
+    const { nativeId: _nativeId, ...doc } = device;
     const { state = {}, reachable = false } = live.get(device.id) ?? {};
     return { ...doc, reachable: reachable && byDriver[device.integration]?.status().status === 'ok', state };
   }
@@ -78,7 +78,9 @@ export function createHome({ db, drivers, log, version }) {
         (d) => seen.parent && d.integration === driver.id && d.nativeId === seen.parent,
       );
       const { kind, nativeId, address, capabilities } = seen;
+      // What the device is, in its maker's words: shown so a person can tell which bulb this is.
       const stored = { kind, integration: driver.id, nativeId, address, parent: parent?.id ?? null };
+      stored.model = seen.model || null;
       Object.assign(device, stored, { capabilities });
       live.set(device.id, { state: seen.state, reachable: seen.reachable });
       emit('devices', device.id, serve(device));
