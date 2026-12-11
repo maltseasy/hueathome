@@ -16,6 +16,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "check": "eslint . && prettier --check . && npm test",
+    "demo": "node scripts/demo.js",
     "service:install": "node scripts/service.js install",
     "service:uninstall": "node scripts/service.js uninstall"
   },
