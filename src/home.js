@@ -27,6 +27,7 @@ export function createHome({ db, drivers, log, version, history }) {
   const said = new Map(); // what the event stream last said of each document
   const slots = new Map(); // device id -> the command on its way and the one waiting behind it
   const commanded = new Map(); // device id -> when a command was last sent to it
+  const answered = new Set(); // devices that have answered since the server started
   const save = () => db.write().catch((err) => log.error(err, 'Saving failed'));
 
   function find(type, id) {
@@ -135,14 +136,17 @@ export function createHome({ db, drivers, log, version, history }) {
 
   /** Keeps in the history what a device reports that changed by itself: no command from here made it. */
   function remember(device, before, seen) {
-    if (!before || !history) return; // first seen since the server started
+    const known = answered.has(device.id);
+    if (seen.reachable) answered.add(device.id);
+    if (!history || !before || !known) return; // what a device first says after a start is no news
     if (before.reachable !== seen.reachable)
       history.record(device.id, seen.reachable ? 'back' : 'away', null);
     if (Date.now() - (commanded.get(device.id) ?? 0) < SETTLE_MS) return;
+    const told = (key) => before.state[key] !== undefined; // a value it gives for the first time is no change
     const set = Object.fromEntries(
       Object.entries(seen.state ?? {}).filter(
         ([key, value]) =>
-          !READINGS.includes(key) && JSON.stringify(before.state[key]) !== JSON.stringify(value),
+          !READINGS.includes(key) && told(key) && JSON.stringify(before.state[key]) !== JSON.stringify(value),
       ),
     );
     if (Object.keys(set).length) history.record(device.id, 'changed', null, { set });
