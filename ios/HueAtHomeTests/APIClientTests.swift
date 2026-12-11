@@ -1,0 +1,184 @@
+import Foundation
+import Testing
+@testable import HueAtHome
+
+struct APIClientTests {
+    // ---- what is sent ----
+
+    @Test func aChangeForALightIsOneActionPostedAsJson() async throws {
+        let server = StubServer()
+        _ = try await server.client.send(["on": true, "brightness": 40], to: .device("desk"))
+
+        let request = try #require(server.requests.first)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.absoluteString == "http://mac-mini:8787/api/v1/actions")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        #expect(request.value(forHTTPHeaderField: "Origin") == nil)
+        #expect(
+            server.bodies == [
+                .object(["actions": .array([.object(["device": "desk", "set": .object(["on": true, "brightness": 40])])])])
+            ])
+    }
+
+    @Test func aChangeForARoomOrEveryLightNamesAGroup() async throws {
+        let server = StubServer()
+        _ = try await server.client.send(["on": false], to: .group("bedroom"))
+        _ = try await server.client.send(["on": false], to: .all)
+        #expect(
+            server.actions == [
+                .object(["group": "bedroom", "set": .object(["on": false])]),
+                .object(["group": "all", "set": .object(["on": false])]),
+            ])
+    }
+
+    @Test func endingALoopIsSentAsAJsonNull() async throws {
+        let server = StubServer()
+        _ = try await server.client.send(["loop": .null], to: .group("bedroom"))
+        let sent = String(decoding: try #require(server.requests.first?.httpBody), as: UTF8.self)
+        #expect(sent.contains(#""loop":null"#))
+    }
+
+    @Test func aSceneIsRecalledByItsId() async throws {
+        let server = StubServer()
+        _ = try await server.client.recall(sceneID: "evening")
+        #expect(server.actions == [.object(["scene": "evening"])])
+    }
+
+    @Test func savingASceneNamesItAndItsGroup() async throws {
+        let server = StubServer()
+        server.answer(#"{"id":"s1","name":"Reading","groupId":"bedroom"}"#, status: 201)
+        try await server.client.saveScene(named: "Reading", groupID: "bedroom")
+        #expect(server.paths == ["POST /api/v1/scenes"])
+        #expect(server.bodies == [.object(["name": "Reading", "groupId": "bedroom"])])
+    }
+
+    // ---- what comes back ----
+
+    @Test func theAnswerSaysWhichDevicesTookTheChange() async throws {
+        let server = StubServer()
+        server.answer(
+            #"{"results":[{"action":0,"device":"a","ok":true},{"action":0,"device":"b","ok":false,"error":{"code":"device_unreachable","message":"Hallway did not respond. Check that it has power."}}]}"#
+        )
+        let results = try await server.client.send(["on": true], to: .group("hall"))
+        #expect(results.map(\.ok) == [true, false])
+        #expect(results[1].device == "b")
+        #expect(results[1].error?.code == "device_unreachable")
+        #expect(results[1].error?.message == "Hallway did not respond. Check that it has power.")
+    }
+
+    @Test func anAnswerWithoutResultsIsASuccess() async throws {
+        let server = StubServer()
+        server.answer("{}")
+        #expect(try await server.client.send(["on": true], to: .device("a")).isEmpty)
+    }
+
+    @Test func theServersOwnMessageIsWhatAnErrorSays() async {
+        let server = StubServer()
+        server.answer(
+            #"{"error":{"code":"device_off","message":"Desk lamp is off. Switch it on first."},"results":[{"action":0,"device":"a","ok":false}]}"#,
+            status: 409)
+        await #expect(throws: ServerError(code: "device_off", message: "Desk lamp is off. Switch it on first.")) {
+            _ = try await server.client.send(["brightness": 40], to: .device("a"))
+        }
+    }
+
+    @Test func anErrorWithNoReadableBodySaysItsStatus() async {
+        let server = StubServer()
+        server.answer("<html>oops</html>", status: 500)
+        await #expect(throws: ServerError(code: "http_500", message: "Request failed (500)")) {
+            _ = try await server.client.recall(sceneID: "x")
+        }
+    }
+
+    @Test func noAnswerAtAllSaysToCheckThePhoneIsOnline() async {
+        let server = StubServer()
+        server.unreachable = true
+        await #expect(throws: ServerError.noAnswer) {
+            _ = try await server.client.send(["on": true], to: .device("a"))
+        }
+        #expect(ServerError.noAnswer.localizedDescription == "Can't reach the server. Check this device is online.")
+    }
+
+    // ---- checking an address ----
+
+    @Test func theHomeDocumentTellsTheServersVersion() async throws {
+        let server = StubServer()
+        server.answer(#"{"version":"0.1.0","timeZone":"Europe/London"}"#)
+        #expect(try await server.client.home().version == "0.1.0")
+        #expect(server.paths == ["GET /api/v1/home"])
+        #expect(server.requests.first?.httpBody == nil)
+    }
+
+    @Test func somethingElseAnsweringAtTheAddressIsNotTakenForTheServer() async {
+        let server = StubServer()
+        server.answer("<html>router</html>")
+        await #expect(throws: ServerError.self) { _ = try await server.client.home() }
+    }
+}
+
+struct AppSettingsTests {
+    private func emptyDefaults() throws -> UserDefaults {
+        let name = "hueathome.tests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    @Test func theAddressIsKeptBetweenLaunchesAndCanBeForgotten() throws {
+        let defaults = try emptyDefaults()
+        #expect(AppSettings(defaults: defaults).address == nil)
+
+        let address = try #require(ServerAddress(typed: "mac-mini"))
+        AppSettings(defaults: defaults).use(address)
+        #expect(AppSettings(defaults: defaults).address?.text == "http://mac-mini:8787")
+
+        AppSettings(defaults: defaults).forget()
+        #expect(AppSettings(defaults: defaults).address == nil)
+    }
+
+    @Test func aStoredAddressThatNoLongerReadsIsTreatedAsNone() throws {
+        let defaults = try emptyDefaults()
+        defaults.set("not an address", forKey: AppSettings.addressKey)
+        #expect(AppSettings(defaults: defaults).address == nil)
+    }
+
+    @Test func aTypedAddressIsKeptOnlyWhenTheServerAnswersThere() async throws {
+        let server = StubServer()
+        server.answer(#"{"version":"0.1.0"}"#)
+        let found = try await AddressCheck.find(" mac-mini ", transport: server.transport)
+        #expect(found.text == "http://mac-mini:8787")
+        #expect(server.paths == ["GET /api/v1/home"])
+    }
+
+    @Test func textThatIsNotAnAddressIsRefusedWithoutAsking() async {
+        let server = StubServer()
+        await #expect(throws: ServerError.self) { _ = try await AddressCheck.find("mac mini", transport: server.transport) }
+        #expect(server.requests.isEmpty)
+    }
+
+    @Test func anAddressNothingAnswersAtSaysWhatToCheck() async {
+        let server = StubServer()
+        server.unreachable = true
+        do {
+            _ = try await AddressCheck.find("mac-mini", transport: server.transport)
+            Issue.record("Expected the check to fail")
+        } catch {
+            #expect(
+                error.localizedDescription
+                    == "No answer from http://mac-mini:8787. Check that Tailscale is on and the server is running.")
+        }
+    }
+
+    @Test func theServersRefusalOfAnAddressIsShownAsItIs() async {
+        let server = StubServer()
+        server.answer(
+            #"{"error":{"code":"forbidden","message":"This address is not allowed. Use the Mac's name or IP address."}}"#,
+            status: 403)
+        do {
+            _ = try await AddressCheck.find("mac-mini.example.com", transport: server.transport)
+            Issue.record("Expected the check to fail")
+        } catch {
+            #expect(error.localizedDescription == "This address is not allowed. Use the Mac's name or IP address.")
+        }
+    }
+}

@@ -1,0 +1,109 @@
+import Foundation
+
+/// What a capability accepts, as the server describes it (docs/api.md, "Devices"). A `type` the app
+/// does not know is kept and simply gets no control.
+struct Capability: Decodable, Equatable {
+    var type: String
+    var min: Double?
+    var max: Double?
+    var unit: String?
+    var values: [String]?
+    /// `"r"` marks a value the server reports but a client may not set.
+    var access: String?
+    /// The device cannot report this value: what shows is what was last set here.
+    var assumed: Bool?
+
+    var isWritable: Bool { access != "r" }
+}
+
+extension Optional where Wrapped == Capability {
+    /// True when the capability exists and a client may set it.
+    var isWritable: Bool { self?.isWritable ?? false }
+}
+
+/// A capability name mapped to its value: a device's `state`, and what a Change sets.
+typealias Values = [String: JSONValue]
+
+extension Dictionary where Key == String, Value == JSONValue {
+    var on: Bool { self["on"]?.boolValue ?? false }
+    var brightness: Int? { self["brightness"]?.intValue }
+    var kelvin: Int? { self["kelvin"]?.intValue }
+    /// `"#rrggbb"`: the swatch of whatever the light shows, white included. Never computed here.
+    var color: String? { self["color"]?.stringValue }
+    var effect: String? { self["effect"]?.stringValue }
+    var gradient: [String]? {
+        guard let stops = self["gradient"]?.arrayValue else { return nil }
+        return stops.compactMap(\.stringValue)
+    }
+    /// The running loop, or nil while none runs. Only whether there is one matters to this app.
+    var loop: JSONValue? {
+        guard let loop = self["loop"], !loop.isNull else { return nil }
+        return loop
+    }
+}
+
+/// A light, plug or part of a lamp (docs/api.md, "Devices").
+struct Device: Decodable, Equatable, Identifiable {
+    let id: String
+    var name: String
+    /// `light`, `plug` or `other`.
+    var kind: String
+    /// The lamp this is a part of. Parts are reached through their lamp, never listed alone.
+    var parent: String?
+    var reachable: Bool
+    var capabilities: [String: Capability]
+    var state: Values
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, kind, parent, reachable, capabilities, state
+    }
+
+    init(
+        id: String, name: String, kind: String = "light", parent: String? = nil, reachable: Bool = true,
+        capabilities: [String: Capability] = [:], state: Values = [:]
+    ) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.parent = parent
+        self.reachable = reachable
+        self.capabilities = capabilities
+        self.state = state
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+        kind = try container.decodeIfPresent(String.self, forKey: .kind) ?? "other"
+        parent = try container.decodeIfPresent(String.self, forKey: .parent)
+        reachable = try container.decodeIfPresent(Bool.self, forKey: .reachable) ?? false
+        capabilities = try container.decodeIfPresent(Lossy<Capability>.self, forKey: .capabilities)?.values ?? [:]
+        state = try container.decodeIfPresent(Values.self, forKey: .state) ?? [:]
+    }
+
+    var isLight: Bool { kind == "light" }
+
+    /// A light counts as on only while it is reachable: an unreachable one may still report on.
+    var isLit: Bool { reachable && state.on }
+}
+
+/// A map whose entries are decoded one by one, dropping those that do not fit: the API may add a
+/// descriptor shape this build has never seen.
+struct Lossy<Element: Decodable>: Decodable {
+    var values: [String: Element] = [:]
+
+    private struct Key: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: Key.self)
+        for key in container.allKeys {
+            if let value = try? container.decode(Element.self, forKey: key) { values[key.stringValue] = value }
+        }
+    }
+}

@@ -96,6 +96,35 @@ A room may carry `presence: {on, from, to, offAfterMs}`: `on` switches the room 
 device of `kind: "sensor"` among its `deviceIds`) sees someone, between `from` and `to` (`"HH:MM"`, or
 both `null` for always); `offAfterMs` switches it off after that long without anyone (`null` for never).
 
+## iPhone app
+
+`ios/` holds a small native app for an iPhone on your tailnet. Home is native (rooms and tiles with power
+and brightness, and a sheet with brightness, colour and white); Automations and Settings open the web page
+inside the app. It was built before the page's rewrite and does not yet show what the page has gained since.
+
+It is not in the App Store: you build it on a Mac and put it on your own iPhone, with Xcode, an iPhone on
+iOS 18 or newer with Tailscale on, and an Apple Account (a free one will do).
+
+1. In Xcode, open **Settings › Apple Accounts**, add your Apple Account, then **Manage Certificates… › +
+   › Apple Development**.
+2. Find your team id: the ten letters and digits after `OU=` in
+
+   ```sh
+   security find-certificate -c "Apple Development" -p | openssl x509 -noout -subject
+   ```
+
+3. Copy the example and put your team id and a prefix of your own in the copy, which git ignores:
+   `cp ios/Config/Local.xcconfig.example ios/Config/Local.xcconfig`.
+4. Connect the iPhone by cable and unlock it. Open `ios/HueAtHome.xcodeproj`, choose the iPhone and press
+   **Run**. The first time, the iPhone asks to trust this Mac and to turn on **Developer Mode** (Settings ›
+   Privacy & Security), and with a free account to trust your certificate (Settings › General › VPN &
+   Device Management).
+5. In the app, type the name or address of the Mac that runs the server, as Tailscale shows it, and tap
+   **Connect**.
+
+Installed with a free Apple Account the app stops opening after 7 days: run it from Xcode again to renew
+it. The app keeps one thing on the phone, the server's address, and like the page it uses plain HTTP.
+
 ## Development
 
 ```sh

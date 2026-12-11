@@ -1,0 +1,121 @@
+import Foundation
+import Testing
+@testable import HueAtHome
+
+struct CommandQueueTests {
+    private let lamp = TargetRef.device("desk")
+    private let room = TargetRef.group("bedroom")
+
+    /// Records what a queue sends, and lets a test decide when each request and each gap ends.
+    private final class Wire {
+        var sent: [(target: TargetRef, change: Change)] = []
+        var slept: [Duration] = []
+        var errors: [String] = []
+        var failing = false
+        private var gates: [CheckedContinuation<Void, Never>] = []
+
+        struct Failed: LocalizedError {
+            var errorDescription: String? { "send failed" }
+        }
+
+        func queue(holdRequests: Bool = false) -> CommandQueue {
+            CommandQueue(
+                send: { [self] target, change in
+                    sent.append((target, change))
+                    if holdRequests { await withCheckedContinuation { gates.append($0) } }
+                    if failing { throw Failed() }
+                },
+                sleep: { [self] gap in slept.append(gap) },
+                onError: { [self] error in errors.append(error.localizedDescription) })
+        }
+
+        /// Lets the oldest request that is waiting finish.
+        func finishRequest() {
+            gates.removeFirst().resume()
+        }
+
+        var changes: [Change] { sent.map(\.change) }
+    }
+
+    /// Lets the queue's own task run until it has nothing more to do right now.
+    private func settle() async {
+        for _ in 0..<20 { await Task.yield() }
+    }
+
+    @Test func aSingleChangeIsSent() async {
+        let wire = Wire()
+        wire.queue().push(["on": true], to: lamp)
+        await settle()
+        #expect(wire.changes == [["on": true]])
+        #expect(wire.sent.first?.target == lamp)
+    }
+
+    @Test func changesMadeWhileARequestIsInFlightAreMergedIntoOneFollowUp() async {
+        let wire = Wire()
+        let queue = wire.queue(holdRequests: true)
+        queue.push(["brightness": 10], to: lamp)
+        await settle()
+        queue.push(["brightness": 20], to: lamp)
+        queue.push(["on": true], to: lamp)
+        queue.push(["brightness": 30], to: lamp)
+        await settle()
+        #expect(wire.changes == [["brightness": 10]])
+
+        wire.finishRequest()
+        await settle()
+        #expect(wire.changes == [["brightness": 10], ["brightness": 30, "on": true]])
+    }
+
+    @Test func aNewerColourSourceReplacesAnOlderOneBeforeEitherIsSent() async {
+        let wire = Wire()
+        let queue = wire.queue(holdRequests: true)
+        queue.push(["on": true], to: lamp)
+        await settle()
+        queue.push(["kelvin": 2700], to: lamp)
+        queue.push(["color": "#ff0000"], to: lamp)
+        wire.finishRequest()
+        await settle()
+        #expect(wire.changes.last == ["color": "#ff0000"])
+    }
+
+    @Test func differentTargetsDoNotWaitForEachOther() async {
+        let wire = Wire()
+        let queue = wire.queue(holdRequests: true)
+        queue.push(["on": true], to: lamp)
+        queue.push(["on": true], to: room)
+        await settle()
+        #expect(Set(wire.sent.map(\.target)) == [lamp, room])
+    }
+
+    @Test func roomsArePacedMoreSlowlyThanLights() async {
+        let wire = Wire()
+        let queue = wire.queue()
+        queue.push(["brightness": 1], to: lamp)
+        await settle()
+        queue.push(["brightness": 1], to: room)
+        await settle()
+        #expect(wire.slept == [.milliseconds(100), .milliseconds(500)])
+    }
+
+    @Test func aFailedSendIsReportedAndDoesNotBlockLaterChanges() async {
+        let wire = Wire()
+        wire.failing = true
+        let queue = wire.queue()
+        queue.push(["on": true], to: lamp)
+        await settle()
+        queue.push(["on": false], to: lamp)
+        await settle()
+        #expect(wire.errors == ["send failed", "send failed"])
+        #expect(wire.changes == [["on": true], ["on": false]])
+    }
+
+    @Test func aTargetThatWentQuietStartsAgainOnTheNextChange() async {
+        let wire = Wire()
+        let queue = wire.queue()
+        queue.push(["brightness": 5], to: lamp)
+        await settle()
+        queue.push(["brightness": 6], to: lamp)
+        await settle()
+        #expect(wire.changes == [["brightness": 5], ["brightness": 6]])
+    }
+}

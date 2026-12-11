@@ -2,7 +2,7 @@
 
 Home lighting on a Mac: a Node server talks to a Hue bridge, Govee LAN lamps, ESPHome boards and Zigbee
 bulbs (through Zigbee2MQTT, which owns the USB stick), and serves a React page to the tailnet and the home
-network. Hobby project.
+network. `ios/` is an iPhone app over the same `/api/v1`. Hobby project.
 
 **Keep it small, and use libraries.** The whole source is about 3,250 lines. Never hand-write what a
 library already does (HTTP, validation, storage, scheduling, colour, queues, UI components), and where a
@@ -43,7 +43,15 @@ src/drivers/esphome.js ESPHome boards by their web server: its event stream, and
 web/                 the page: React + Mantine, built by Vite. Home, Tile, LightSheet, Automations, Settings, look
 scripts/service.js   the launchd login services: the server, and Zigbee2MQTT with its first settings
 test/                the server against fakes (test/fakes.js): bridge, lamp, ESPHome board; Zigbee2MQTT is played
+ios/                 the iPhone app (SwiftUI, Swift 6, iOS 18+): Home native, the rest opens the page inside it
 ```
+
+The iPhone app was built on 2026-12-07, before the server and page were rewritten, and merged unchanged on
+2026-12-11: it still has scene chips and **Save scene** (the server has no scenes now), it opens the page
+on a tab by its address (`/#automations`, `/#settings`), and it does not show what the page has gained
+since (tiles to drag, ring segments). Its code belongs to the main actor by default; a closure a framework
+may call from another thread (a dynamic `UIColor`, a `Shape`'s path) must be `@Sendable` and touch nothing
+isolated, because SwiftUI draws off the main thread while something animates.
 
 ## Rules
 
@@ -83,7 +91,8 @@ Tests exist for reliability, not for a count: each one guards a way the lights c
 command to a device, a lost id, a merge that sends the wrong last value, a key in the log). A behaviour
 change that could break the lights comes with one; a bug fix starts with one that fails. Tests never
 contact real devices or bind the real Govee port. For a visual change, look at the page in a browser at
-phone and desktop widths, light and dark.
+phone and desktop widths, light and dark. The iPhone app's tests are not in `npm run check`:
+`xcodebuild test -project ios/HueAtHome.xcodeproj -scheme HueAtHome -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ios/build`.
 
 ## Repo hygiene and git
 

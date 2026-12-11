@@ -1,0 +1,113 @@
+import Foundation
+
+/// A failure with text fit to show as it is: the server's own message, or why there was none.
+struct ServerError: LocalizedError, Equatable {
+    /// The server's stable code (`device_off`, `forbidden`…), or one of this app's own.
+    var code: String
+    var message: String
+
+    var errorDescription: String? { message }
+
+    static let noAnswer = ServerError(code: "no_answer", message: "Can't reach the server. Check this device is online.")
+}
+
+/// One entry of what `POST /actions` answers: whether one device took the change.
+struct ActionResult: Decodable, Equatable {
+    var device: String?
+    var ok: Bool
+    var error: Failure?
+
+    struct Failure: Decodable, Equatable {
+        var code: String
+        var message: String
+    }
+}
+
+/// Sends one request and returns the body with its status. Tests pass their own.
+typealias Transport = (URLRequest) async throws -> (Data, HTTPURLResponse)
+
+/// The requests this app makes to `/api/v1` (docs/api.md). State never comes from here: it
+/// comes from the event stream alone.
+struct APIClient {
+    /// How long a command may take before the person is told it did not arrive. The server
+    /// answers a light that does not respond within a few seconds itself.
+    static let timeout: TimeInterval = 10
+
+    var address: ServerAddress
+    var transport: Transport = APIClient.urlSession()
+
+    /// The home document, which every server answers: used to check a typed address.
+    func home(timeout: TimeInterval = APIClient.timeout) async throws -> Home {
+        let data = try await request("GET", "/home", timeout: timeout)
+        guard let home = try? JSONDecoder().decode(Home.self, from: data) else {
+            throw ServerError(code: "not_hueathome", message: "Something answered at that address, but it is not hueathome.")
+        }
+        return home
+    }
+
+    /// One Change for one light, room, zone or `all`.
+    func send(_ change: Change, to target: TargetRef) async throws -> [ActionResult] {
+        try await act(.object([target.kind.rawValue: .string(target.id), "set": .object(change)]))
+    }
+
+    /// Recalls a scene.
+    func recall(sceneID: String) async throws -> [ActionResult] {
+        try await act(.object(["scene": .string(sceneID)]))
+    }
+
+    /// Saves how the lights of a room, a zone or `all` look now as a scene.
+    func saveScene(named name: String, groupID: String) async throws {
+        _ = try await request("POST", "/scenes", body: .object(["name": .string(name), "groupId": .string(groupID)]))
+    }
+
+    private struct Answer: Decodable {
+        var results: LossyList<ActionResult>?
+        var error: ActionResult.Failure?
+    }
+
+    private func act(_ action: JSONValue) async throws -> [ActionResult] {
+        let data = try await request("POST", "/actions", body: .object(["actions": .array([action])]))
+        return (try? JSONDecoder().decode(Answer.self, from: data))?.results?.items ?? []
+    }
+
+    private func request(_ method: String, _ path: String, body: JSONValue? = nil, timeout: TimeInterval = APIClient.timeout)
+        async throws -> Data
+    {
+        var request = URLRequest(url: address.api(path))
+        request.httpMethod = method
+        request.timeoutInterval = timeout
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        if let body {
+            // The server refuses a POST without this (415).
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(body)
+        }
+
+        let data: Data
+        let response: HTTPURLResponse
+        do {
+            (data, response) = try await transport(request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw ServerError.noAnswer
+        }
+        guard (200..<300).contains(response.statusCode) else {
+            let failure = (try? JSONDecoder().decode(Answer.self, from: data))?.error
+            throw ServerError(
+                code: failure?.code ?? "http_\(response.statusCode)",
+                message: failure?.message ?? "Request failed (\(response.statusCode))")
+        }
+        return data
+    }
+
+    static func urlSession(_ session: URLSession = .shared) -> Transport {
+        { request in
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+            return (data, http)
+        }
+    }
+}
