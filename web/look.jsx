@@ -2,7 +2,7 @@ import { isLightColor } from '@mantine/core';
 import { isLit } from './api.js';
 
 const WARM = '#ffc37a'; // a light that has no colour of its own
-const COOL = '#a9c7ff'; // a cold white, which as it is would not show on a pale page
+const COOL = '#cbdcff'; // a cold white, which as it is would not show on a pale page
 export const cx = (...names) => names.filter(Boolean).join(' ');
 
 /** The colours of the lights that are on, for what shows them: all of them, the first, and an ink to write on that. */
