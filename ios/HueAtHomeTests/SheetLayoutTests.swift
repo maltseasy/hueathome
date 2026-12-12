@@ -166,6 +166,13 @@ struct SheetLayoutTests {
         #expect(model.presence?.id == "r")
     }
 
+    @Test func aNightLightThatOnlySwitchesStillHasItsSwitch() throws {
+        var sensor = Device.sensor("s")
+        sensor.capabilities["on"] = Capability(type: "boolean")
+        sensor.state["on"] = false
+        #expect(try sheet(.device("s"), [sensor]).controls.map(\.name) == ["Its night light"])
+    }
+
     @Test func aSensorWithNothingToSetHasNoControls() throws {
         let model = try sheet(.device("s"), [.sensor("s")])
         #expect(model.controls.isEmpty && model.sensor?.device.id == "s")

@@ -52,6 +52,11 @@ final class CommandQueue {
             do {
                 try await send(target, change)
             } catch {
+                // What waits behind a switch-on that failed still needs it: alone it is refused as "off",
+                // and that would take the place of why the first one failed.
+                if change["on"] == true, let waiting = lines[target]?.pending {
+                    lines[target]?.pending = ChangeRules.withPower(waiting, isOn: false)
+                }
                 onError(error)
             }
             await sleep(target.kind == .device ? gaps.device : gaps.group)

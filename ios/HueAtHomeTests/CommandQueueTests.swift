@@ -109,6 +109,20 @@ struct CommandQueueTests {
         #expect(wire.changes == [["on": true], ["on": false]])
     }
 
+    /// A drag on a light that is off: the first step switches it on, the rest only dim.
+    @Test func whatWaitsBehindAFailedSwitchOnStillSwitchesOn() async {
+        let wire = Wire()
+        let queue = wire.queue(holdRequests: true)
+        queue.push(["on": true, "brightness": 20], to: lamp)
+        await settle()
+        queue.push(["brightness": 40], to: lamp)
+        wire.failing = true
+        wire.finishRequest()
+        await settle()
+        #expect(wire.changes.last == ["on": true, "brightness": 40])
+        wire.finishRequest()
+    }
+
     @Test func aTargetThatWentQuietStartsAgainOnTheNextChange() async {
         let wire = Wire()
         let queue = wire.queue()

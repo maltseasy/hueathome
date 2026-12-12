@@ -112,6 +112,8 @@ enum SheetLayout {
         let integration = snapshot.integrations.first { $0.id == device?.integration }
         let via = integration?.name
         let own = controls(for: target, name: sensor ? "Its night light" : nil)
+        // A night light that only switches still has its switch (`Controls` in web/LightSheet.jsx).
+        let switches = own.name != nil && target.capabilities["on"].isWritable
         let parts = target.reachable ? target.parts.map { part in
             controls(
                 for: resolvedPart(part, lamp: target),
@@ -127,7 +129,7 @@ enum SheetLayout {
             glow: Glow(device.map { [$0] } ?? target.members),
             sensor: device.flatMap { $0.isSensor ? SensorModel(device: $0, offAfterMs: lit ? room?.presence?.offAfterMs : nil) : nil },
             trouble: device != nil && !target.reachable ? (integration?.message ?? "Not answering") : nil,
-            controls: target.reachable && !own.isEmpty ? [own] + parts : parts,
+            controls: target.reachable && (!own.isEmpty || switches) ? [own] + parts : parts,
             presence: (sensor || target.group != nil) && watched ? room : nil,
             room: target.group,
             device: device,
