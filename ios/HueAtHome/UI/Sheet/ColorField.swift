@@ -49,10 +49,15 @@ struct ColorField: View {
             let size = geometry.size
             let place = ColorMath.hueSaturation(color).map(ColorMath.place) ?? (x: 0, y: 1)
             ZStack(alignment: .topLeading) {
-                LinearGradient(
-                    colors: ["#ff0000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff", "#ff0000"].compactMap(Color.init(hex:)),
-                    startPoint: .leading, endPoint: .trailing)
-                LinearGradient(colors: [.white.opacity(0), .white], startPoint: .top, endPoint: .bottom)
+                // Only the field has rounded corners to keep inside: the pin reaches past its edges.
+                ZStack {
+                    LinearGradient(
+                        colors: ["#ff0000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff", "#ff0000"].compactMap(Color.init(hex:)),
+                        startPoint: .leading, endPoint: .trailing)
+                    LinearGradient(colors: [.white.opacity(0), .white], startPoint: .top, endPoint: .bottom)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: Theme.tileRadius))
+                .overlay(RoundedRectangle(cornerRadius: Theme.tileRadius).strokeBorder(Theme.edge.color))
                 Circle()
                     .fill(Color(hex: color) ?? .white)
                     .overlay(Circle().strokeBorder(.white, lineWidth: 3))
@@ -61,8 +66,6 @@ struct ColorField: View {
                     .offset(x: size.width * place.x - Self.pin / 2, y: size.height * place.y - Self.pin / 2)
                     .allowsHitTesting(false)
             }
-            .clipShape(RoundedRectangle(cornerRadius: Theme.tileRadius))
-            .overlay(RoundedRectangle(cornerRadius: Theme.tileRadius).strokeBorder(Theme.edge.color))
             .contentShape(Rectangle())
             .gesture(
                 TouchGesture(mode: .field) { point in

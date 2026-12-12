@@ -19,12 +19,12 @@ struct LiveStoreTests {
         let stream: ScriptedStream
     }
 
-    private func rig() -> Rig {
+    private func rig(patience: Duration = LiveStore.patience) -> Rig {
         let server = StubServer()
         let stream = ScriptedStream()
         let store = LiveStore(
             address: server.address, client: server.client, source: stream.source, retryDelay: .milliseconds(20),
-            gaps: CommandQueue.Gaps(device: .milliseconds(1), group: .milliseconds(1)))
+            gaps: CommandQueue.Gaps(device: .milliseconds(1), group: .milliseconds(1)), patience: patience)
         return Rig(store: store, server: server, stream: stream)
     }
 
@@ -54,6 +54,20 @@ struct LiveStoreTests {
         await until("the snapshot arrives") { rig.store.shown != nil }
         #expect(rig.store.shown?.devices.count == 11)
         #expect(rig.server.requests.isEmpty)
+    }
+
+    /// Without Tailscale a connection hangs instead of failing: the person is told all the same.
+    @Test func aConnectionThatStaysQuietIsReportedUntilItSpeaks() async {
+        let rig = rig(patience: .milliseconds(30))
+        rig.store.start()
+        await until("the store says it cannot reach the server") { rig.store.offline }
+        #expect(rig.stream.opened == 1)
+
+        rig.stream.send("state", Fixtures.text("state", "json"))
+        await until("the snapshot arrives") { rig.store.snapshot != nil }
+        #expect(!rig.store.offline)
+        try? await Task.sleep(for: .milliseconds(80))
+        #expect(!rig.store.offline)
     }
 
     @Test func aChangeBeforeTheSnapshotIsIgnoredAndOneAfterItIsFoldedIn() async throws {

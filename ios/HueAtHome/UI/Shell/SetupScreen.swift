@@ -5,7 +5,7 @@ import SwiftUI
 struct SetupScreen: View {
     let settings: AppSettings
 
-    @State private var typed = ""
+    @State private var typed: String
     @State private var checking = false
     /// Why the last address was not kept, in words to show under the field.
     @State private var problem: String?
@@ -20,7 +20,12 @@ struct SetupScreen: View {
     private static let topSpace: CGFloat = 48
     /// What to type, and what is filled in when the port is left out.
     private static let hint =
-        "The name or address of the Mac that runs hueathome, as Tailscale shows it. Port 8787 is assumed unless you add another."
+        "The address you open the lights page at, or the name of the Mac that runs it, as Tailscale shows it."
+
+    init(settings: AppSettings) {
+        self.settings = settings
+        _typed = State(initialValue: settings.previous?.text ?? "")
+    }
 
     var body: some View {
         GeometryReader { screen in
@@ -48,11 +53,13 @@ struct SetupScreen: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .background(Theme.page.color)
+        // There is one thing to do here: the keyboard is up for it.
+        .onAppear { typing = true }
     }
 
     private var heading: some View {
         VStack(alignment: .leading, spacing: Theme.tileGap) {
-            Text("hueathome")
+            Text("Lights")
                 .font(Theme.title)
                 .accessibilityAddTraits(.isHeader)
             Text("Where is your server?")
@@ -77,7 +84,7 @@ struct SetupScreen: View {
 
     private var field: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.controlRadius)
-        let placeholder = Text("mac-mini or 100.101.102.103")
+        let placeholder = Text("lights.example.com or mac-mini")
             .foregroundStyle(Theme.dimmed.color.opacity(Self.placeholderOpacity))
         return TextField("Server address", text: $typed, prompt: placeholder)
             .keyboardType(.URL)

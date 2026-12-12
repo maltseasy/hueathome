@@ -19,12 +19,12 @@ struct ConnectedView: View {
 
     var body: some View {
         TabView {
-            Tab("Home", systemImage: "house") { HomeScreen(store: store) }
+            Tab("Home", systemImage: "house") { HomeScreen(store: store, onForget: settings.forget) }
             Tab("Automations", systemImage: "clock") { AutomationsScreen(store: store) }
             Tab("Settings", systemImage: "slider.horizontal.3") { SettingsScreen(settings: settings, store: store) }
         }
         .environment(\.openSheet, OpenSheet { sheet = $0 })
-        .statusOverlays(store)
+        .statusOverlays(store, overTabs: true)
         .sheet(item: $sheet) { ref in
             LightSheet(store: store, ref: ref)
         }

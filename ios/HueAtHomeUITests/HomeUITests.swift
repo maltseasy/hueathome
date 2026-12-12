@@ -45,9 +45,14 @@ final class HomeUITests: XCTestCase {
         // Port 9 is the discard port: nothing serves HTTP there.
         app.launchArguments = ["-serverAddress", "http://localhost:9"]
         app.launch()
-        XCTAssertTrue(app.element(id: "offline-pill").waitForExistence(timeout: DemoHome.patience))
-        XCTAssertTrue(app.element(id: "connecting").exists)
+        XCTAssertTrue(app.text("Can't reach the server").waitForExistence(timeout: DemoHome.patience))
         XCTAssertFalse(app.element(id: "home-summary").exists)
+
+        // One tap back to the question, with the address still there to be mended.
+        app.buttons["Use another server"].tap()
+        let field = app.textFields["Server address"]
+        XCTAssertTrue(field.waitForExistence(timeout: DemoHome.patience))
+        XCTAssertEqual(field.value as? String, "http://localhost:9")
     }
 
     // ---- power ----

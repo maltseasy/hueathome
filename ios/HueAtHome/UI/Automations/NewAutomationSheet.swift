@@ -94,21 +94,25 @@ struct NewAutomationSheet: View {
                             if kept != now { form.name = kept }
                         }
                     }
-                    Button("Save", action: save)
-                        .buttonStyle(PageButtonStyle(prominent: true))
-                        .disabled(!form.canSave(places + lights) || saving)
-                        .accessibilityIdentifier("save-automation")
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
-                .padding(.bottom, 32)
+                .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
             .scrollIndicators(.hidden)
+            // An error floats over the form, not over Save.
+            .statusOverlays(store)
+            // Under the form, not at the end of it: the form is some screens long.
+            Button("Save", action: save)
+                .buttonStyle(PageButtonStyle(prominent: true))
+                .disabled(!form.canSave(places + lights) || saving)
+                .accessibilityIdentifier("save-automation")
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
         }
         // A block's colour, as the page's modal has: the chips that are not chosen are made for it.
         .background(Theme.block.color)
-        .statusOverlays(store)
         .presentationDetents([.fraction(0.88)])
         .presentationDragIndicator(.visible)
         .presentationBackground(Theme.block.color)

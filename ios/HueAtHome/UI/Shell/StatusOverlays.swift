@@ -1,11 +1,17 @@
 import SwiftUI
 
 extension View {
-    /// Lays the "can't reach the server" pill (top) and the error toast (bottom) over a screen.
-    /// Both float: nothing under a finger moves when one of them comes or goes.
-    func statusOverlays(_ store: LiveStore) -> some View {
-        overlay(alignment: .top) { OfflinePill(store: store) }
-            .overlay(alignment: .bottom) { Toast(store: store) }
+    /// Lays the "can't reach the server" pill and the error toast over the foot of a screen: at the top
+    /// they covered its title. Both float: nothing under a finger moves when one of them comes or goes.
+    /// `overTabs` keeps them clear of the tab bar.
+    func statusOverlays(_ store: LiveStore, overTabs: Bool = false) -> some View {
+        overlay(alignment: .bottom) {
+            VStack(spacing: 8) {
+                OfflinePill(store: store)
+                Toast(store: store)
+            }
+            .padding(.bottom, overTabs ? 64 : 20)
+        }
     }
 }
 
@@ -23,11 +29,10 @@ private struct OfflinePill: View {
 
     /// The page's `padding: 6px 14px`.
     private static let padding = EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14)
-    /// How far under the top safe area it floats.
-    private static let topGap: CGFloat = 8
 
     var body: some View {
-        if store.offline {
+        // Before the first answer the screen itself says so.
+        if store.offline && store.snapshot != nil {
             Text("Can't reach the server. Retrying…")
                 // The page's 13 / 600, which is also its field label.
                 .font(Theme.label)
@@ -38,7 +43,6 @@ private struct OfflinePill: View {
                 .background(Theme.dangerSurface.color, in: Capsule())
                 .overlay { Capsule().strokeBorder(DangerEdge.color, lineWidth: DangerEdge.width) }
                 .accessibilityIdentifier("offline-pill")
-                .padding(.top, Self.topGap)
                 .padding(.horizontal, Theme.pagePadding)
                 // It only tells: whatever is under it stays usable.
                 .allowsHitTesting(false)
@@ -55,8 +59,6 @@ private struct Toast: View {
     private static let radius: CGFloat = 14
     /// Wider than this, a line of text is hard to take in at a glance.
     private static let widest: CGFloat = 440
-    /// How far above the bottom safe area it floats.
-    private static let bottomGap: CGFloat = 20
     // The page's `0 8px 30px` at 35% black. A native shadow's radius is about half a CSS blur.
     private static let shadowOpacity = 0.35
     private static let shadowRadius: CGFloat = 15
@@ -82,7 +84,6 @@ private struct Toast: View {
                 .accessibilityIdentifier("toast")
                 .frame(maxWidth: Self.widest)
                 .padding(.horizontal, Theme.pagePadding)
-                .padding(.bottom, Self.bottomGap)
                 // Read out when it appears, and again when a new error replaces the text.
                 .onChange(of: toast.id, initial: true) {
                     AccessibilityNotification.Announcement(toast.text).post()

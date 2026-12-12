@@ -45,26 +45,33 @@ struct AutomationsScreen: View {
                 ForEach(snapshot?.automations ?? []) { automation in
                     AutomationRow(store: store, automation: automation)
                 }
-                if snapshot?.automations.isEmpty == true {
-                    Text("Nothing runs at a set time yet.")
-                        .font(Theme.body)
-                        .foregroundStyle(Theme.dimmed.color)
-                        .padding(.horizontal, 6)
+                if snapshot == nil {
+                    note("Not connected to the server yet.")
+                } else {
+                    if snapshot?.automations.isEmpty == true { note("Nothing runs at a set time yet.") }
+                    Button("New automation") { adding = true }
+                        .buttonStyle(PageButtonStyle(prominent: true))
+                        .accessibilityIdentifier("new-automation")
                 }
-                Button("New automation") { adding = true }
-                    .buttonStyle(PageButtonStyle(prominent: true))
-                    .accessibilityIdentifier("new-automation")
             }
             .padding(.horizontal, Theme.pagePadding)
             .padding(.bottom, 24)
         }
         .background(Theme.page.color, ignoresSafeAreaEdges: .all)
         .scrollIndicators(.hidden)
+        .underStatusBar()
         .sheet(isPresented: $adding) {
             if let snapshot {
                 NewAutomationSheet(store: store, snapshot: snapshot) { adding = false }
             }
         }
+    }
+
+    private func note(_ text: LocalizedStringKey) -> some View {
+        Text(text)
+            .font(Theme.body)
+            .foregroundStyle(Theme.dimmed.color)
+            .padding(.horizontal, 6)
     }
 }
 

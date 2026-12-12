@@ -8,6 +8,8 @@ final class AppSettings {
     static let addressKey = "serverAddress"
 
     private(set) var address: ServerAddress?
+    /// The one just forgotten: the question starts from it, so a slip is mended rather than retyped.
+    private(set) var previous: ServerAddress?
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -21,6 +23,7 @@ final class AppSettings {
     }
 
     func forget() {
+        previous = address
         address = nil
         defaults.removeObject(forKey: Self.addressKey)
     }

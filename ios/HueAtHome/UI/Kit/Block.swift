@@ -10,6 +10,13 @@ extension View {
             .overlay(RoundedRectangle(cornerRadius: Theme.blockRadius).strokeBorder(Theme.edge.color))
     }
 
+    /// For a screen that scrolls: what goes up goes under the page's colour, not behind the clock.
+    func underStatusBar() -> some View {
+        safeAreaInset(edge: .top, spacing: 0) {
+            Color.clear.frame(height: 0).background(Theme.page.color)
+        }
+    }
+
     /// Lets go of a value a finger just set after a moment, so what the server says shows again
     /// (`useHeld` in web/controls.jsx). Hold with `held = value`; nil means nothing is held. For
     /// what the store does not hold itself: a light's state it does (see `HoldBook`).

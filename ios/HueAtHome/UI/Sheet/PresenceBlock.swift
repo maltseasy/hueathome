@@ -36,11 +36,10 @@ struct PresenceBlock: View {
                 .pickerStyle(.segmented)
             }
             if rule.on && hasHours {
-                HStack(alignment: .top, spacing: 8) {
-                    // Wheels that go away because the hours were cleared must not bring them back.
-                    TimeWheel(label: "From", time: rule.from) { time in if hasHours { save { $0.from = time } } }
-                    TimeWheel(label: "Until", time: rule.to) { time in if hasHours { save { $0.to = time } } }
-                }
+                // One above the other: a wheel is as wide as iOS makes it, and two of them are wider than a phone.
+                // Wheels that go away because the hours were cleared must not bring them back.
+                TimeWheel(label: "From", time: rule.from) { time in if hasHours { save { $0.from = time } } }
+                TimeWheel(label: "Until", time: rule.to) { time in if hasHours { save { $0.to = time } } }
             }
             Choice(
                 label: "Switch \(room.name) off after no one for",

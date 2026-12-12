@@ -3,6 +3,8 @@ import SwiftUI
 /// Home: a block per room, and in it a tile for the room and one for each of its lights (web/Home.jsx).
 struct HomeScreen: View {
     let store: LiveStore
+    /// The way back to the question of where the server is, while it has never answered.
+    var onForget: () -> Void
 
     @Environment(\.openSheet) private var open
 
@@ -15,12 +17,7 @@ struct HomeScreen: View {
                 if let model {
                     content(model)
                 } else {
-                    Text("Connecting…")
-                        .font(Theme.body)
-                        .foregroundStyle(Theme.dimmed.color)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 60)
-                        .accessibilityIdentifier("connecting")
+                    waiting
                 }
             }
             .padding(.horizontal, Theme.pagePadding)
@@ -29,6 +26,26 @@ struct HomeScreen: View {
         }
         .background(Theme.page.color, ignoresSafeAreaEdges: .all)
         .scrollIndicators(.hidden)
+        .underStatusBar()
+    }
+
+    /// Until the server has answered once: where it is being looked for, and what to do if it is not there.
+    private var waiting: some View {
+        ContentUnavailableView {
+            Label(
+                store.offline ? "Can't reach the server" : "Connecting…",
+                systemImage: store.offline ? "wifi.slash" : "lightbulb")
+        } description: {
+            Text(
+                store.offline
+                    ? "\(store.address.text) does not answer. Check that Tailscale is on and the server is running. Still trying."
+                    : store.address.text)
+        } actions: {
+            Button("Use another server", action: onForget)
+                .buttonStyle(PageButtonStyle())
+        }
+        .accessibilityIdentifier("connecting")
+        .padding(.top, 40)
     }
 
     private func header(_ model: HomeModel?) -> some View {

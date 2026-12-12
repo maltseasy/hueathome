@@ -17,6 +17,9 @@ final class LiveStore {
     static let retryDelay: Duration = .seconds(5)
     /// How long an error stays up unless tapped away (public/js/toast.js).
     static let toastDuration: Duration = .seconds(4)
+    /// How long a new connection may say nothing before the person is told. Without Tailscale a
+    /// connection to its address hangs rather than failing, and what shows may be long out of date.
+    static let patience: Duration = .seconds(6)
 
     let address: ServerAddress
     /// What the server last sent. Nil until the first snapshot: then only "Connecting…" shows.
@@ -31,8 +34,10 @@ final class LiveStore {
     @ObservationIgnored private let source: EventSource
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private let gaps: CommandQueue.Gaps
+    @ObservationIgnored private let patience: Duration
     @ObservationIgnored private let log = Logger(subsystem: "hueathome", category: "store")
     @ObservationIgnored private var listening: Task<Void, Never>?
+    @ObservationIgnored private var silence: Task<Void, Never>?
     @ObservationIgnored private var expiry: Task<Void, Never>?
     @ObservationIgnored private var toastTimer: Task<Void, Never>?
     @ObservationIgnored private var toastCount = 0
@@ -43,13 +48,15 @@ final class LiveStore {
 
     init(
         address: ServerAddress, client: APIClient? = nil, source: EventSource? = nil,
-        retryDelay: Duration = LiveStore.retryDelay, gaps: CommandQueue.Gaps = CommandQueue.Gaps()
+        retryDelay: Duration = LiveStore.retryDelay, gaps: CommandQueue.Gaps = CommandQueue.Gaps(),
+        patience: Duration = LiveStore.patience
     ) {
         self.address = address
         self.client = client ?? APIClient(address: address)
         self.source = source ?? LiveEventSource.make()
         self.retryDelay = retryDelay
         self.gaps = gaps
+        self.patience = patience
     }
 
     // ---- what the screens draw ----
@@ -74,9 +81,14 @@ final class LiveStore {
         guard listening == nil else { return }
         listening = Task { [weak self, source, address, retryDelay] in
             while !Task.isCancelled {
+                self?.awaitWord()
                 do {
-                    for try await event in source(address) { self?.take(event) }
+                    for try await event in source(address) {
+                        self?.silence?.cancel()
+                        self?.take(event)
+                    }
                 } catch {}
+                self?.silence?.cancel()
                 if Task.isCancelled { return }
                 self?.lost()
                 try? await Task.sleep(for: retryDelay)
@@ -88,6 +100,16 @@ final class LiveStore {
     func stop() {
         listening?.cancel()
         listening = nil
+        silence?.cancel()
+    }
+
+    /// Says the server cannot be reached if a connection stays quiet, while it goes on waiting.
+    private func awaitWord() {
+        silence?.cancel()
+        silence = Task { [weak self, patience] in
+            try? await Task.sleep(for: patience)
+            if !Task.isCancelled { self?.lost() }
+        }
     }
 
     private func take(_ event: ServerSentEvent) {

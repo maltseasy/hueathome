@@ -32,6 +32,7 @@ struct SettingsScreen: View {
         .background(Theme.page.color, ignoresSafeAreaEdges: .all)
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
+        .underStatusBar()
     }
 
     private func rooms(_ groups: [LightGroup]) -> some View {
