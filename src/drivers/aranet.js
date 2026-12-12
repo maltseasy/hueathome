@@ -98,6 +98,9 @@ export function aranetDriver({ config, save, log, bluetooth, awayMs = AWAY_MS })
       const sharing = near.filter(([, { values }]) => values).map(([name]) => name);
       if (sharing.length === 0 && near.length > 0)
         throw fail(409, 'conflict', `${near[0][0]} is in range but shares no readings. ${SMART_HOME}`);
+      const known = sensors.map(({ name }) => name).filter(recent);
+      if (sharing.length === 0 && known.length > 0)
+        throw fail(409, 'conflict', `Already added: ${known.join(', ')}. No other Aranet4 is in range.`);
       if (sharing.length === 0) {
         const message = `No Aranet4 is in range of this Mac. Bring it closer. ${SMART_HOME}`;
         throw fail(504, 'device_unreachable', message);

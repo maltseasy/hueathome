@@ -30,7 +30,6 @@ test('an added Aranet4 shows the readings it broadcasts, and goes away when it i
   bluetooth.emit('stateChange', 'poweredOn');
   assert.deepEqual([bluetooth.scans, driver.status().status], [[[['fce0'], true]], 'setup']);
   broadcast('Aranet4 08C42', SHARING);
-  broadcast('Aranet4 1A2B3', SILENT); // a neighbour's, say
   assert.equal(seen.length, 0, 'one heard is not shown before it is added');
   await driver.actions.add();
   assert.deepEqual(config.aranet.sensors, [{ name: 'Aranet4 08C42' }]);
@@ -38,6 +37,9 @@ test('an added Aranet4 shows the readings it broadcasts, and goes away when it i
     [seen[0].kind, seen[0].reachable, seen[0].state],
     ['sensor', true, { co2: 511, temperature: 22.4, humidity: 28, pressure: 1004.1, battery: 59 }],
   );
+  // Added again, it is in range: never "none in range".
+  await assert.rejects(driver.actions.add(), /Already added: Aranet4 08C42\. No other Aranet4 is in range/);
+  broadcast('Aranet4 1A2B3', SILENT); // a neighbour's, say
   await assert.rejects(driver.actions.add(), /Aranet4 1A2B3 is in range but shares no readings/);
   // Silent for longer than it ever is between broadcasts.
   await until(() => seen.at(-1).reachable === false);
