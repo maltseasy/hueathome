@@ -56,7 +56,7 @@ struct SensorPanel: View {
                     .font(Theme.small)
                     .foregroundStyle(Theme.dimmed.color)
             }
-            let readings = sensor.reachable ? SensorLayout.readings(of: sensor) : []
+            let readings = sensor.reachable ? SensorLayout.listed(of: sensor) : []
             if !readings.isEmpty {
                 LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 10) {
                     ForEach(readings) { reading in

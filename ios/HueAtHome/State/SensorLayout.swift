@@ -50,6 +50,12 @@ enum SensorLayout {
         return "\(reading.label) \(reading.value)"
     }
 
+    /// The readings the panel lists under what the sensor says first: all, less the one it leads with.
+    static func listed(of sensor: Device) -> [Reading] {
+        let lead = sensor.isPresence ? nil : mainKey(of: sensor)
+        return readings(of: sensor).filter { $0.key != lead }
+    }
+
     /// The main reading's name with its unit, as the chart's legend says it: "Light (lx)".
     static func chartLabel(of sensor: Device) -> String? {
         guard let key = mainKey(of: sensor), let capability = sensor.capabilities[key] else { return nil }

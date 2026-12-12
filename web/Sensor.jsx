@@ -61,6 +61,10 @@ export function headline(sensor) {
   return isPresence(sensor) || !sensor.reachable || !main ? sees(sensor) : `${main.label} ${main.value}`;
 }
 
+/** The readings listed under what a sensor says first: all, less the one it leads with. */
+const listed = (sensor) =>
+  readings(sensor, sensor.state).filter(({ key }) => isPresence(sensor) || key !== mainKey(sensor));
+
 /** What a sensor sees and, while its room counts down to switching its lights off, how long is left.
  *  `offAfterMs`: the room's wait, given only while a light in it is on. */
 export function Seen({ sensor, offAfterMs }) {
@@ -186,7 +190,7 @@ export function SensorLive({ sensor, offAfterMs }) {
         )}
         {sensor.reachable && (
           <SimpleGrid cols={2} mt="sm" spacing="sm">
-            {readings(sensor, sensor.state).map(({ key, label, value }) => (
+            {listed(sensor).map(({ key, label, value }) => (
               <div key={key}>
                 <Text size="xs" c="dimmed">
                   {label}

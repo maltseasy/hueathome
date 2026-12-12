@@ -123,6 +123,9 @@ struct SensorLayoutTests {
         #expect(SensorLayout.headline(air) == "CO₂ 520 ppm")
         #expect(SensorLayout.seen(air, offAfterMs: 300_000, now: now) == "CO₂ 520 ppm")
         #expect(SensorLayout.readings(of: air).map(\.value) == ["520 ppm", "22 °C"])
+        // Its panel leads with the CO₂ and lists the rest; one that sees people lists every reading.
+        #expect(SensorLayout.listed(of: air).map(\.key) == ["temperature"])
+        #expect(SensorLayout.listed(of: sensor()).count == SensorLayout.readings(of: sensor()).count)
         #expect(SensorLayout.mainKey(of: air) == "co2" && SensorLayout.chartLabel(of: air) == "CO₂ (ppm)")
         let list = [HourPoint(at: moment(600), reachable: true, state: air.state)]
         #expect(SensorLayout.chart(list, key: "co2", now: now).map(\.value) == [520, 520])
