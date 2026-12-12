@@ -55,7 +55,7 @@ export function Sheet({ opened, onClose, title, children, beside = false }) {
       title={title}
       position={wide ? 'right' : 'bottom'}
       size={wide ? 440 : '88%'}
-      radius={wide ? 0 : 'xl'}
+      radius={0}
       withOverlay={over}
       lockScroll={over}
       shadow="xl"
@@ -79,7 +79,7 @@ export function Choice({ label, data, value, onChange, multiple = false }) {
       <Chip.Group multiple={multiple} value={value} onChange={onChange}>
         <Group gap={8}>
           {data.map((each) => (
-            <Chip key={each.value} value={each.value} size="md" radius="xl" variant="filled">
+            <Chip key={each.value} value={each.value} size="md" variant="filled">
               {each.label}
             </Chip>
           ))}
@@ -109,7 +109,7 @@ export function Level({ label, hint, value, onSend, className, ...props }) {
           </Text>
         </Group>
       )}
-      <Slider value={shown} onChange={move} size={12} radius={12} thumbSize={6} label={null} {...props} />
+      <Slider value={shown} onChange={move} size={12} radius={0} thumbSize={6} label={null} {...props} />
     </div>
   );
 }

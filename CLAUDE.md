@@ -4,7 +4,7 @@ Home lighting on a Mac: a Node server talks to a Hue bridge, Govee LAN lamps, ES
 bulbs (through Zigbee2MQTT, which owns the USB stick), and serves a React page to the tailnet and the home
 network. `ios/` is an iPhone app over the same `/api/v1`. Hobby project.
 
-**Keep it small, and use libraries.** The whole source is about 3,650 lines. Never hand-write what a
+**Keep it small, and use libraries.** The whole source (`src`, `web`, `scripts`) is about 4,350 lines. Never hand-write what a
 library already does (HTTP, validation, storage, scheduling, colour, queues, UI components), and where a
 maintained program does a whole job (Zigbee2MQTT for Zigbee), build on it, not on the libraries under it:
 the first Zigbee driver was written on zigbee-herdsman and a new bulb then had no colour. Scenes, colour
@@ -85,11 +85,17 @@ nothing isolated, because SwiftUI draws off the main thread while something anim
 - **The page suits a phone and a laptop alike**, and is one thing on both: Home has a block per room, and in
   it a tile (`Tile.jsx`) for the room and one for each of its lights, with the lights that are not answering
   as names on a line below. A tile glows with its lights' colours (`look.jsx`) and says what bulb it is; its
-  round button is power, a drag across it dims it (throttled; up and down still scrolls), a tap opens the
+  square button is power, a drag across it dims it (throttled; up and down still scrolls), a tap opens the
   panel: from the bottom on a phone, at the right on a laptop (`useWide`, 62em) with the page still in use
   beside it. A sensor shows as a chip on its room (what it sees, and the countdown to off); its panel shows
   its readings, its last hour as a chart and what it reported, and, like its room's, holds the room's presence
-  rule. Removing sits behind a second tap. British spelling.
+  rule. Automations shows each room that follows its sensor, with its rule to change right there, then what
+  runs at a time as rows (the time large, its days, what it does, when next, a switch) that open to edit.
+  Settings lists each connection with every device it has and what that device is doing, the rooms (each
+  with its lights, its rule and Remove), and the server. Removing sits behind a second tap. British spelling.
+- **The look is square**: no rounded corners anywhere (cards, tiles, chips, buttons, inputs, switches,
+  panels); the owner hates them. Whatever can be tapped shows it: a hover marks it, a press answers, and a
+  keyboard focus is outlined.
 - **No dropdowns, number boxes or pop-up dialogs**: every choice is in view and one tap (`Choice`, a
   segmented control, a slider).
 

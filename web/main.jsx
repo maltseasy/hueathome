@@ -14,9 +14,14 @@ const theme = createTheme({
   colors: { amber, dark },
   primaryColor: 'amber',
   autoContrast: true,
-  defaultRadius: 'lg',
+  defaultRadius: 0, // square everywhere: the owner's look
+  cursorType: 'pointer',
   headings: { fontWeight: '750' },
-  components: { Switch: { defaultProps: { withThumbIndicator: false } } },
+  components: {
+    Switch: { defaultProps: { withThumbIndicator: false, radius: 0 } },
+    Chip: { defaultProps: { radius: 0 } },
+    ColorSwatch: { defaultProps: { radius: 0 } },
+  },
 });
 
 createRoot(document.getElementById('root')).render(

@@ -27,6 +27,17 @@ export async function act(action) {
 
 export const isLit = (device) => device.reachable && device.state.on === true;
 
+/** A wait in words: "10 s", "5 min", "1 hour", "1 h 30 min". */
+export function duration(ms) {
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const [hours, rest] = [Math.floor(minutes / 60), minutes % 60];
+  if (rest) return `${hours} h ${rest} min`;
+  return hours === 1 ? '1 hour' : `${hours} hours`;
+}
+
 /** What a presence sensor sees, in words. */
 export function sees({ reachable, state }) {
   if (!reachable) return 'Sensor not answering';

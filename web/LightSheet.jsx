@@ -14,13 +14,9 @@ import { useEffect, useState } from 'react';
 import { act, call, isLit } from './api.js';
 import { Choice, Confirm, Level, NameField, Power, Sheet, useHeld } from './controls.jsx';
 import { glow } from './look.jsx';
-import { SensorLive } from './Sensor.jsx';
+import { Presence, SensorLive } from './Sensor.jsx';
 
 const SWATCHES = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#0a84ff', '#5e5ce6', '#ff2d92'];
-const AFTER = [null, 1, 2, 5, 10, 15, 30, 60].map((minutes) => ({
-  value: String(minutes && minutes * 60000),
-  label: !minutes ? 'Never' : minutes === 60 ? '1 hour' : `${minutes} min`,
-}));
 const writable = (capability) => Boolean(capability) && capability.access !== 'r';
 const titled = (word) => word[0].toUpperCase() + word.slice(1).replaceAll('_', ' ');
 
@@ -216,63 +212,6 @@ function Where({ snap, device }) {
       value={now?.id ?? 'none'}
       onChange={move}
     />
-  );
-}
-
-/** What a room does when its sensor sees someone come, and when it has seen no one for a while. */
-function Presence({ room }) {
-  // Held: a second change starts from the first, also before the server has answered.
-  const [rule, hold] = useHeld({ on: false, from: null, to: null, offAfterMs: null, ...room.presence });
-  const save = (change) => {
-    const presence = { ...rule, ...change };
-    hold(presence);
-    call('PATCH', `/groups/${room.id}`, { presence });
-  };
-  const hours = Boolean(rule.from && rule.to);
-  // Saved when the field is left: a time is typed, or wheeled, one part at a time.
-  const leave = (key) => (event) => {
-    const typed = event.currentTarget.value;
-    if (typed && typed !== rule[key]) save({ [key]: typed });
-  };
-  const time = (key, label) => (
-    <TextInput key={key + rule[key]} type="time" label={label} defaultValue={rule[key]} onBlur={leave(key)} />
-  );
-  return (
-    <>
-      <Group justify="space-between" wrap="nowrap">
-        <Text fw={650} lh={1.25}>
-          Switch {room.name} on when someone comes in
-        </Text>
-        <Switch
-          size="lg"
-          checked={rule.on}
-          onChange={(event) => save({ on: event.currentTarget.checked })}
-          aria-label={`Switch ${room.name} on when someone comes in`}
-        />
-      </Group>
-      {rule.on && (
-        <SegmentedControl
-          fullWidth
-          data={['At any hour', 'Between two times']}
-          value={hours ? 'Between two times' : 'At any hour'}
-          onChange={(value) =>
-            save(value === 'At any hour' ? { from: null, to: null } : { from: '07:00', to: '23:00' })
-          }
-        />
-      )}
-      {rule.on && hours && (
-        <Group grow>
-          {time('from', 'From')}
-          {time('to', 'Until')}
-        </Group>
-      )}
-      <Choice
-        label={`Switch ${room.name} off after no one for`}
-        data={AFTER}
-        value={String(rule.offAfterMs)}
-        onChange={(value) => save({ offAfterMs: value === 'null' ? null : Number(value) })}
-      />
-    </>
   );
 }
 
