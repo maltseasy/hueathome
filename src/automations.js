@@ -32,7 +32,9 @@ export function createAutomations({ home, log }) {
     jobs.set(automation.id, new Cron(due, options, () => run(automation)));
   }
 
-  const roomOf = (sensor) => data.groups.find((group) => group.deviceIds.includes(sensor));
+  const roomOf = (device) => data.groups.find((group) => group.deviceIds.includes(device));
+  const sensorIn = (room) =>
+    room?.deviceIds.find((id) => data.devices.some((device) => device.id === id && device.kind === 'sensor'));
 
   function turn(sensor, on) {
     const room = roomOf(sensor);
@@ -44,18 +46,30 @@ export function createAutomations({ home, log }) {
       .catch((err) => log.error(err, 'Presence failed'));
   }
 
-  /** Switches a sensor's room off once it has seen no one for as long as that room asks now: the time may
-   *  have been changed, or the sensor moved, while it counted. */
-  function countdown(sensor) {
+  /** Switches a sensor's room off once it has seen no one since `from` for as long as that room asks now: the
+   *  time may have been changed, or the sensor moved, while it counted. */
+  function countdown(sensor, from) {
+    waiting.delete(sensor);
     const after = roomOf(sensor)?.presence?.offAfterMs;
     if (typeof after !== 'number') return;
-    const remaining = left.get(sensor) + after - Date.now();
+    const remaining = from + after - Date.now();
     if (remaining > 0)
       waiting.set(
         sensor,
-        setTimeout(() => countdown(sensor), remaining),
+        setTimeout(() => countdown(sensor, from), remaining),
       );
     else turn(sensor, false);
+  }
+
+  /** A light on in a room whose sensor sees no one, and nothing counting down: switched on by hand, or on
+   *  since before a start. The room goes off after its wait all the same, counted from now. */
+  function unwatched(sensor) {
+    const room = sensor && roomOf(sensor);
+    if (!room?.presence || occupied.get(sensor) !== false || waiting.has(sensor)) return;
+    const on = home
+      .snapshot()
+      .devices.some((d) => room.deviceIds.includes(d.id) && d.kind !== 'sensor' && d.reachable && d.state.on);
+    if (on) countdown(sensor, Date.now());
   }
 
   /** Something changed. A sensor that sees someone, or no one any more, switches the room it is in. */
@@ -64,15 +78,20 @@ export function createAutomations({ home, log }) {
     const uses = ({ actions }) => actions.some((action) => (action.device ?? action.group) === id);
     if (value === null && type !== 'automations')
       for (const automation of data.automations.filter(uses)) remove(automation.id);
-    const now = value?.reachable ? value.state.occupied : undefined;
-    if (type !== 'devices' || typeof now !== 'boolean') return;
+    if (type === 'groups' && value) return unwatched(sensorIn(value)); // a room set to follow its sensor
+    if (type !== 'devices' || !value) return;
+    if (value.kind !== 'sensor') return value.state.on === true && unwatched(sensorIn(roomOf(id)));
+    const now = value.reachable ? value.state.occupied : undefined;
+    if (typeof now !== 'boolean') return;
     const before = occupied.get(id);
     occupied.set(id, now);
-    if (before === undefined || before === now) return; // the first report after a start switches nothing
+    if (before === undefined) return unwatched(id); // the first report after a start switches nothing on
+    if (before === now) return;
     clearTimeout(waiting.get(id));
+    waiting.delete(id);
     if (!now) {
       left.set(id, Date.now());
-      return countdown(id);
+      return countdown(id, Date.now());
     }
     const { on, from, to } = roomOf(id)?.presence ?? {};
     // A sensor loses and finds a person within one visit, and a light switched off by hand stays off for it.

@@ -287,6 +287,34 @@ test('a room follows its presence sensor: on when someone comes, off only after 
   assert.equal(bridge.puts.length, 3, 'a time made longer while counting is kept');
 });
 
+test("a light switched on where the sensor sees no one goes off after the room's wait all the same", async (t) => {
+  const stick = stubDriver();
+  const { api, device, bridge, act } = await startApp(t, { extraDrivers: [stick] });
+  const capabilities = { occupied: { type: 'boolean', access: 'r' } };
+  const state = { occupied: false };
+  stick.report([
+    {
+      nativeId: 's1',
+      name: 'Hall sensor',
+      kind: 'sensor',
+      parent: null,
+      reachable: true,
+      capabilities,
+      state,
+    },
+  ]);
+  const [sensor, lamp] = [(await device('Hall sensor')).id, (await device('Ceiling')).id];
+  const presence = { on: true, from: null, to: null, offAfterMs: 300 };
+  await api('POST', '/groups', { name: 'Hall', deviceIds: [sensor, lamp], presence });
+  // Switched on from the page, by hand, with no one in the room: no one comes or goes, yet it goes off.
+  await act({ device: lamp, set: { on: true } });
+  await until(() => bridge.puts.length === 2);
+  assert.deepEqual(
+    bridge.puts.map((put) => put.body.on),
+    [{ on: true }, { on: false }],
+  );
+});
+
 test('a bridge that only cuts its idle event stream is not shown as away', async (t) => {
   const { state, bridge } = await startApp(t);
   const answering = async () => {
