@@ -6,7 +6,7 @@ const REFRESH_MS = 60_000;
 /** Dreo's own numbers for the modes are their places here. */
 const MODES = ['manual', 'auto', 'sleep'];
 /** The humidifiers whose controls the library knows (the HM311S is DR-HHM001S). */
-const HUMIDIFIERS = ['DR-HHM001S', 'DR-HHM003S'];
+const HUMIDIFIERS = ['DR-HHM001S', 'DR-HHM003S', 'DR-HHM021S']; // HM311S, HM713S/813S, HM311S 2nd gen
 const SIGN_IN = {
   name: 'signIn',
   label: 'Sign in',

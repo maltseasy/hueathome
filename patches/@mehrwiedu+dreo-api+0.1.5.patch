@@ -18,6 +18,20 @@ index bbfc5bd..e8ef41f 100644
          return client;
      }
      async getFamilyTree() {
+diff --git a/node_modules/@mehrwiedu/dreo-api/dist/DreoDevice.js b/node_modules/@mehrwiedu/dreo-api/dist/DreoDevice.js
+index 778682e..0961f92 100644
+--- a/node_modules/@mehrwiedu/dreo-api/dist/DreoDevice.js
++++ b/node_modules/@mehrwiedu/dreo-api/dist/DreoDevice.js
+@@ -756,7 +756,8 @@ export class DreoDevice {
+         }
+     }
+     requireConfirmedHumidifierState(stateKey, controlName) {
+-        if (!["DR-HHM001S", "DR-HHM003S"].includes(this.model) ||
++        // Patched (hueathome): the HM311S's second generation, DR-HHM021S, reports and takes the same keys.
++        if (!["DR-HHM001S", "DR-HHM003S", "DR-HHM021S"].includes(this.model) ||
+             !Object.prototype.hasOwnProperty.call(this.currentState.raw, stateKey)) {
+             throw new DreoValidationError(`${controlName} is not confirmed for this device.`);
+         }
 diff --git a/node_modules/@mehrwiedu/dreo-api/dist/auth/AuthManager.js b/node_modules/@mehrwiedu/dreo-api/dist/auth/AuthManager.js
 index 6b2d603..f4f7d01 100644
 --- a/node_modules/@mehrwiedu/dreo-api/dist/auth/AuthManager.js

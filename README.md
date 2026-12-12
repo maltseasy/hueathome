@@ -73,7 +73,7 @@ Everything is in the **Settings** tab.
   Home app, keep it within Bluetooth range of the Mac, and tap **Add an Aranet**. macOS asks once whether
   `node` may use Bluetooth (System Settings › Privacy & Security › Bluetooth), and again after Node is
   updated. Its room's card shows its CO₂; its sheet shows CO₂, temperature, humidity, pressure and battery.
-- **Dreo** (made for the HM311S humidifier; the HM713S/813S should work too): type the email and password of
+- **Dreo** (made for the HM311S humidifier, both generations; the HM713S/813S should work too): type the email and password of
   the Dreo app and tap **Sign in**. A Dreo account that signs in with Apple or Google needs a password set
   first. There is no local control: it goes through Dreo's cloud, so it needs the internet. The humidifier
   shows as a tile in its room (power, the room's humidity, the mode's target, or that the tank needs water);
