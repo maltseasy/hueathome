@@ -36,6 +36,9 @@ export function createAutomations({ home, log }) {
   const sensorIn = (room) =>
     room?.deviceIds.find((id) => data.devices.some((device) => device.id === id && device.kind === 'sensor'));
 
+  /** Whether the sensor is there to be asked: what a silent one saw last is old news. */
+  const answers = (sensor) => home.snapshot().devices.some((d) => d.id === sensor && d.reachable);
+
   function turn(sensor, on) {
     const room = roomOf(sensor);
     if (!room?.presence) return;
@@ -58,14 +61,14 @@ export function createAutomations({ home, log }) {
         sensor,
         setTimeout(() => countdown(sensor, from), remaining),
       );
-    else turn(sensor, false);
+    else if (answers(sensor)) turn(sensor, false);
   }
 
   /** A light on in a room whose sensor sees no one, and nothing counting down: switched on by hand, or on
    *  since before a start. The room goes off after its wait all the same, counted from now. */
   function unwatched(sensor) {
     const room = sensor && roomOf(sensor);
-    if (!room?.presence || occupied.get(sensor) !== false || waiting.has(sensor)) return;
+    if (!room?.presence || occupied.get(sensor) !== false || waiting.has(sensor) || !answers(sensor)) return;
     const on = home
       .snapshot()
       .devices.some((d) => room.deviceIds.includes(d.id) && d.kind !== 'sensor' && d.reachable && d.state.on);
@@ -86,7 +89,7 @@ export function createAutomations({ home, log }) {
     const before = occupied.get(id);
     occupied.set(id, now);
     if (before === undefined) return unwatched(id); // the first report after a start switches nothing on
-    if (before === now) return;
+    if (before === now) return unwatched(id); // also one that answers again after a silence
     clearTimeout(waiting.get(id));
     waiting.delete(id);
     if (!now) {

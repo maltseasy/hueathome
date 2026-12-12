@@ -315,6 +315,41 @@ test("a light switched on where the sensor sees no one goes off after the room's
   );
 });
 
+test('a sensor that stopped answering switches nothing off, whatever it last saw', async (t) => {
+  const stick = stubDriver();
+  const { api, device, bridge, act } = await startApp(t, { extraDrivers: [stick] });
+  const capabilities = { occupied: { type: 'boolean', access: 'r' } };
+  // Always "no one": only whether the sensor still answers changes.
+  const answers = (reachable) =>
+    stick.report([
+      {
+        nativeId: 's1',
+        name: 'Hall sensor',
+        kind: 'sensor',
+        parent: null,
+        reachable,
+        capabilities,
+        state: { occupied: false },
+      },
+    ]);
+  const sent = async () => {
+    await wait(700);
+    return bridge.puts.map((put) => put.body.on.on);
+  };
+  answers(true);
+  const [sensor, lamp] = [(await device('Hall sensor')).id, (await device('Ceiling')).id];
+  const presence = { on: true, from: null, to: null, offAfterMs: 300 };
+  await api('POST', '/groups', { name: 'Hall', deviceIds: [sensor, lamp], presence });
+  answers(false); // unplugged: its "no one" is old news, the room may well be in use
+  await act({ device: lamp, set: { on: true } });
+  assert.deepEqual(await sent(), [true]);
+  answers(true);
+  answers(false); // silent again while the room's wait counts
+  assert.deepEqual(await sent(), [true]);
+  answers(true); // back, and still no one: the wait counts from now
+  assert.deepEqual(await sent(), [true, false]);
+});
+
 test('a bridge that only cuts its idle event stream is not shown as away', async (t) => {
   const { state, bridge } = await startApp(t);
   const answering = async () => {
