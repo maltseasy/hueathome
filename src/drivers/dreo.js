@@ -110,6 +110,8 @@ export function dreoDriver({ config, save, log, login = DreoClient.login, refres
     client = fresh;
     trouble = null;
     log.info('Signed in to Dreo');
+    const others = client.getDevices().filter((device) => !HUMIDIFIERS.includes(device.model));
+    if (others.length) log.info({ models: others.map((device) => device.model) }, 'Dreo devices left out');
     changed();
     client.onDeviceStateChanged(tell);
     client.onDeviceDiscovered(tell);
