@@ -18,6 +18,27 @@ index bbfc5bd..e8ef41f 100644
          return client;
      }
      async getFamilyTree() {
+diff --git a/node_modules/@mehrwiedu/dreo-api/dist/auth/AuthManager.js b/node_modules/@mehrwiedu/dreo-api/dist/auth/AuthManager.js
+index 6b2d603..f4f7d01 100644
+--- a/node_modules/@mehrwiedu/dreo-api/dist/auth/AuthManager.js
++++ b/node_modules/@mehrwiedu/dreo-api/dist/auth/AuthManager.js
+@@ -16,11 +16,14 @@ export class AuthManager {
+         this.logger.info?.(`Logging in against region ${options.region}`);
+         const response = await http.post("/api/oauth/login", body);
+         if (response.code !== 0) {
+-            throw new Error(`Dreo login failed: ${response.message ?? "Unknown error"}`);
++            // Patched (hueathome): Dreo says why in `msg`.
++            throw new Error(`Dreo login failed: ${response.msg ?? response.message ?? "Unknown error"}`);
+         }
+         return {
+             accessToken: response.data.access_token,
+-            region: response.data.region,
++            // Patched (hueathome): Dreo answers with the account's region, "NA" or "EU", but its servers are named
++            // app-api-us and app-api-eu.
++            region: { NA: "us", EU: "eu" }[response.data.region] ?? options.region,
+         };
+     }
+ }
 diff --git a/node_modules/@mehrwiedu/dreo-api/dist/websocket/DreoWebSocketClient.js b/node_modules/@mehrwiedu/dreo-api/dist/websocket/DreoWebSocketClient.js
 index 7e299e0..37ae140 100644
 --- a/node_modules/@mehrwiedu/dreo-api/dist/websocket/DreoWebSocketClient.js

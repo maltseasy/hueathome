@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DreoDevice } from '@mehrwiedu/dreo-api';
+import { DreoClient, DreoDevice } from '@mehrwiedu/dreo-api';
 import { dreoDriver } from '../src/drivers/dreo.js';
 import { startApp, stubDriver, until } from './fakes.js';
 
@@ -71,4 +71,25 @@ test("a room's power never switches the humidifier in it", async (t) => {
   assert.deepEqual(dreo.sets, []);
   await act({ device: ids[0], set: { on: false } }); // by itself it still switches
   assert.deepEqual(dreo.sets, [{ nativeId: 'SN1', change: { on: false } }]);
+});
+
+test("a North American account is served by Dreo's us servers, not by a name built from its region", async (t) => {
+  const hosts = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    hosts.push(new URL(url).host);
+    // Dreo answers a sign-in with the account's region as "NA"; anything after it fails here, before a socket.
+    if (hosts.length === 1) return Response.json({ code: 0, data: { access_token: 't', region: 'NA' } });
+    return new Response('', { status: 503 });
+  });
+  await assert.rejects(DreoClient.login({ email: 'e', password: 'p', region: 'us' }));
+  assert.deepEqual([...new Set(hosts)], ['app-api-us.dreo-tech.com']);
+});
+
+test('a wrong password reads as refused, with what Dreo said', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ code: 100021, msg: 'Incorrect account or password' }),
+  );
+  await assert.rejects(DreoClient.login({ email: 'e', password: 'p', region: 'us' }), {
+    message: 'Dreo login failed: Incorrect account or password',
+  });
 });

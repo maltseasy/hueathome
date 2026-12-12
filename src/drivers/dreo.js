@@ -164,6 +164,7 @@ export function dreoDriver({ config, save, log, login = DreoClient.login, refres
       if (!account.email || !account.password)
         throw fail(400, 'bad_request', 'Enter the email and password you sign in to the Dreo app with.');
       const fresh = await signIn(account).catch((err) => {
+        log.warn({ error: err.message }, 'Could not sign in to Dreo');
         if (refused(err)) throw fail(401, 'unauthorized', 'Dreo did not accept that email and password.');
         throw fail(502, 'device_unreachable', 'Dreo is not answering. Check the internet connection.');
       });
