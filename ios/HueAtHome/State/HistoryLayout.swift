@@ -18,7 +18,11 @@ enum HistoryLayout {
         if let effect = set.effect, !effect.isEmpty { words.append(effect == "none" ? "no effect" : Words.capitalised(effect)) }
         if set["segments"] != nil, set["segments"] != .null { words.append("segment colours") }
         if let speed = set["speed"] { words.append("speed \(number(speed))") }
-        if let occupied = set["occupied"]?.boolValue { words.append(occupied ? "Someone here" : "Empty") }
+        if let occupied = set["occupied"]?.boolValue { words.append(occupied ? "Someone there" : "No one there") }
+        if let mode = set.mode, !mode.isEmpty { words.append(HumidifierLayout.label(of: mode) ?? mode) }
+        if let target = set["targetHumidity"] { words.append("to \(number(target))%") }
+        if let mist = set["mist"] { words.append("mist \(number(mist))") }
+        if let empty = set["tankEmpty"]?.boolValue { words.append(empty ? "Tank empty" : "Tank filled") }
         return words.isEmpty ? "Changed" : words.joined(separator: ", ")
     }
 

@@ -140,4 +140,11 @@ struct GlowTests {
         }.value
         #expect(light == token.light.uiColor && dark == token.dark.uiColor)
     }
+
+    /// A font that is not found is replaced by the system's without a word, and the app would no longer
+    /// look like the page: both weights of IBM Plex Sans must load from the bundle.
+    @Test func thePlexFontsAreBundledInBothWeights() {
+        #expect(UIFont(name: Theme.regularName, size: 14) != nil)
+        #expect(UIFont(name: Theme.semiboldName, size: 14) != nil)
+    }
 }

@@ -4,8 +4,8 @@ import XCTest
 /// touches real lights. These tests are skipped when the demo server is not running.
 ///
 /// The demo's rooms, in the order the server has them: Office (Ceiling, Desk lamp, Shelf strip and the
-/// Floor lamp with its parts), Bedroom (Bedside left, Bedside right, Reading light, and a sensor with a
-/// presence rule), Kitchen (Pendant), Hallway (Hallway, and Landing, which does not answer) and an
+/// Floor lamp with its parts), Bedroom (Bedside left, Bedside right, Reading light, a Humidifier that is on
+/// in Auto at 50 % with 2 mist, and a sensor with a presence rule), Kitchen (Pendant), Hallway (Hallway, and Landing, which does not answer) and an
 /// empty Garage; and one automation, "Bedroom off at night". The tests leave it as they found it.
 enum DemoHome {
     static let address = "http://localhost:8788"
@@ -63,6 +63,20 @@ extension XCUIElement {
         XCTFail("\(label) never became \(what); it says \"\(spokenValue)\"", file: file, line: line)
     }
 
+    /// Waits until the element's label says what a change should lead to.
+    @MainActor
+    func waitForLabel(
+        _ what: String, timeout: TimeInterval = DemoHome.patience, file: StaticString = #filePath, line: UInt = #line,
+        _ matches: (String) -> Bool
+    ) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if exists, matches(label) { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        XCTFail("\(identifier) never said \(what); it says \"\(label)\"", file: file, line: line)
+    }
+
     /// Drags from one point of the element to another, both given as shares of its size.
     @MainActor
     func drag(from start: CGVector, to end: CGVector) {
@@ -105,30 +119,30 @@ extension XCUIApplication {
     /// One of the three tabs.
     @MainActor
     func openTab(_ name: String) {
-        let tab = tabBars.buttons[name].exists ? tabBars.buttons[name] : buttons[name]
-        tab.tap()
+        element(id: "tab-\(name)").tap()
     }
 
-    /// Scrolls the page until the element can be touched, with the tab bar that floats over the foot of the
-    /// page out of the way: a tap at the middle of a tile under it would land on the bar, and one the test
-    /// makes on the element goes to whatever part of it is clear, which is its power button.
+    /// Scrolls the page until the element can be touched, clear of the tab bar under the page: a tile that
+    /// has not been drawn yet does not exist until it is scrolled near, and one whose middle is under the bar
+    /// would be tapped through to the bar.
     @MainActor
     func reveal(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: DemoHome.patience), "\(element) never appeared", file: file, line: line)
-        let bar = tabBars.firstMatch
+        _ = element.waitForExistence(timeout: 2)
+        let bar = self.element(id: "tab-Home")
         var tries = 0
-        var last = element.frame
-        while tries < 8 {
-            let underBar = bar.exists && bar.isHittable && element.frame.maxY > bar.frame.minY
-            if element.isHittable, !underBar { break }
+        var last = CGRect.null
+        while tries < 12 {
+            let clear = element.exists && element.isHittable && !(bar.exists && element.frame.maxY > bar.frame.minY)
+            if clear { break }
             swipeUp()
             // The page keeps moving after the swipe; a touch on a moving page is meant to stop it, not to act.
             RunLoop.current.run(until: Date().addingTimeInterval(0.8))
             tries += 1
             // The end of the page: there is no more to scroll, so this is as clear as it gets.
-            if element.frame == last, element.isHittable { break }
-            last = element.frame
+            if element.exists, element.frame == last, element.isHittable { break }
+            last = element.exists ? element.frame : .null
         }
+        XCTAssertTrue(element.exists, "\(element) never appeared", file: file, line: line)
     }
 
     /// Closes the sheet over the page.
@@ -176,6 +190,25 @@ extension DemoHome {
     static func device(_ name: String) -> [String: Any]? {
         let all = (try? state())?["devices"] as? [[String: Any]]
         return all?.first { $0["name"] as? String == name }
+    }
+
+    /// A device's state as the server holds it.
+    static func state(of name: String) -> [String: Any]? { device(name)?["state"] as? [String: Any] }
+
+    /// The demo's automations, as the server has them.
+    static func automations() -> [[String: Any]] { (try? state())?["automations"] as? [[String: Any]] ?? [] }
+
+    /// Puts the humidifier back as the demo starts it, whatever a test did to it.
+    static func restoreHumidifier() {
+        guard let id = device("Humidifier")?["id"] as? String else { return }
+        var request = URLRequest(url: URL(string: "\(address)/api/v1/actions")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let set = #"{"on":true,"mode":"auto","targetHumidity":50,"mist":2}"#
+        request.httpBody = Data(#"{"actions":[{"device":"\#(id)","set":\#(set)}]}"#.utf8)
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: request) { _, _, _ in done.signal() }.resume()
+        done.wait()
     }
 
     /// A room by its name, or nil when there is none.

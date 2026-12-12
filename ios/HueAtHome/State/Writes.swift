@@ -71,6 +71,12 @@ extension LiveStore {
         await call("POST", "/automations", body)
     }
 
+    /// Changes a saved automation: the same body as a new one. Without a `when` it keeps its time.
+    @discardableResult
+    func updateAutomation(_ id: String, _ body: JSONValue) async -> Bool {
+        await call("PATCH", "/automations/\(id)", body)
+    }
+
     @discardableResult
     func setAutomation(_ id: String, enabled: Bool) async -> Bool {
         await call("PATCH", "/automations/\(id)", .object(["enabled": .bool(enabled)]))

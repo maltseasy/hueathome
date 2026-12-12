@@ -12,7 +12,7 @@ struct HomeScreen: View {
         // Worked out once per draw: the snapshot with what was just set laid over it.
         let model = store.shown.map { HomeLayout.home($0) }
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.blockGap) {
+            VStack(alignment: .leading, spacing: Theme.s07) {
                 header(model)
                 if let model {
                     content(model)
@@ -20,11 +20,11 @@ struct HomeScreen: View {
                     waiting
                 }
             }
-            .padding(.horizontal, Theme.pagePadding)
-            .padding(.top, 8)
-            .padding(.bottom, 24)
+            .padding(.horizontal, Theme.pageMargin)
+            .padding(.top, Theme.s06)
+            .padding(.bottom, Theme.s10)
         }
-        .background(Theme.page.color, ignoresSafeAreaEdges: .all)
+        .background(Theme.background.color, ignoresSafeAreaEdges: .all)
         .scrollIndicators(.hidden)
         .underStatusBar()
     }
@@ -42,42 +42,51 @@ struct HomeScreen: View {
                     : store.address.text)
         } actions: {
             Button("Use another server", action: onForget)
-                .buttonStyle(PageButtonStyle())
+                .buttonStyle(.carbon(.tertiary))
         }
         .accessibilityIdentifier("connecting")
         .padding(.top, 40)
     }
 
+    /// The title, and at its right what acts on the whole home: the summary, which opens every light, and the
+    /// button that switches them all.
     private func header(_ model: HomeModel?) -> some View {
-        HStack {
-            PageTitle(text: "Home")
-            Spacer(minLength: 8)
-            if let model {
-                Button {
-                    open(.all)
-                } label: {
-                    Text(model.summary)
-                        .font(Theme.label)
-                        .foregroundStyle(Theme.dimmed.color)
-                        .frame(minHeight: Theme.touchTarget)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("home-summary")
-                .accessibilityHint("Opens every light")
-                PowerButton(name: "All lights", isOn: model.allOn, big: true) { on in
-                    store.set(["on": .bool(on)], on: .all)
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Theme.s05) {
+                PageTitle(text: "Home")
+                Spacer(minLength: 0)
+                actions(model)
+            }
+            VStack(alignment: .leading, spacing: Theme.s05) {
+                PageTitle(text: "Home")
+                actions(model)
             }
         }
-        .padding(.top, 4)
+    }
+
+    @ViewBuilder private func actions(_ model: HomeModel?) -> some View {
+        if let model {
+            HStack(spacing: Theme.s03) {
+                Button(model.summary) { open(.all) }
+                    .buttonStyle(.carbon(.ghost))
+                    .accessibilityIdentifier("home-summary")
+                    .accessibilityHint("Opens every light")
+                Button(model.allOn ? "All off" : "All on") {
+                    store.set(["on": .bool(!model.allOn)], on: .all)
+                }
+                .buttonStyle(.carbon(model.allOn ? .secondary : .primary, icon: .power))
+                .accessibilityLabel("All lights")
+                .accessibilityValue(model.allOn ? "On" : "Off")
+                .accessibilityIdentifier("power-All lights")
+            }
+        }
     }
 
     @ViewBuilder private func content(_ model: HomeModel) -> some View {
         if model.hasNoLights {
             Text("No lights yet. Add a bridge or a device in Settings.")
-                .font(Theme.body)
-                .foregroundStyle(Theme.dimmed.color)
+                .type(.bodyCompact02)
+                .foregroundStyle(Theme.textSecondary.color)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 40)

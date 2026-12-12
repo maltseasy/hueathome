@@ -1,6 +1,6 @@
 import Foundation
 
-/// A light, or a room, as one tile that glows in its lights' colours (web/Tile.jsx).
+/// A light, a humidifier or a room, as one tile that glows in its lights' colours (web/Tile.jsx).
 struct TileModel: Identifiable, Equatable {
     /// The target with what it can do: a light whose abilities change is a new tile.
     let id: String
@@ -39,13 +39,14 @@ struct RoomModel: Identifiable, Equatable {
     /// The room's id; nil for the block of lights in no room.
     var room: String?
     var name: String
-    /// The room as one tile. Nil for the lights in no room.
+    /// The room as one tile. Nil for the devices in no room, and for a room with no light in it.
     var tile: TileModel?
-    /// One tile for each light that answers: none for a room with one light, which is that light.
+    /// One tile for each light that answers: none for a room with one light, which is that light. Then one
+    /// for each humidifier that answers.
     var tiles: [TileModel]
-    /// Lights that do not answer, named on a line below.
+    /// Lights and humidifiers that do not answer, named on a line below.
     var away: [Device]
-    /// Presence sensors, as chips on the room.
+    /// Every sensor, each as a tile of its own, first under the room's.
     var sensors: [Device]
     /// How long the room waits with no one in it before switching off, while a light in it is on: what its
     /// sensors count down.
@@ -56,7 +57,7 @@ struct RoomModel: Identifiable, Equatable {
 
 /// The whole of Home, worked out from one snapshot.
 struct HomeModel: Equatable {
-    /// "8 of 9 on", "All 3 on", "All off".
+    /// "8 of 9 lights on", "All 9 lights on", "1 light on", "All off".
     var summary: String
     var allOn: Bool
     var rooms: [RoomModel]
@@ -83,6 +84,14 @@ enum HomeLayout {
         return on == 1 ? "On" : "All \(on) on"
     }
 
+    /// The whole home in a few words (`summary` in web/Home.jsx).
+    static func summary(_ lights: [Device]) -> String {
+        let on = lights.filter(\.isLit).count
+        if on == 0 { return "All off" }
+        if on < lights.count { return "\(on) of \(lights.count) lights on" }
+        return on == 1 ? "1 light on" : "All \(on) lights on"
+    }
+
     static func home(_ shown: Snapshot) -> HomeModel {
         let tops = shown.devices.filter { $0.parent == nil }
         let all = tops.filter { $0.isLight && $0.reachable }
@@ -95,22 +104,24 @@ enum HomeLayout {
         let loose = tops.filter { !inARoom.contains($0.id) }
         if !loose.isEmpty { rooms.append(self.room(nil, devices: loose)) }
         return HomeModel(
-            summary: all.contains(where: \.isLit) ? count(all) : "All off",
+            summary: summary(all),
             allOn: all.contains(where: \.isLit),
             rooms: rooms,
             hasNoLights: tops.isEmpty)
     }
 
-    /// A room in one block: the room as a tile, its lights as theirs, and on a line at the end the
-    /// ones that are not answering. A room with one light is that light.
+    /// A room in one block: the room as a tile, its lights and humidifiers as theirs, and on a line at the
+    /// end the ones that are not answering. A room with one light is that light. A room with no light has no
+    /// tile of its own: its name stands in for it.
     private static func room(_ group: LightGroup?, devices: [Device]) -> RoomModel {
-        let lights = devices.filter { !$0.isSensor }.sorted(by: byName)
+        let lights = devices.filter(\.switchesWithRoom).sorted(by: byName)
+        let humidifiers = devices.filter(\.isHumidifier).sorted(by: byName)
         let here = lights.filter(\.reachable)
-        let away = lights.filter { !$0.reachable }
         let only = group != nil && lights.count == 1 ? lights[0] : nil
-        let say = here.isEmpty && !away.isEmpty ? "Not answering" : count(here)
+        let away = (lights + humidifiers).filter { !$0.reachable && $0.id != only?.id }
+        let say = here.isEmpty && !lights.isEmpty ? "Not answering" : count(here)
         var tile: TileModel?
-        if let group {
+        if let group, !lights.isEmpty {
             tile = TileModel(
                 id: "room:" + group.id, ref: .group(group.id), opens: only.map { .device($0.id) } ?? .group(group.id),
                 name: group.name, about: only.map { "\($0.name) · \(say)" } ?? say, lights: here,
@@ -120,16 +131,19 @@ enum HomeLayout {
             room: group?.id,
             name: group?.name ?? "Not in a room",
             tile: tile,
-            tiles: only != nil ? [] : here.map(self.tile),
-            away: only != nil ? [] : away,
+            tiles: (only != nil ? [] : here.map(self.tile)) + humidifiers.filter(\.reachable).map(self.tile),
+            away: away,
             sensors: devices.filter(\.isSensor).sorted(by: byName),
             offAfterMs: here.contains(where: \.isLit) ? group?.presence?.offAfterMs : nil)
     }
 
-    static func tile(_ light: Device) -> TileModel {
+    /// A light or a humidifier as a tile of its own: a humidifier says what it is doing where a light says
+    /// which bulb it is.
+    static func tile(_ device: Device) -> TileModel {
         TileModel(
-            id: light.id + ":" + light.capabilities.keys.sorted().joined(separator: ","), ref: .device(light.id),
-            opens: .device(light.id), name: light.name, about: light.model ?? "", lights: [light],
-            dims: light.capabilities["brightness"] != nil, big: false)
+            id: device.id + ":" + device.capabilities.keys.sorted().joined(separator: ","), ref: .device(device.id),
+            opens: .device(device.id), name: device.name,
+            about: device.isHumidifier ? HumidifierLayout.doing(device) : device.model ?? "", lights: [device],
+            dims: device.capabilities["brightness"] != nil, big: false)
     }
 }

@@ -49,7 +49,7 @@ struct ControlsModel: Identifiable, Equatable {
     var isEmpty: Bool { brightness == nil && warmth == nil && !canColor && effects.isEmpty && speed == nil }
 }
 
-/// Everything the sheet shows for a light, a sensor, a room or every light (`LightSheet` in
+/// Everything the sheet shows for a light, a sensor, a humidifier, a room or every light (`LightSheet` in
 /// web/LightSheet.jsx).
 struct SheetModel: Equatable {
     var ref: TargetRef
@@ -62,7 +62,10 @@ struct SheetModel: Equatable {
     var glow: Glow
     /// The panel of a sensor: what it sees and measures, its last hour and what it reported.
     var sensor: SensorModel?
-    /// Why a light is not answering.
+    /// The panel of a humidifier that answers: the humidity, its mode and that mode's level.
+    var humidifier: HumidifierModel?
+    /// A device that does not answer, with what its connection says about why, when it says anything.
+    var notAnswering: Bool
     var trouble: String?
     /// The target's own controls first, then one block for each part of a lamp.
     var controls: [ControlsModel]
@@ -77,8 +80,6 @@ struct SheetModel: Equatable {
     var aboutRows: [AboutRow]
     var removal: String?
 
-    /// The power button beside the title.
-    var showsPower: Bool { !isSensor && reachable }
 }
 
 /// A sensor, and how long its room waits before switching off while a light in it is on.
@@ -107,11 +108,13 @@ enum SheetLayout {
         let watched = room.map { room in
             snapshot.devices.contains { $0.isPresence && room.deviceIds.contains($0.id) }
         } ?? false
-        // Any device of the room that is on, not only its lights, as the page has it.
-        let lit = room.map { room in snapshot.devices.contains { room.deviceIds.contains($0.id) && $0.isLit } } ?? false
+        // A light of the room that is on: not its sensor's night light, nor its humidifier.
+        let lit = room.map { room in
+            snapshot.devices.contains { room.deviceIds.contains($0.id) && $0.switchesWithRoom && $0.isLit }
+        } ?? false
         let integration = snapshot.integrations.first { $0.id == device?.integration }
         let via = integration?.name
-        let own = controls(for: target, name: sensor ? "Its night light" : nil)
+        let own = controls(for: target, name: sensor ? "Night light" : nil)
         // A night light that only switches still has its switch (`Controls` in web/LightSheet.jsx).
         let switches = own.name != nil && target.capabilities["on"].isWritable
         let parts = target.reachable ? target.parts.map { part in
@@ -128,14 +131,16 @@ enum SheetLayout {
             isOn: target.state.on,
             glow: Glow(device.map { [$0] } ?? target.members),
             sensor: device.flatMap { $0.isSensor ? SensorModel(device: $0, offAfterMs: lit ? room?.presence?.offAfterMs : nil) : nil },
-            trouble: device != nil && !target.reachable ? (integration?.message ?? "Not answering") : nil,
+            humidifier: device.flatMap { $0.isHumidifier && $0.reachable ? HumidifierModel($0) : nil },
+            notAnswering: device != nil && !target.reachable,
+            trouble: device != nil && !target.reachable ? integration?.message.flatMap { $0.isEmpty ? nil : $0 } : nil,
             controls: target.reachable && (!own.isEmpty || switches) ? [own] + parts : parts,
             presence: (device?.isPresence == true || target.group != nil) && watched ? room : nil,
             room: target.group,
             device: device,
             inRoom: device.flatMap { device in snapshot.groups.first { $0.deviceIds.contains(device.id) }?.id },
             aboutRows: device.map { about($0, via: via) } ?? [],
-            removal: removal(for: target, sensor: sensor))
+            removal: removal(for: target))
     }
 
     private static func groupAbout(_ target: ResolvedTarget) -> String {
@@ -144,8 +149,9 @@ enum SheetLayout {
         return "\(answering.filter(\.isLit).count) of \(answering.count) on"
     }
 
-    private static func removal(for target: ResolvedTarget, sensor: Bool) -> String? {
-        if target.device != nil { return "Remove this \(sensor ? "sensor" : "light")" }
+    /// A humidifier has none: it comes back with the next word from Dreo, and leaves by leaving the account.
+    private static func removal(for target: ResolvedTarget) -> String? {
+        if let device = target.device { return device.isHumidifier ? nil : "Remove this \(device.isSensor ? "sensor" : "light")" }
         return target.group != nil ? "Delete this room" : nil
     }
 

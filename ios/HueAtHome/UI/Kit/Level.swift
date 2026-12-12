@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A slider with its name above it and what it is set to at the right (`Level` in
-/// web/controls.jsx). It sends as the finger moves; the store merges what it cannot send yet.
+/// A slider with its name above it and what it is set to after the name (`Level` in web/controls.jsx). It
+/// sends as the finger moves; the store merges what it cannot send yet.
 struct Level: View {
     var label: String
     /// "70%", "2700 K"; nothing while there is no value.
@@ -9,14 +9,14 @@ struct Level: View {
     var value: Int?
     var range: ClosedRange<Int>
     var step = 1
-    var look = TouchSlider.Look.fill(Theme.accent.color)
+    var look = TouchSlider.Look.fill
     /// Spoken name, such as "Desk lamp brightness".
     var spokenName: String
     var enabled = true
     var onSend: (Int) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             FieldLabel(text: label, hint: hint)
                 .accessibilityHidden(true)
             TouchSlider(

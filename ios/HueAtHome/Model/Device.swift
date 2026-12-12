@@ -41,13 +41,21 @@ extension Dictionary where Key == String, Value == JSONValue {
     /// What a presence sensor reports: nil before its first reading.
     var occupied: Bool? { self["occupied"]?.boolValue }
     var illuminance: Double? { self["illuminance"]?.doubleValue }
+    /// What a humidifier reports and takes: `manual`, `auto` or `sleep`; the humidity it keeps in the last
+    /// two; how much mist it makes in Manual (1 to 6).
+    var mode: String? { self["mode"]?.stringValue }
+    var targetHumidity: Int? { self["targetHumidity"]?.intValue }
+    var mist: Int? { self["mist"]?.intValue }
+    /// What a humidifier only reports: the room's humidity, and whether its tank has run dry.
+    var humidity: Double? { self["humidity"]?.doubleValue }
+    var tankEmpty: Bool { self["tankEmpty"]?.boolValue ?? false }
 }
 
-/// A light, a presence sensor or part of a lamp (the API's `devices`).
+/// A light, a presence sensor, a humidifier or part of a lamp (the API's `devices`).
 struct Device: Decodable, Equatable, Identifiable {
     let id: String
     var name: String
-    /// `light` or `sensor`.
+    /// `light`, `sensor` or `humidifier`.
     var kind: String
     /// The lamp this is a part of. Parts are reached through their lamp, never listed alone.
     var parent: String?
@@ -104,6 +112,13 @@ struct Device: Decodable, Equatable, Identifiable {
 
     /// A sensor: a chip on its room, never a tile, and skipped by a room's commands.
     var isSensor: Bool { kind == "sensor" }
+
+    /// A humidifier: a tile in its room that glows mist blue while it is on, but no light.
+    var isHumidifier: Bool { kind == "humidifier" }
+
+    /// What a room's power, "All lights" and presence switch: not a sensor, nor a humidifier in the room
+    /// (`isLight` in web/api.js, `switchedWithRoom` in src/home.js).
+    var switchesWithRoom: Bool { !isSensor && !isHumidifier }
 
     /// A presence sensor: one that sees people, where another sensor only measures (the air, say). A room
     /// follows only this kind (`isPresence` in web/api.js).

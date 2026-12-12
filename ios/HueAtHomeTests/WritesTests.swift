@@ -172,6 +172,25 @@ struct WritesTests {
         #expect(rig.server.bodies.last == .object(["enabled": false]))
     }
 
+    @Test func aSavedAutomationIsPatchedWithTheWholeFormAndAKeptTimerSendsNoTime() async throws {
+        let rig = await rig(devices: [.light("a")])
+        let saved = Automation(
+            id: "t", name: "Later", enabled: true, when: .init(at: "2026-12-14T10:09:00.000Z"),
+            actions: [.object(["device": "a", "set": .object(["on": true, "brightness": 30])])])
+        var form = AutomationForm(saved)
+        form.brightness = 20
+        let places = AutomationForm.places(Snapshot(devices: [.light("a")])) + AutomationForm.lights(Snapshot(devices: [.light("a")]))
+        let body = try #require(form.body(places))
+        await rig.store.updateAutomation("t", body)
+        #expect(rig.server.paths == ["PATCH /api/v1/automations/t"])
+        #expect(
+            rig.server.bodies.last
+                == .object([
+                    "name": "Later",
+                    "actions": [.object(["device": "a", "set": .object(["on": true, "brightness": 20])])],
+                ]))
+    }
+
     // ---- integrations ----
 
     @Test func anActionSendsOnlyTheFieldsItAsksFor() async {

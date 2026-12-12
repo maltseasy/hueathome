@@ -64,6 +64,18 @@ struct TargetsTests {
         #expect(Targets.resolve(.group("g"), in: snapshot)?.members.map(\.id) == ["a"])
     }
 
+    @Test func aHumidifierIsNeitherAMemberOfARoomNorOfAllNorLit() {
+        let snapshot = Snapshot(
+            devices: [.light("a", on: false), .humidifier("h", on: true)],
+            groups: [LightGroup(id: "g", name: "Den", type: "room", deviceIds: ["a", "h"])])
+        #expect(Targets.topDevices(snapshot).map(\.id) == ["a"])
+        #expect(Targets.allLights(snapshot).map(\.id) == ["a"])
+        let room = Targets.resolve(.group("g"), in: snapshot)
+        #expect(room?.members.map(\.id) == ["a"] && room?.state.on == false)
+        // Asked for itself, it is its own target, lit while it runs.
+        #expect(Targets.resolve(.device("h"), in: snapshot)?.lit == true)
+    }
+
     @Test func anEmptyGroupIsOffWithNoBrightness() {
         #expect(Targets.groupState([]) == GroupState())
     }

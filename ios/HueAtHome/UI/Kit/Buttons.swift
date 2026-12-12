@@ -1,11 +1,103 @@
 import SwiftUI
 
-/// A button that asks once more before it acts (`Confirm` in web/controls.jsx): the first tap
-/// arms it for three seconds, and only a second tap acts. For anything that removes or undoes.
+/// Carbon's button kinds, as the page uses them.
+enum ButtonKind {
+    case primary, secondary, tertiary, ghost, danger, dangerTertiary, dangerGhost
+}
+
+/// A button's height: large, the default, small.
+enum ButtonSize {
+    case large, medium, small
+
+    var height: CGFloat {
+        switch self {
+        case .large: Theme.large
+        case .medium: Theme.medium
+        case .small: Theme.small
+        }
+    }
+}
+
+/// Carbon's button: its label at the left, and a space to the right where its icon sits (`.cds--btn`: 16 in,
+/// 63 out). A ghost button without an icon has the same 16 on both sides.
+struct CarbonButtonStyle: ButtonStyle {
+    var kind = ButtonKind.primary
+    var size = ButtonSize.medium
+    var icon: CarbonIcon.Name?
+    /// Across the whole width it is given.
+    var fill = false
+
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
+        let plain = kind == .ghost || kind == .dangerGhost
+        configuration.label
+            .type(.bodyCompact01)
+            .lineLimit(1)
+            .frame(maxWidth: fill ? .infinity : nil, alignment: .leading)
+            .padding(.leading, Theme.s05)
+            .padding(.trailing, plain && icon == nil ? Theme.s05 : 64)
+            .overlay(alignment: .trailing) {
+                if let icon { CarbonIcon(name: icon, size: 16).padding(.trailing, Theme.s05) }
+            }
+            .frame(minHeight: size.height)
+            .foregroundStyle(foreground(pressed))
+            .background(background(pressed))
+            .overlay(Rectangle().strokeBorder(border, lineWidth: 1))
+            .contentShape(Rectangle())
+    }
+
+    private func foreground(_ pressed: Bool) -> Color {
+        guard enabled else { return filled ? Theme.textOnColorDisabled.color : Theme.textDisabled.color }
+        switch kind {
+        case .primary, .secondary, .danger: return Theme.textOnColor.color
+        case .tertiary: return pressed ? Theme.textInverse.color : Theme.buttonTertiary.color
+        case .ghost: return Theme.linkPrimary.color
+        case .dangerTertiary, .dangerGhost: return pressed ? Theme.textOnColor.color : Theme.buttonDangerSecondary.color
+        }
+    }
+
+    private func background(_ pressed: Bool) -> Color {
+        guard enabled else { return filled ? Theme.buttonDisabled.color : .clear }
+        switch kind {
+        case .primary: return (pressed ? Theme.buttonPrimaryActive : Theme.buttonPrimary).color
+        case .secondary: return (pressed ? Theme.buttonSecondaryActive : Theme.buttonSecondary).color
+        case .danger: return (pressed ? Theme.buttonDangerActive : Theme.buttonDanger).color
+        case .tertiary: return pressed ? Theme.buttonTertiary.color : .clear
+        case .ghost: return pressed ? Theme.backgroundSelected.color : .clear
+        case .dangerTertiary, .dangerGhost: return pressed ? Theme.buttonDangerActive.color : .clear
+        }
+    }
+
+    private var border: Color {
+        guard enabled else { return kind == .tertiary || kind == .dangerTertiary ? Theme.buttonDisabled.color : .clear }
+        switch kind {
+        case .tertiary: return Theme.buttonTertiary.color
+        case .dangerTertiary: return Theme.buttonDangerSecondary.color
+        default: return .clear
+        }
+    }
+
+    private var filled: Bool { kind == .primary || kind == .secondary || kind == .danger }
+}
+
+extension ButtonStyle where Self == CarbonButtonStyle {
+    static func carbon(
+        _ kind: ButtonKind = .primary, size: ButtonSize = .medium, icon: CarbonIcon.Name? = nil, fill: Bool = false
+    ) -> CarbonButtonStyle {
+        CarbonButtonStyle(kind: kind, size: size, icon: icon, fill: fill)
+    }
+}
+
+/// A button that asks once more before it acts (`Confirm` in web/controls.jsx): the first tap arms it, red, for
+/// three seconds, and only a second tap acts. For anything that removes or undoes.
 struct ConfirmButton: View {
     var title: String
-    /// The small kind, under an automation; else it spans the block.
-    var small = false
+    var kind = ButtonKind.dangerTertiary
+    var size = ButtonSize.medium
+    /// Across the whole width it is given.
+    var fill = false
     var action: () -> Void
 
     @State private var armed = false
@@ -20,15 +112,8 @@ struct ConfirmButton: View {
             }
         } label: {
             Text(armed ? "Tap again to confirm" : title)
-                .font(small ? Theme.chip : Theme.button)
-                .foregroundStyle(armed ? Color.white : Theme.danger.color)
-                .padding(.horizontal, small ? 14 : 18)
-                .frame(maxWidth: small ? nil : .infinity, minHeight: small ? 30 : Theme.touchTarget)
-                .background(armed ? Theme.danger.color : Theme.block.color, in: Capsule())
-                .overlay(Capsule().strokeBorder(armed ? Color.clear : Theme.edge.color))
-                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.carbon(armed ? .danger : kind, size: size, fill: fill))
         .task(id: armed) {
             guard armed else { return }
             try? await Task.sleep(for: .seconds(3))
@@ -37,43 +122,60 @@ struct ConfirmButton: View {
     }
 }
 
-/// The page's buttons: the accent one that does the main thing, and the plain one.
-struct PageButtonStyle: ButtonStyle {
-    var prominent = false
-    var danger = false
+/// A text field as Carbon draws it: its label over it, the field on a layer with a line under it, and a ring
+/// round it while it has focus. Also for a password.
+struct CarbonTextField: View {
+    var label: String
+    @Binding var text: String
+    var prompt: String?
+    var secure = false
+    /// 48 high where the page asks for large, else 40.
+    var large = false
+    /// Where there is one thing to do on the screen, the keyboard is up for it.
+    var autofocus = false
+    /// A ring in the error colour, for an address that was not kept.
+    var invalid = false
+    var onFocusChange: (Bool) -> Void = { _ in }
 
-    @Environment(\.isEnabled) private var enabled
+    @FocusState private var focused: Bool
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Theme.button)
-            .foregroundStyle(
-                !enabled ? Theme.dimmed.color : prominent ? Theme.onAccent.color : danger ? Theme.danger.color : Theme.text.color
-            )
-            .padding(.horizontal, 18)
-            .frame(maxWidth: prominent ? .infinity : nil, minHeight: Theme.touchTarget)
-            .background(background, in: Capsule())
-            .overlay(Capsule().strokeBorder(prominent ? Color.clear : Theme.edge.color))
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .contentShape(Capsule())
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.s03) {
+            Text(label)
+                .type(.label01)
+                .foregroundStyle(Theme.textSecondary.color)
+                .accessibilityHidden(true)
+            Group {
+                if secure {
+                    SecureField(label, text: $text, prompt: placeholder)
+                } else {
+                    TextField(label, text: $text, prompt: placeholder)
+                }
+            }
+            .type(.bodyCompact01)
+            .foregroundStyle(Theme.textPrimary.color)
+            .focused($focused)
+            .padding(.horizontal, Theme.s05)
+            .frame(minHeight: large ? Theme.large : Theme.medium)
+            .background(Theme.field.color)
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.borderStrong.color).frame(height: 1) }
+            .overlay {
+                if invalid {
+                    Rectangle().strokeBorder(Theme.supportError.color, lineWidth: 2)
+                } else if focused {
+                    Rectangle().strokeBorder(Theme.focus.color, lineWidth: 2)
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { focused = true }
+            .accessibilityLabel(label)
+        }
+        .onChange(of: focused) { _, now in onFocusChange(now) }
+        .onAppear { if autofocus { focused = true } }
     }
 
-    private var background: Color {
-        if prominent { return enabled ? Theme.accent.color : Theme.edge.color }
-        return Theme.block.color
-    }
-}
-
-/// The page's text field: rounded, on the field colour, with a hairline.
-struct PageFieldStyle: TextFieldStyle {
-    func _body(configuration: TextField<_Label>) -> some View {
-        configuration
-            .font(Theme.body)
-            .foregroundStyle(Theme.text.color)
-            .padding(.horizontal, 14)
-            .frame(minHeight: Theme.touchTarget)
-            .background(Theme.field.color, in: RoundedRectangle(cornerRadius: Theme.controlRadius))
-            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.edge.color))
+    private var placeholder: Text? {
+        prompt.map { Text($0).foregroundStyle(Theme.textPlaceholder.color) }
     }
 }
 
@@ -101,7 +203,7 @@ struct NameField: View {
     }
 
     @State private var typed: String
-    @FocusState private var focused: Bool
+    @State private var focused = false
 
     init(label: String = "Name", name: String, onSave: @escaping (String) -> Void) {
         self.label = label
@@ -111,20 +213,13 @@ struct NameField: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            FieldLabel(text: label)
-                .accessibilityHidden(true)
-            TextField(label, text: $typed)
-                .textFieldStyle(PageFieldStyle())
-                .focused($focused)
-                .submitLabel(.done)
-                .autocorrectionDisabled()
-                .onSubmit(save)
-                .accessibilityLabel(label)
-        }
-        .onChange(of: focused) { _, now in
+        CarbonTextField(label: label, text: $typed) { now in
+            focused = now
             if !now { save() }
         }
+        .submitLabel(.done)
+        .autocorrectionDisabled()
+        .onSubmit(save)
         .onChange(of: typed) { _, now in
             let kept = Self.limited(now)
             if kept != now { typed = kept }

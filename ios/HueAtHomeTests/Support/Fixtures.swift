@@ -89,6 +89,26 @@ extension Device {
         return copy
     }
 
+    /// A Dreo humidifier: no light, but in a room. `mist` is Manual's, `targetHumidity` the other modes'.
+    static func humidifier(
+        _ id: String, name: String? = nil, on: Bool = true, mode: String = "auto", targetHumidity: Int = 50, mist: Int = 2,
+        humidity: Double = 41, tankEmpty: Bool = false, reachable: Bool = true
+    ) -> Device {
+        Device(
+            id: id, name: name ?? id, kind: "humidifier", reachable: reachable,
+            capabilities: [
+                "on": Capability(type: "boolean"), "mode": Capability(type: "enum"),
+                "targetHumidity": Capability(type: "number", min: 30, max: 90, unit: "%"),
+                "mist": Capability(type: "number", min: 1, max: 6),
+                "humidity": Capability(type: "number", unit: "%", access: "r"),
+                "tankEmpty": Capability(type: "boolean", access: "r"),
+            ],
+            state: [
+                "on": .bool(on), "mode": .string(mode), "targetHumidity": .number(Double(targetHumidity)),
+                "mist": .number(Double(mist)), "humidity": .number(humidity), "tankEmpty": .bool(tankEmpty),
+            ])
+    }
+
     static func plug(_ id: String, name: String? = nil, on: Bool = false) -> Device {
         Device(
             id: id, name: name ?? id, kind: "plug", capabilities: ["on": Capability(type: "boolean")],

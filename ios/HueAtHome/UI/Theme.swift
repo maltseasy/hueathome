@@ -1,109 +1,192 @@
 import SwiftUI
 import UIKit
 
-/// The page's look (web/look.css and the Mantine theme in web/main.jsx), so the app and the page
-/// are one thing. Views take colours and sizes from here, never raw values.
+/// IBM Carbon as the page uses it (web/styles.css and the Carbon themes under it): its g10 theme by day and
+/// g100 by night, IBM Plex Sans, its spacing and type. Views take colours, type and spacing from here, never
+/// raw values. Two things are the owner's, as on the page: every corner is square, and a tile glows in the
+/// colours of its lights.
 enum Theme {
-    // ---- colours, light and dark ----
+    // ---- colours: g10 by day, g100 by night (Carbon's token names) ----
 
-    /// Behind everything (`--page`).
-    static let page = Token(light: RGBA(0xF2F2F5), dark: RGBA(0x0B0B0D))
-    /// A room, or anything else that belongs together (`--block`).
-    static let block = Token(light: RGBA(0xFFFFFF), dark: RGBA(0x16161A))
-    /// A tile that is off, a chip that is not chosen (`--tile`).
-    static let tile = Token(light: RGBA(0xF1F1F4), dark: RGBA(0x232329))
-    /// Hairlines, a power button that is off, a plain chip: a tint over whatever is behind (`--edge`).
-    static let edge = Token(light: RGBA(0x000000, alpha: 0.07), dark: RGBA(0xFFFFFF, alpha: 0.08))
-    static let text = Token(light: RGBA(0x000000), dark: RGBA(0xECECF0))
-    /// Second lines and hints (Mantine's `dimmed`).
-    static let dimmed = Token(light: RGBA(0x868E96), dark: RGBA(0x85858D))
-    /// Buttons, chosen chips, switches: the page's amber.
-    static let accent = Token(light: RGBA(0xF5A300), dark: RGBA(0xFFB01C))
-    /// Text and icons on the accent.
-    static let onAccent = Token(light: RGBA(0x17171B), dark: RGBA(0x17171B))
-    static let danger = Token(light: RGBA(0xFA5252), dark: RGBA(0xFF6B6B))
-    /// A slider's empty part.
-    static let sliderTrack = Token(light: RGBA(0xE9ECEF), dark: RGBA(0x3F3F46))
-    /// An error: the toast and the offline pill.
-    static let dangerSurface = Token(light: RGBA(0xFDE8EA), dark: RGBA(0x3A1D21))
-    /// A text field.
-    static let field = Token(light: RGBA(0xFFFFFF), dark: RGBA(0x26262B))
+    /// Behind everything.
+    static let background = Token(0xF4F4F4, 0x161616)
+    /// Pressed, hovered and chosen on the page itself: a ghost button, a picked row.
+    static let backgroundHover = Token(RGBA(0x8D8D8D, alpha: 0.12), RGBA(0x8D8D8D, alpha: 0.16))
+    static let backgroundSelected = Token(RGBA(0x8D8D8D, alpha: 0.2), RGBA(0x8D8D8D, alpha: 0.24))
+    /// A tile, a block, a panel: the first layer on the page, and what rests on it.
+    static let layer = Token(0xFFFFFF, 0x262626)
+    static let layerHover = Token(0xE8E8E8, 0x333333)
+    static let layerActive = Token(0xC6C6C6, 0x525252)
+    /// What sits on a layer: the choices in a panel, a field in a block.
+    static let layer2 = Token(0xF4F4F4, 0x393939)
+    static let layerHover2 = Token(0xE8E8E8, 0x474747)
+    /// A power button that is off, a sensor's sign.
+    static let layerAccent = Token(0xE0E0E0, 0x393939)
+    /// The chosen part of a content switcher, a slider's filled track.
+    static let layerSelectedInverse = Token(0x161616, 0xF4F4F4)
+    /// A toast's ground, and the error rule on it.
+    static let backgroundInverse = Token(0x393939, 0xF4F4F4)
+    static let supportErrorInverse = Token(0xFA4D56, 0xDA1E28)
+    /// A text field on a layer.
+    static let field = Token(0xF4F4F4, 0x393939)
+    static let borderSubtle = Token(0xE0E0E0, 0x525252)
+    static let borderStrong = Token(0x8D8D8D, 0x6F6F6F)
+    static let borderInteractive = Token(0x0F62FE, 0x4589FF)
+    static let borderInverse = Token(0x161616, 0xF4F4F4)
+
+    static let textPrimary = Token(0x161616, 0xF4F4F4)
+    static let textSecondary = Token(0x525252, 0xC6C6C6)
+    static let textPlaceholder = Token(RGBA(0x161616, alpha: 0.4), RGBA(0xF4F4F4, alpha: 0.4))
+    static let textOnColor = Token(0xFFFFFF, 0xFFFFFF)
+    static let textInverse = Token(0xFFFFFF, 0x161616)
+    static let textError = Token(0xDA1E28, 0xFF8389)
+    static let textDisabled = Token(RGBA(0x161616, alpha: 0.25), RGBA(0xF4F4F4, alpha: 0.25))
+    static let linkPrimary = Token(0x0F62FE, 0x78A9FF)
+    static let iconPrimary = Token(0x161616, 0xF4F4F4)
+    static let iconSecondary = Token(0x525252, 0xC6C6C6)
+    static let iconInverse = Token(0xFFFFFF, 0x161616)
+    static let supportError = Token(0xDA1E28, 0xFA4D56)
+    static let supportSuccess = Token(0x24A148, 0x42BE65)
+    static let supportWarning = Token(0xF1C21B, 0xF1C21B)
+    static let supportInfo = Token(0x0043CE, 0x4589FF)
+    static let focus = Token(0x0F62FE, 0xFFFFFF)
+    static let toggleOff = Token(0x8D8D8D, 0x6F6F6F)
+    static let overlay = Color.black.opacity(0.6)
+
+    // Carbon's buttons: rest, pressed.
+    static let buttonPrimary = Token(0x0F62FE, 0x0F62FE)
+    static let buttonPrimaryActive = Token(0x002D9C, 0x002D9C)
+    static let buttonSecondary = Token(0x393939, 0x6F6F6F)
+    static let buttonSecondaryActive = Token(0x6F6F6F, 0x393939)
+    static let buttonTertiary = Token(0x0F62FE, 0xFFFFFF)
+    static let buttonTertiaryActive = Token(0x002D9C, 0xC6C6C6)
+    static let buttonDanger = Token(0xDA1E28, 0xDA1E28)
+    static let buttonDangerSecondary = Token(0xDA1E28, 0xFA4D56)
+    static let buttonDangerActive = Token(0x750E13, 0x750E13)
+    static let buttonDisabled = Token(light: RGBA(0xC6C6C6), dark: RGBA(0x8D8D8D, alpha: 0.3))
+    static let textOnColorDisabled = Token(0x8D8D8D, 0x8D8D8D)
+
+    // The notifications' grounds: a quiet colour for what each kind says.
+    static let notificationError = Token(0xFFF1F1, 0x262626)
+    static let notificationWarning = Token(0xFCF4D6, 0x262626)
+    static let notificationInfo = Token(0xEDF5FF, 0x262626)
 
     // The same in both themes.
-    /// Dark ink on a pale light colour (`--ink`).
-    static let darkInk = Color(red: 0x17 / 255, green: 0x17 / 255, blue: 0x1B / 255)
-    static let thumb = Color.white
-    /// An integration's status dot: working, needs setting up, not answering.
-    static let working = RGBA(0x34C759)
-    static let needsSetup = RGBA(0xFFB01C)
-    static let notAnswering = RGBA(0xFF453A)
+    /// Ink on a pale light colour (`--ink` on the page).
+    static let darkInk = Color(red: 0x16 / 255, green: 0x16 / 255, blue: 0x16 / 255)
     /// The warmth slider shows what it sets: warm on the left (`.warmth`).
     static let warmthTrack = Gradient(colors: [RGBA(0xFF9F46).color, RGBA(0xFFE2C2).color, RGBA(0xDBE8FF).color])
-    /// How strongly a tile glows (`--shine`): its lights' colours over the tile.
-    static func shine(_ scheme: ColorScheme) -> Double { scheme == .dark ? 0.75 : 0.85 }
 
-    // ---- sizes ----
+    // ---- spacing: Carbon's scale ----
 
-    static let pagePadding: CGFloat = 12
-    /// Between the parts of a screen that is not tiles: the setup question.
-    static let sectionGap: CGFloat = 24
-    static let blockRadius: CGFloat = 28
-    static let blockPadding: CGFloat = 10
-    /// A block of text and controls rather than tiles (`.block.text`).
-    static let textBlockPadding: CGFloat = 16
-    static let blockGap: CGFloat = 14
-    static let tileRadius: CGFloat = 18
-    static let tilePadding: CGFloat = 12
-    static let tileGap: CGFloat = 8
-    static let tileMinHeight: CGFloat = 124
+    static let s01: CGFloat = 2
+    static let s02: CGFloat = 4
+    static let s03: CGFloat = 8
+    static let s04: CGFloat = 12
+    static let s05: CGFloat = 16
+    static let s06: CGFloat = 24
+    static let s07: CGFloat = 32
+    static let s08: CGFloat = 40
+    static let s09: CGFloat = 48
+    static let s10: CGFloat = 64
+
+    /// The page's side margins on a phone, and the room under its last block.
+    static let pageMargin = s05
+    /// A tile's least height, and the room's own tile's.
+    static let tileHeight: CGFloat = 144
+    static let bigTileHeight: CGFloat = 160
     /// Two tiles side by side on a phone; one each on a phone too narrow for two of these.
     static let tileMinWidth: CGFloat = 150
+    /// The square power button and a sensor's sign.
+    static let square = s09
     /// The bar along a tile's foot that says how bright it is.
-    static let tileBarHeight: CGFloat = 6
-    static let power: CGFloat = 40
-    static let bigPower: CGFloat = 48
-    /// A slider is a bar to grab anywhere.
-    static let sliderHeight: CGFloat = 34
-    static let sliderRadius: CGFloat = 12
-    static let thumbWidth: CGFloat = 6
-    static let thumbHeight: CGFloat = 20
-    /// A slider also takes touches this far above and below itself.
-    static let sliderReach: CGFloat = 6
-    static let chipHeight: CGFloat = 36
-    static let controlRadius: CGFloat = 12
-    static let sheetRadius: CGFloat = 28
-    /// The least a finger needs.
-    static let touchTarget: CGFloat = 44
+    static let barHeight = s02
+    /// A button, a field and a choice's tile: large (48), the default (40), small (32).
+    static let large = s09
+    /// The least a finger needs: Carbon's large size.
+    static let touchTarget = s09
+    static let medium = s08
+    static let small: CGFloat = 32
+}
 
-    // ---- text ----
-    // Text follows the system text size; each style is the nearest to the page's.
+/// Carbon's type styles, in IBM Plex Sans (`type-style` in the page's styles). They follow the system text
+/// size, each from its own size.
+enum TypeStyle {
+    case label01, bodyCompact01, bodyCompact02, body01, headingCompact01, headingCompact02
+    case heading03, heading04, heading05
 
-    /// "Home", "Automations", "Settings".
-    static let title = Font.largeTitle.weight(.bold)
-    /// A room's name on its big tile, and the panel's title.
-    static let bigName = Font.title2.weight(.bold)
-    static let tileName = Font.subheadline.weight(.semibold)
-    /// What a tile says under its name: the bulb, or how many are on.
-    static let about = Font.caption
-    static let bigAbout = Font.footnote
-    /// "70%" at a tile's top.
-    static let level = Font.footnote.weight(.semibold).monospacedDigit()
-    /// A block's own heading: an integration, "Rooms", a lamp's part.
-    static let blockTitle = Font.headline
-    /// Above a control: "Brightness", "Effect".
-    static let label = Font.subheadline.weight(.semibold)
-    static let hint = Font.subheadline.monospacedDigit()
-    static let body = Font.body
-    static let chip = Font.caption.weight(.semibold)
-    static let choice = Font.subheadline
-    static let button = Font.body.weight(.semibold)
-    static let small = Font.footnote
+    private var semibold: Bool {
+        switch self {
+        case .headingCompact01, .headingCompact02: true
+        default: false
+        }
+    }
+
+    var size: CGFloat {
+        switch self {
+        case .label01: 12
+        case .bodyCompact01, .body01, .headingCompact01: 14
+        case .bodyCompact02, .headingCompact02: 16
+        case .heading03: 20
+        case .heading04: 28
+        case .heading05: 32
+        }
+    }
+
+    /// Letter spacing in points: Carbon's small sizes are set a little open.
+    var tracking: CGFloat {
+        switch self {
+        case .label01: 0.32
+        case .bodyCompact01, .body01, .headingCompact01: 0.16
+        default: 0
+        }
+    }
+
+    /// What Carbon's line height adds beyond Plex's own (1.3 times the size): only the roomy body style does.
+    var lineSpacing: CGFloat { self == .body01 ? 2 : 0 }
+
+    var font: Font {
+        .custom(semibold ? Theme.semiboldName : Theme.regularName, size: size, relativeTo: relative)
+    }
+
+    private var relative: Font.TextStyle {
+        switch self {
+        case .label01: .caption
+        case .heading03: .title3
+        case .heading04: .title2
+        case .heading05: .title
+        default: .body
+        }
+    }
+}
+
+extension Theme {
+    /// The PostScript names of the two weights the page uses: 400 and 600.
+    static let regularName = "IBMPlexSans"
+    static let semiboldName = "IBMPlexSans-SmBld"
+}
+
+extension View {
+    /// Carbon's type style, with the letter spacing it asks for.
+    func type(_ style: TypeStyle) -> some View {
+        font(style.font).tracking(style.tracking).lineSpacing(style.lineSpacing)
+    }
 }
 
 /// A colour with a light and a dark value.
 struct Token {
     let light: RGBA
     let dark: RGBA
+
+    init(light: RGBA, dark: RGBA) {
+        self.light = light
+        self.dark = dark
+    }
+
+    init(_ light: RGBA, _ dark: RGBA) { self.init(light: light, dark: dark) }
+
+    /// From `0xrrggbb`.
+    init(_ light: UInt32, _ dark: UInt32) { self.init(light: RGBA(light), dark: RGBA(dark)) }
 
     func rgba(_ scheme: ColorScheme) -> RGBA { scheme == .dark ? dark : light }
 

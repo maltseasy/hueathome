@@ -9,13 +9,7 @@ struct SetupScreen: View {
     @State private var checking = false
     /// Why the last address was not kept, in words to show under the field.
     @State private var problem: String?
-    @FocusState private var typing: Bool
 
-    /// The inside of the field, as the page's text boxes have it (`.text-input` in public/styles.css).
-    private static let fieldPadding = EdgeInsets(top: 10, leading: 13, bottom: 10, trailing: 13)
-    /// The page's placeholders are the muted colour, fainter still.
-    private static let placeholderOpacity = 0.7
-    private static let hairline: CGFloat = 1
     /// Room above the name, so the screen does not start hard against the status bar.
     private static let topSpace: CGFloat = 48
     /// What to type, and what is filled in when the port is left out.
@@ -30,81 +24,62 @@ struct SetupScreen: View {
     var body: some View {
         GeometryReader { screen in
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.sectionGap) {
+                VStack(alignment: .leading, spacing: Theme.s06) {
                     heading
                     question
                     Button(checking ? "Connecting…" : "Connect", action: connect)
-                        .buttonStyle(PageButtonStyle(prominent: true))
+                        .buttonStyle(.carbon(.primary, size: .large, fill: true))
                         .disabled(checking)
                 }
-                .padding(.horizontal, Theme.pagePadding)
+                .padding(.horizontal, Theme.pageMargin)
                 .padding(.top, Self.topSpace)
-                .padding(.bottom, Theme.sectionGap)
+                .padding(.bottom, Theme.s06)
                 // At least as tall as the screen, so a tap anywhere outside the field lands on
                 // the layer behind and puts the keyboard away.
                 .frame(maxWidth: .infinity, minHeight: screen.size.height, alignment: .topLeading)
                 .background {
                     Color.clear
                         .contentShape(Rectangle())
-                        .onTapGesture { typing = false }
+                        .onTapGesture { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
                         .accessibilityHidden(true)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .background(Theme.page.color)
-        // There is one thing to do here: the keyboard is up for it.
-        .onAppear { typing = true }
+        .background(Theme.background.color)
     }
 
     private var heading: some View {
-        VStack(alignment: .leading, spacing: Theme.tileGap) {
+        VStack(alignment: .leading, spacing: Theme.s03) {
             Text("Lights")
-                .font(Theme.title)
+                .type(.heading05)
                 .accessibilityAddTraits(.isHeader)
             Text("Where is your server?")
-                .font(Theme.blockTitle)
+                .type(.headingCompact02)
         }
-        .foregroundStyle(Theme.text.color)
+        .foregroundStyle(Theme.textPrimary.color)
     }
 
     private var question: some View {
-        VStack(alignment: .leading, spacing: Theme.tileGap) {
-            field
-            if let problem {
-                Text(problem)
-                    .font(Theme.choice)
-                    .foregroundStyle(Theme.danger.color)
-            }
-            Text(Self.hint)
-                .font(Theme.small)
-                .foregroundStyle(Theme.dimmed.color)
-        }
-    }
-
-    private var field: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.controlRadius)
-        let placeholder = Text("lights.example.com or mac-mini")
-            .foregroundStyle(Theme.dimmed.color.opacity(Self.placeholderOpacity))
-        return TextField("Server address", text: $typed, prompt: placeholder)
+        VStack(alignment: .leading, spacing: Theme.s03) {
+            CarbonTextField(
+                label: "Server address", text: $typed, prompt: "lights.example.com or mac-mini", large: true,
+                autofocus: true, invalid: problem != nil
+            )
             .keyboardType(.URL)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .submitLabel(.go)
-            .focused($typing)
             .onSubmit(connect)
-            // A field with a prompt is otherwise spoken by the prompt alone.
-            .accessibilityLabel("Server address")
-            .foregroundStyle(Theme.text.color)
-            .padding(Self.fieldPadding)
-            .frame(minHeight: Theme.touchTarget)
-            .background(Theme.field.color, in: shape)
-            .overlay {
-                shape.strokeBorder(problem == nil ? Theme.edge.color : Theme.danger.color, lineWidth: Self.hairline)
+            if let problem {
+                Text(problem)
+                    .type(.bodyCompact01)
+                    .foregroundStyle(Theme.textError.color)
             }
-            // The whole box takes the tap, not only the line of text inside it.
-            .contentShape(shape)
-            .onTapGesture { typing = true }
+            Text(Self.hint)
+                .type(.label01)
+                .foregroundStyle(Theme.textSecondary.color)
+        }
     }
 
     /// Asks the address whether a hueathome server is there. The keyboard's "go" and the button

@@ -147,13 +147,17 @@ struct SnapshotTests {
         #expect(hue.actions.map(\.name) == ["pair", "unpair"])
         #expect(hue.actions[0].fields?.first?.name == "ip")
         #expect(hue.actions[1].confirm != nil && hue.actions[1].fields == nil)
+        let dreo: Integration = try decode(
+            #"{"id":"dreo","name":"Dreo","status":"setup","actions":[{"name":"signIn","label":"Sign in","fields":[{"name":"email","label":"Dreo email"},{"name":"password","label":"Dreo password","secret":true}]}]}"#)
+        let fields = try #require(dreo.actions.first?.fields)
+        #expect(fields.map(\.secret) == [nil, true])
     }
 
     @Test func aSensorReportsWhetherSomeoneIsThereAndHowLightItIs() {
         let sensor = Device(
             id: "s", name: "S", kind: "sensor", state: ["occupied": true, "illuminance": .number(12.4)])
         #expect(sensor.state.occupied == true && sensor.state.illuminance == 12.4 && sensor.isSensor)
-        #expect(Words.sees(sensor) == "Someone here")
+        #expect(Words.sees(sensor) == "Someone there")
         #expect(Words.sees(Device(id: "s", name: "S", kind: "sensor")) == "No reading yet")
         #expect(Words.sees(Device(id: "s", name: "S", kind: "sensor", reachable: false)) == "Sensor not answering")
     }

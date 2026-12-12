@@ -1,54 +1,76 @@
 import SwiftUI
 
-/// What each driver is doing, and what to do about it; the rooms; and this phone's own server
-/// (`Settings` in web/Settings.jsx).
+/// Each connection with every device it has and what that device is doing, the rooms with Remove, what
+/// this server is, and this phone's own server (`Settings` in web/Settings.jsx).
 struct SettingsScreen: View {
     let settings: AppSettings
     let store: LiveStore
 
     @Environment(\.openSheet) private var open
     @State private var newRoom = ""
-    @State private var forgetting = false
 
     var body: some View {
         let snapshot = store.shown
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
                 PageTitle(text: "Settings")
-                    .padding(.top, 4)
-                ForEach(snapshot?.integrations ?? []) { integration in
-                    IntegrationBlock(store: store, integration: integration)
+                    .padding(.bottom, Theme.s07)
+                SectionHeading("Connections", first: true)
+                VStack(spacing: Theme.s05) {
+                    ForEach(snapshot?.integrations ?? []) { integration in
+                        if let snapshot {
+                            ConnectionList(store: store, model: SettingsLayout.connection(integration, in: snapshot), open: open)
+                        }
+                    }
                 }
-                rooms(snapshot?.groups ?? [])
+                SectionHeading("Rooms")
+                rooms(snapshot)
+                if let snapshot {
+                    SectionHeading("This server")
+                    ListBlock {
+                        ForEach(SettingsLayout.facts(snapshot), id: \.label) { row in
+                            fact(row.label, row.value)
+                        }
+                    }
+                }
+                SectionHeading("This phone")
                 thisPhone
-                Text("hueathome \(snapshot?.home.version ?? "—")")
-                    .font(.caption)
-                    .foregroundStyle(Theme.dimmed.color)
-                    .padding(.horizontal, 6)
             }
-            .padding(.horizontal, Theme.pagePadding)
-            .padding(.bottom, 24)
+            .padding(.horizontal, Theme.pageMargin)
+            .padding(.top, Theme.s06)
+            .padding(.bottom, Theme.s10)
         }
-        .background(Theme.page.color, ignoresSafeAreaEdges: .all)
+        .background(Theme.background.color, ignoresSafeAreaEdges: .all)
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .underStatusBar()
     }
 
-    private func rooms(_ groups: [LightGroup]) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Rooms")
-                .font(Theme.blockTitle)
-                .foregroundStyle(Theme.text.color)
-            FlowLayout(spacing: 8) {
-                ForEach(groups) { room in
-                    Button(room.name) { open(.group(room.id)) }
-                        .buttonStyle(PageButtonStyle())
+    /// A fact to a line: what it is, and its value at the right.
+    private func fact(_ label: String, _ value: String) -> some View {
+        HStack(spacing: Theme.s05) {
+            Text(label).foregroundStyle(Theme.textSecondary.color)
+            Spacer(minLength: 0)
+            Text(value).monospacedDigit().foregroundStyle(Theme.textPrimary.color)
+        }
+        .type(.bodyCompact01)
+        .listRow()
+        .accessibilityElement(children: .combine)
+    }
+
+    // ---- rooms ----
+
+    private func rooms(_ snapshot: Snapshot?) -> some View {
+        VStack(spacing: 0) {
+            ListBlock {
+                ForEach(snapshot?.groups ?? []) { room in
+                    if let snapshot {
+                        RoomRowView(store: store, line: SettingsLayout.roomLine(room, in: snapshot), open: open)
+                    }
                 }
             }
-            HStack(spacing: 8) {
-                TextField("New room", text: $newRoom)
-                    .textFieldStyle(PageFieldStyle())
+            HStack(alignment: .bottom, spacing: Theme.s05) {
+                CarbonTextField(label: "New room", text: $newRoom)
                     .submitLabel(.done)
                     .onSubmit(add)
                     .onChange(of: newRoom) { _, now in
@@ -56,13 +78,16 @@ struct SettingsScreen: View {
                         if kept != now { newRoom = kept }
                     }
                     .accessibilityIdentifier("new-room")
-                Button("Add", action: add)
-                    .buttonStyle(PageButtonStyle(prominent: true))
+                Button("Add room", action: add)
+                    .buttonStyle(.carbon(.primary, icon: .add))
                     .fixedSize()
                     .disabled(newRoom.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityIdentifier("add-room")
             }
+            .padding(Theme.s05)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.borderSubtle.color).frame(height: 1) }
         }
-        .block(text: true)
+        .background(Theme.layer.color)
     }
 
     private func add() {
@@ -71,96 +96,197 @@ struct SettingsScreen: View {
         Task { if await store.addRoom(named: name) { newRoom = "" } }
     }
 
+    // ---- this phone ----
+
     /// Which server this phone talks to and how that is going, and the way to another one.
     private var thisPhone: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("This phone")
-                .font(Theme.blockTitle)
-                .foregroundStyle(Theme.text.color)
-            AboutRows(rows: [
-                AboutRow(label: "Server", value: store.address.text),
-                AboutRow(label: "Status", value: store.snapshot == nil || store.offline ? "Not connected" : "Connected"),
-                AboutRow(
-                    label: "App version",
-                    value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"),
-            ])
-            ConfirmButton(title: "Use another server") { settings.forget() }
-                .accessibilityIdentifier("forget-server")
-            Text("Installed with a free Apple Account, the app stops opening after 7 days. Run it from Xcode again to renew it.")
-                .font(.caption)
-                .foregroundStyle(Theme.dimmed.color)
+        VStack(spacing: 0) {
+            ListBlock {
+                fact("Server", store.address.text)
+                fact("Status", store.snapshot == nil || store.offline ? "Not connected" : "Connected")
+                fact(
+                    "App version",
+                    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+            }
+            VStack(alignment: .leading, spacing: Theme.s05) {
+                ConfirmButton(title: "Use another server") { settings.forget() }
+                    .accessibilityIdentifier("forget-server")
+                Text("Installed with a free Apple Account, the app stops opening after 7 days. Run it from Xcode again to renew it.")
+                    .type(.label01)
+                    .foregroundStyle(Theme.textSecondary.color)
+            }
+            .padding(Theme.s05)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.borderSubtle.color).frame(height: 1) }
         }
-        .block(text: true)
+        .background(Theme.layer.color)
     }
 }
 
-/// One driver: whether it works, what to do if not, and the things it can do right now.
-private struct IntegrationBlock: View {
+/// One connection: whether it works and what it has, each device with its state, and what it can do
+/// (`Integration` in web/Settings.jsx).
+private struct ConnectionList: View {
     let store: LiveStore
-    var integration: Integration
+    var model: ConnectionModel
+    var open: OpenSheet
 
+    /// What is typed for the fields of its actions, by the field's name; cleared once an action has worked.
     @State private var fields: [String: String] = [:]
 
-    private var status: (color: Color, words: String) {
-        switch integration.status {
-        case "ok": (Theme.working.color, "Working")
-        case "setup": (Theme.needsSetup.color, "Needs setting up")
-        default: (Theme.notAnswering.color, "Not answering")
-        }
-    }
+    private var integration: Integration { model.integration }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(integration.name)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(Theme.text.color)
-                Spacer(minLength: 8)
-                Chip {
-                    Circle().fill(status.color).frame(width: 8, height: 8)
-                    Text(status.words)
-                }
-                .accessibilityElement(children: .combine)
-            }
+        VStack(spacing: 0) {
+            head
             if let message = integration.message, !message.isEmpty {
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.text.color)
+                Rectangle().fill(Theme.borderSubtle.color).frame(height: 1)
+                Notice(kind: noticeKind, text: message)
             }
-            ForEach(integration.actions) { action in
-                actionRow(action)
+            ForEach(model.devices) { line in
+                Rectangle().fill(Theme.borderSubtle.color).frame(height: 1)
+                Button {
+                    open(.device(line.id))
+                } label: {
+                    HStack(spacing: Theme.s05) {
+                        VStack(alignment: .leading, spacing: Theme.s01) {
+                            Text(line.name)
+                                .type(.bodyCompact01)
+                                .foregroundStyle(Theme.textPrimary.color)
+                                .lineLimit(1)
+                            Text(line.detail)
+                                .type(.label01)
+                                .foregroundStyle(Theme.textSecondary.color)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        StateLabel(text: line.state, mark: line.mark)
+                        CarbonIcon(name: .chevronRight, size: 16)
+                            .foregroundStyle(Theme.iconSecondary.color)
+                    }
+                    .listRow()
+                }
+                .buttonStyle(RowButtonStyle())
+                .accessibilityIdentifier("device-\(line.name)")
             }
+            if !integration.actions.isEmpty { actions }
         }
-        .block(text: true)
+        .background(Theme.layer.color)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("integration-\(integration.id)")
     }
 
-    private func actionRow(_ action: IntegrationAction) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(action.fields ?? []) { field in
-                VStack(alignment: .leading, spacing: 4) {
-                    FieldLabel(text: field.label)
-                        .accessibilityHidden(true)
-                    TextField(
-                        field.label,
-                        text: Binding(get: { fields[field.name] ?? "" }, set: { fields[field.name] = $0 })
-                    )
-                    .textFieldStyle(PageFieldStyle())
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                }
-            }
-            if action.confirm != nil {
-                ConfirmButton(title: action.label) { run(action) }
-            } else {
-                Button(action.label) { run(action) }
-                    .buttonStyle(PageButtonStyle())
-            }
+    /// What its message is: a note for a connection that works, a warning for one that needs setting up.
+    private var noticeKind: Notice.Kind {
+        switch model.mark {
+        case .warn: .warning
+        case .error: .error
+        default: .info
         }
     }
 
+    /// Its name over what it has, and its status at the right.
+    private var head: some View {
+        HStack(alignment: .top, spacing: Theme.s05) {
+            VStack(alignment: .leading, spacing: Theme.s02) {
+                Text(integration.name)
+                    .type(.headingCompact02)
+                    .foregroundStyle(Theme.textPrimary.color)
+                Text(model.counts)
+                    .type(.bodyCompact01)
+                    .foregroundStyle(Theme.textSecondary.color)
+            }
+            Spacer(minLength: Theme.s03)
+            StateLabel(text: model.word, mark: model.mark)
+                .padding(.top, Theme.s01)
+        }
+        .padding(Theme.s05)
+    }
+
+    /// The fields its actions take, then a button for each (a second tap for one that undoes something).
+    private var actions: some View {
+        VStack(alignment: .leading, spacing: Theme.s05) {
+            ForEach(integration.actions.flatMap { $0.fields ?? [] }, id: \.name) { field in
+                input(field)
+            }
+            FlowLayout(spacing: Theme.s05) {
+                ForEach(integration.actions) { action in
+                    if action.confirm != nil {
+                        ConfirmButton(title: action.label) { run(action) }
+                    } else {
+                        Button(action.label) { run(action) }
+                            .buttonStyle(.carbon(.tertiary))
+                    }
+                }
+            }
+        }
+        .padding(Theme.s05)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.borderSubtle.color).frame(height: 1) }
+    }
+
+    private func input(_ field: IntegrationAction.Field) -> some View {
+        CarbonTextField(
+            label: field.label, text: Binding(get: { fields[field.name] ?? "" }, set: { fields[field.name] = $0 }),
+            secure: field.secret == true
+        )
+        .keyboardType(field.name == "email" ? .emailAddress : .URL)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .accessibilityIdentifier("field-\(field.name)")
+    }
+
     private func run(_ action: IntegrationAction) {
-        Task { await store.run(action, of: integration.id, fields: fields) }
+        Task {
+            let done = await store.run(action, of: integration.id, fields: fields)
+            if done && action.fields != nil { fields = [:] }
+        }
+    }
+}
+
+/// A room on one line: its lights and how many are on, its presence rule; open it, or remove it (`RoomItem`).
+private struct RoomRowView: View {
+    let store: LiveStore
+    var line: RoomLine
+    var open: OpenSheet
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Theme.s05) {
+            Button {
+                open(.group(line.room.id))
+            } label: {
+                VStack(alignment: .leading, spacing: Theme.s03) {
+                    VStack(alignment: .leading, spacing: Theme.s01) {
+                        Text(line.room.name)
+                            .type(.bodyCompact01)
+                            .foregroundStyle(Theme.textPrimary.color)
+                            .lineLimit(1)
+                        Text(line.lights)
+                            .type(.label01)
+                            .foregroundStyle(Theme.textSecondary.color)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        if let sensor = line.sensor {
+                            Text(sensor)
+                                .type(.label01)
+                                .foregroundStyle(Theme.textSecondary.color)
+                                .multilineTextAlignment(.leading)
+                        }
+                    }
+                    if !line.state.isEmpty { StateLabel(text: line.state, mark: line.mark) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("room-\(line.room.name)")
+            ConfirmButton(title: "Remove", kind: .dangerGhost, size: .small) {
+                Task { await store.removeRoom(line.room.id) }
+            }
+            .fixedSize()
+            .accessibilityIdentifier("remove-room-\(line.room.name)")
+        }
+        .padding(EdgeInsets(top: Theme.s03, leading: Theme.s05, bottom: Theme.s03, trailing: Theme.s05))
+        .frame(maxWidth: .infinity, minHeight: Theme.large, alignment: .leading)
     }
 }

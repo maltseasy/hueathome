@@ -32,17 +32,17 @@ struct SensorLayoutTests {
     @Test func aSensorSaysWhatItSeesAndCountsDownOnlyWhileTheRoomWillSwitchOff() {
         let since = moment(60)
         let empty = sensor(occupied: false, since: since)
-        #expect(SensorLayout.seen(empty, offAfterMs: nil, now: now) == "Empty")
-        #expect(SensorLayout.seen(empty, offAfterMs: 0, now: now) == "Empty")
+        #expect(SensorLayout.seen(empty, offAfterMs: nil, now: now) == "No one there")
+        #expect(SensorLayout.seen(empty, offAfterMs: 0, now: now) == "No one there")
         // Seen no one for a minute of the five it waits: four left.
-        #expect(SensorLayout.seen(empty, offAfterMs: 300_000, now: now) == "Empty · off in 4:00")
-        #expect(SensorLayout.seen(empty, offAfterMs: 300_000, now: now.addingTimeInterval(1)) == "Empty · off in 3:59")
+        #expect(SensorLayout.seen(empty, offAfterMs: 300_000, now: now) == "No one there · off in 4:00")
+        #expect(SensorLayout.seen(empty, offAfterMs: 300_000, now: now.addingTimeInterval(1)) == "No one there · off in 3:59")
         // The wait is over: nothing left to count.
-        #expect(SensorLayout.seen(empty, offAfterMs: 60_000, now: now) == "Empty")
+        #expect(SensorLayout.seen(empty, offAfterMs: 60_000, now: now) == "No one there")
         // Someone is there, or the sensor does not answer, or it has no \u{201C}since\u{201D}: no countdown.
-        #expect(SensorLayout.seen(sensor(occupied: true, since: since), offAfterMs: 300_000, now: now) == "Someone here")
+        #expect(SensorLayout.seen(sensor(occupied: true, since: since), offAfterMs: 300_000, now: now) == "Someone there")
         #expect(SensorLayout.seen(sensor(occupied: false, reachable: false, since: since), offAfterMs: 300_000, now: now) == "Sensor not answering")
-        #expect(SensorLayout.seen(sensor(occupied: false, since: nil), offAfterMs: 300_000, now: now) == "Empty")
+        #expect(SensorLayout.seen(sensor(occupied: false, since: nil), offAfterMs: 300_000, now: now) == "No one there")
         #expect(SensorLayout.seen(sensor(occupied: nil), offAfterMs: 300_000, now: now) == "No reading yet")
     }
 
@@ -134,7 +134,7 @@ struct SensorLayoutTests {
         air.reachable = false
         #expect(SensorLayout.headline(air) == "Sensor not answering")
         // One that sees people leads with what it sees, also when it measures light.
-        #expect(SensorLayout.headline(sensor(occupied: true)) == "Someone here")
+        #expect(SensorLayout.headline(sensor(occupied: true)) == "Someone there")
     }
 
     @Test func theChartHasATickEveryQuarterOfAnHourEndingNow() {
@@ -157,7 +157,7 @@ struct SensorLayoutTests {
         ]
         let feed = SensorLayout.feed(sensor(), list)
         // The one that changed nothing is not a line. The first says everything, and who is there at once.
-        #expect(feed.map(\.words) == ["Someone here", "Light 11 lx", "Empty · Light 10 lx · Temperature 20 °C"])
+        #expect(feed.map(\.words) == ["Someone there", "Light 11 lx", "No one there · Light 10 lx · Temperature 20 °C"])
         #expect(feed.map(\.big) == [true, false, true])
         #expect(feed.map(\.at) == [100, 200, 300].map { now.addingTimeInterval(-$0) })
     }
@@ -171,7 +171,7 @@ struct SensorLayoutTests {
         ]
         let feed = SensorLayout.feed(sensor(), list)
         // Away is said once, not again while it stays away; back, it is as if it said it all for the first time.
-        #expect(feed.map(\.words) == ["Someone here · Light 10 lx", "Not answering", "Someone here · Light 10 lx"])
+        #expect(feed.map(\.words) == ["Someone there · Light 10 lx", "Not answering", "Someone there · Light 10 lx"])
         #expect(feed.map(\.big) == [true, true, true])
     }
 

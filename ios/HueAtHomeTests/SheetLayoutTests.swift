@@ -101,8 +101,9 @@ struct SheetLayoutTests {
         let hue = Integration(id: "hue", name: "Philips Hue", status: "unreachable", message: "The bridge is not answering.")
         let model = try sheet(.device("a"), [away], integrations: [hue])
         #expect(model.trouble == "The bridge is not answering.")
-        #expect(model.controls.isEmpty && !model.showsPower)
-        #expect(try sheet(.device("a"), [away]).trouble == "Not answering")
+        #expect(model.controls.isEmpty && model.notAnswering)
+        let silent = try sheet(.device("a"), [away])
+        #expect(silent.trouble == nil && silent.notAnswering)
     }
 
     @Test func aDeviceCanBeRenamedMovedAndRemoved() throws {
@@ -159,9 +160,9 @@ struct SheetLayoutTests {
         sensor.state["brightness"] = 30
         sensor.state["illuminance"] = .number(12.4)
         let model = try sheet(.device("s"), [sensor], [.room("r", "Bedroom", ["s"])])
-        #expect(model.isSensor && !model.showsPower)
+        #expect(model.isSensor)
         #expect(model.sensor?.device.id == "s")
-        #expect(model.controls.map(\.name) == ["Its night light"])
+        #expect(model.controls.map(\.name) == ["Night light"])
         #expect(model.removal == "Remove this sensor")
         #expect(model.presence?.id == "r")
     }
@@ -170,7 +171,7 @@ struct SheetLayoutTests {
         var sensor = Device.sensor("s")
         sensor.capabilities["on"] = Capability(type: "boolean")
         sensor.state["on"] = false
-        #expect(try sheet(.device("s"), [sensor]).controls.map(\.name) == ["Its night light"])
+        #expect(try sheet(.device("s"), [sensor]).controls.map(\.name) == ["Night light"])
     }
 
     @Test func aSensorWithNothingToSetHasNoControls() throws {
@@ -185,10 +186,12 @@ struct SheetLayoutTests {
         #expect(try sheet(.device("s"), [.light("a"), .sensor("s")], [room]).sensor?.offAfterMs == 300_000)
         #expect(try sheet(.device("s"), [.light("a", on: false), .sensor("s")], [room]).sensor?.offAfterMs == nil)
 
-        // The page asks of every device in the room, a sensor's night light too.
+        // A sensor's night light and a humidifier are no lights: the room's rule waits on its lights only.
         var nightLight = Device.sensor("s")
         nightLight.state["on"] = true
-        #expect(try sheet(.device("s"), [.light("a", on: false), nightLight], [room]).sensor?.offAfterMs == 300_000)
+        #expect(try sheet(.device("s"), [.light("a", on: false), nightLight], [room]).sensor?.offAfterMs == nil)
+        let mist = LightGroup.room("r", "Bedroom", ["a", "s", "h"], presence: rule)
+        #expect(try sheet(.device("s"), [.light("a", on: false), .sensor("s"), .humidifier("h")], [mist]).sensor?.offAfterMs == nil)
 
         // A room with no wait set counts down nothing.
         let none = LightGroup.room("r", "Bedroom", ["a", "s"], presence: Presence(on: true))
@@ -231,7 +234,7 @@ struct SheetLayoutTests {
         let controls = try #require(model.controls.first)
         #expect(controls.brightness != nil && controls.canColor && controls.warmth != nil)
         #expect(model.about == "1 of 2 on")
-        #expect(model.isOn && model.showsPower)
+        #expect(model.isOn)
     }
 
     @Test func aRoomWhoseLightsAllAreAwayIsOfferedNothing() throws {

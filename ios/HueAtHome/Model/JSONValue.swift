@@ -65,6 +65,11 @@ enum JSONValue: Codable, Hashable {
         return nil
     }
 
+    var objectValue: [String: JSONValue]? {
+        if case .object(let value) = self { return value }
+        return nil
+    }
+
     var isNull: Bool { self == .null }
 }
 

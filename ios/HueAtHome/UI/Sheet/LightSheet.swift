@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The one panel over everything: whatever a light, a sensor, a room or every light can do beyond its
+/// The one panel over everything: whatever a light, a sensor, a humidifier, a room or every light can do beyond its
 /// switch and brightness (`LightSheet` in web/LightSheet.jsx), from the bottom.
 struct LightSheet: View {
     let store: LiveStore
@@ -31,12 +31,12 @@ struct LightSheet: View {
             }
             .scrollIndicators(.hidden)
         }
-        .background(Theme.page.color)
+        .background(Theme.layer.color)
         .statusOverlays(store)
         .presentationDetents([.fraction(0.88)])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Theme.page.color)
-        .presentationCornerRadius(Theme.sheetRadius)
+        .presentationBackground(Theme.layer.color)
+        .presentationCornerRadius(0)
         .onChange(of: target == nil, initial: true) { _, gone in
             // Removed, here or by someone else: there is nothing left to show.
             if gone { dismiss() }
@@ -58,31 +58,26 @@ struct LightSheet: View {
 
     // ---- the title ----
 
+    /// Its name and under it what it is, with the way to close it at the right: Carbon's side panel head.
     private func header(_ model: SheetModel?) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .top, spacing: Theme.s03) {
+            VStack(alignment: .leading, spacing: Theme.s02) {
                 Text(model?.title ?? "")
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(Theme.text.color)
-                    .lineLimit(1)
+                    .type(.heading03)
+                    .foregroundStyle(Theme.textPrimary.color)
+                    .lineLimit(2)
                     .accessibilityAddTraits(.isHeader)
                 Text(model?.about ?? "")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.dimmed.color)
+                    .type(.bodyCompact01)
+                    .foregroundStyle(Theme.textSecondary.color)
                     .lineLimit(1)
             }
-            Spacer(minLength: 8)
-            if let model, model.showsPower {
-                PowerButton(name: model.title, isOn: model.isOn, glow: model.glow, big: true) { on in
-                    store.set(["on": .bool(on)], on: model.ref)
-                }
-            }
+            Spacer(minLength: 0)
             Button {
                 dismiss()
             } label: {
-                Image(systemName: "xmark")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.dimmed.color)
+                CarbonIcon(name: .close)
+                    .foregroundStyle(Theme.iconPrimary.color)
                     .frame(width: Theme.touchTarget, height: Theme.touchTarget)
                     .contentShape(Rectangle())
             }
@@ -90,59 +85,56 @@ struct LightSheet: View {
             .accessibilityLabel("Close")
             .accessibilityIdentifier("close-sheet")
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 6)
-        .padding(.top, 22)
-        .padding(.bottom, 8)
+        .padding(EdgeInsets(top: Theme.s06, leading: Theme.s05, bottom: Theme.s05, trailing: Theme.s02))
     }
 
-    // ---- the blocks ----
+    // ---- the sections ----
 
     private func content(_ model: SheetModel, _ shown: Snapshot) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let sensor = model.sensor {
-                SensorPanel(store: store, model: sensor)
+        VStack(alignment: .leading, spacing: Theme.s07) {
+            if model.notAnswering {
+                Notice(kind: .warning, title: "Not answering", text: model.trouble)
             }
-            if let trouble = model.trouble {
-                Text(trouble)
-                    .font(Theme.body)
-                    .foregroundStyle(Theme.text.color)
-                    .block(text: true)
-            }
-            ForEach(model.controls) { controls in
-                ControlsBlock(store: store, model: controls)
-                    .block(text: true)
-            }
-            if let room = model.presence {
-                PresenceBlock(store: store, room: room)
-                    .id(room.id)
-                    .block(text: true)
-            }
-            if let room = model.room {
-                RoomSettings(store: store, room: room, devices: roomDevices(shown))
-                    .block(text: true)
-            }
-            if let device = model.device {
-                DeviceSettings(
-                    store: store, device: device, rooms: shown.groups, inRoom: model.inRoom
-                )
-                .block(text: true)
-                if !past.isEmpty {
-                    HistoryBlock(entries: past)
-                        .block(text: true)
+            PanelBody {
+                if let sensor = model.sensor {
+                    SensorPanel(store: store, model: sensor)
                 }
-                if !model.aboutRows.isEmpty {
-                    AboutRows(rows: model.aboutRows)
-                        .block(text: true)
+                if let humidifier = model.humidifier {
+                    PanelSection {
+                        CarbonToggle(label: "Power", isOn: model.isOn) { on in
+                            store.set(["on": .bool(on)], on: model.ref)
+                        }
+                        .accessibilityIdentifier("sheet-power")
+                    }
+                    HumidifierBlock(store: store, model: humidifier)
                 }
-            }
-            if let removal = model.removal {
-                ConfirmButton(title: removal) { remove(model) }
-                    .accessibilityIdentifier("remove")
+                ForEach(model.controls) { controls in
+                    ControlsBlock(store: store, model: controls)
+                }
+                if let room = model.presence {
+                    PanelSection(heading: "When someone comes in") {
+                        PresenceBlock(store: store, room: room).id(room.id)
+                    }
+                }
+                if let room = model.room {
+                    RoomSettings(store: store, room: room, devices: roomDevices(shown))
+                }
+                if let device = model.device {
+                    DeviceSettings(store: store, device: device, rooms: shown.groups, inRoom: model.inRoom)
+                    if !past.isEmpty { HistoryBlock(entries: past) }
+                    if !model.aboutRows.isEmpty { AboutRows(rows: model.aboutRows) }
+                }
+                if let removal = model.removal {
+                    PanelSection {
+                        ConfirmButton(title: removal, fill: true) { remove(model) }
+                            .accessibilityIdentifier("remove")
+                    }
+                }
             }
         }
-        .padding(.horizontal, Theme.pagePadding)
-        .padding(.bottom, 32)
+        .padding(.horizontal, Theme.s05)
+        .padding(.top, Theme.s03)
+        .padding(.bottom, Theme.s09)
     }
 
     /// What a room can hold: every light and sensor that is not part of a lamp.

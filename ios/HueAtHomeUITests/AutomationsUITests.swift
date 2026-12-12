@@ -12,17 +12,17 @@ final class AutomationsUITests: XCTestCase {
     func testAutomationsListsTheRoomThatFollowsItsSensorAndWhatRunsAtATime() {
         let app = DemoHome.launch()
         app.openTab("Automations")
+        // The room's rule is changed right here, in its own block.
         let presence = app.element(id: "presence-Bedroom")
         XCTAssertTrue(presence.waitForExistence(timeout: DemoHome.patience))
-        XCTAssertTrue(presence.label.contains("On when someone comes in"), presence.label)
-        XCTAssertTrue(presence.label.contains("off after no one for 5 min"), presence.label)
-        XCTAssertTrue(app.text("Bedroom off at night").exists)
-        XCTAssertTrue(app.text("23:30").exists)
+        XCTAssertEqual(app.element(id: "presence-on-Bedroom").spokenValue, "1")
+        XCTAssertTrue(app.buttons["Between two times"].exists)
+        XCTAssertTrue(app.buttons["5 min"].exists, "The wait it switches off after is in view")
 
-        // A room opens its sheet, where the rule is set.
-        presence.tap()
-        XCTAssertTrue(app.switches["Switch Bedroom on when someone comes in"].waitForExistence(timeout: DemoHome.patience))
-        app.closeSheet()
+        // What runs at a time: its time, days, name, what it does and when next.
+        let row = app.element(id: "automation-Bedroom off at night")
+        app.reveal(row)
+        XCTAssertTrue(row.label.hasPrefix("23:30, Every day, Bedroom off at night, Bedroom off, Next "), row.label)
     }
 
     @MainActor
@@ -31,6 +31,7 @@ final class AutomationsUITests: XCTestCase {
         app.openTab("Automations")
         let toggle = app.switches["Run Bedroom off at night"]
         XCTAssertTrue(toggle.waitForExistence(timeout: DemoHome.patience))
+        app.reveal(toggle)
         let before = toggle.spokenValue
 
         toggle.tap()
@@ -51,28 +52,77 @@ final class AutomationsUITests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: DemoHome.patience))
         XCTAssertTrue(save.isEnabled, "The form starts with something that can be saved")
 
-        // A timer to switch the bedroom off in ten minutes.
-        app.buttons["Timer"].tap()
-        app.buttons["10 min"].tap()
-        app.buttons["Switch off"].tap()
-        let bedroom = app.buttons["Bedroom"]
+        // A timer to switch the bedroom off in ten minutes. The page under the form has choices of its own.
+        let editor = app.element(id: "automation-editor")
+        editor.buttons["Timer"].tap()
+        editor.buttons["10 min"].tap()
+        editor.buttons["Switch off"].tap()
+        let bedroom = editor.buttons["Bedroom"]
         app.reveal(bedroom)
         bedroom.tap()
-        app.reveal(save)
         save.tap()
 
-        let row = app.text("Bedroom off in 10 min")
+        // A timer has no days, and says how long is left.
+        let row = app.element(id: "automation-Bedroom off in 10 min")
+        app.reveal(row)
         XCTAssertTrue(row.waitForExistence(timeout: DemoHome.patience), "The new automation never appeared")
         XCTAssertFalse(save.exists, "Saving closes the form")
+        XCTAssertTrue(row.label.contains("Once"), row.label)
+        XCTAssertTrue(row.label.contains("In "), row.label)
 
-        let delete = app.element(id: "delete-Bedroom off in 10 min")
-        app.reveal(delete)
+        // It opens to be deleted, behind a second tap.
+        row.tap()
+        let delete = app.element(id: "delete-automation")
+        XCTAssertTrue(delete.waitForExistence(timeout: DemoHome.patience))
         delete.tap()
         XCTAssertEqual(delete.label, "Tap again to confirm")
-        XCTAssertTrue(row.exists, "One tap deleted it")
+        XCTAssertTrue(delete.exists, "One tap deleted it")
 
         delete.tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: DemoHome.patience), "A second tap did not delete it")
-        XCTAssertTrue(app.text("Bedroom off at night").exists, "Another automation went with it")
+        XCTAssertTrue(app.element(id: "automation-Bedroom off at night").exists, "Another automation went with it")
+    }
+
+    @MainActor
+    func testASavedAutomationOpensToBeChangedAndKeepsWhatWasNotChanged() throws {
+        let app = DemoHome.launch()
+        app.openTab("Automations")
+        let row = app.element(id: "automation-Bedroom off at night")
+        app.reveal(row)
+        row.tap()
+
+        // It opens as it was saved: the name in the title, its days all chosen, a way to delete it.
+        let save = app.element(id: "save-automation")
+        XCTAssertTrue(save.waitForExistence(timeout: DemoHome.patience))
+        XCTAssertEqual(save.label, "Save changes")
+        XCTAssertTrue(app.element(id: "delete-automation").exists)
+        XCTAssertTrue(app.text("Bedroom off at night").exists)
+
+        // Weekdays only.
+        let editor = app.element(id: "automation-editor")
+        editor.buttons["Sat"].tap()
+        editor.buttons["Sun"].tap()
+        XCTAssertTrue(editor.staticTexts["Weekdays"].waitForExistence(timeout: DemoHome.patience))
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: DemoHome.patience), "Saving closes the form")
+        DemoHome.waitUntil("the automation on weekdays") {
+            let when = DemoHome.automations().first { $0["name"] as? String == "Bedroom off at night" }?["when"] as? [String: Any]
+            return when?["days"] as? [String] == ["mon", "tue", "wed", "thu", "fri"] && when?["time"] as? String == "23:30"
+        }
+        XCTAssertEqual(DemoHome.automations().count, 1, "Saving made another automation")
+        row.waitForLabel("weekdays") { $0.contains(", Weekdays, ") }
+
+        // Back to every day, as the demo starts it.
+        row.tap()
+        XCTAssertTrue(save.waitForExistence(timeout: DemoHome.patience))
+        editor.buttons["Sat"].tap()
+        editor.buttons["Sun"].tap()
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: DemoHome.patience))
+        DemoHome.waitUntil("the automation every day") {
+            let when = DemoHome.automations().first { $0["name"] as? String == "Bedroom off at night" }?["when"] as? [String: Any]
+            return when?["days"] == nil || when?["days"] is NSNull
+        }
+        row.waitForLabel("every day") { $0.hasPrefix("23:30, Every day, ") }
     }
 }

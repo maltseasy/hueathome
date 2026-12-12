@@ -7,18 +7,40 @@ struct ChoiceOption: Identifiable, Equatable {
     var id: String { value }
 }
 
-/// A few choices, all in view and one tap each: chips that wrap (`Choice` in web/controls.jsx).
-/// With one chosen value it is a pick; with a set, any number can be chosen.
+/// The words above a control: Carbon's label, with what it is set to after it ("Brightness · 70%").
+struct FieldLabel: View {
+    var text: String
+    var hint: String?
+
+    var body: some View {
+        Text(hint.map { "\(text) · \($0)" } ?? text)
+            .type(.label01)
+            .foregroundStyle(Theme.textSecondary.color)
+            .accessibilityElement(children: .combine)
+    }
+}
+
+/// A few choices, all in view and one tap each: Carbon's tiles in a grid, a check on the chosen one
+/// (`Choice` in web/controls.jsx). With one chosen value it is a pick; with a set, any number can be chosen.
+/// `wide` gives each tile more room, for long names.
 struct Choice: View {
     var label: String?
+    /// What it is set to, after the label: "Days · Weekdays".
+    var hint: String?
     var options: [ChoiceOption]
     var chosen: Set<String>
     var multiple: Bool
+    var wide = false
     var onChange: ([String]) -> Void
 
     /// One of them: `onPick` is told the one tapped. Tapping the chosen one again does nothing.
-    init(label: String? = nil, options: [ChoiceOption], value: String?, onPick: @escaping (String) -> Void) {
+    init(
+        label: String? = nil, hint: String? = nil, wide: Bool = false, options: [ChoiceOption], value: String?,
+        onPick: @escaping (String) -> Void
+    ) {
         self.label = label
+        self.hint = hint
+        self.wide = wide
         self.options = options
         chosen = value.map { [$0] } ?? []
         multiple = false
@@ -26,8 +48,13 @@ struct Choice: View {
     }
 
     /// Any number of them: `onChange` is told all that are now chosen, in the order shown.
-    init(label: String? = nil, options: [ChoiceOption], values: Set<String>, onChange: @escaping ([String]) -> Void) {
+    init(
+        label: String? = nil, hint: String? = nil, wide: Bool = false, options: [ChoiceOption], values: Set<String>,
+        onChange: @escaping ([String]) -> Void
+    ) {
         self.label = label
+        self.hint = hint
+        self.wide = wide
         self.options = options
         chosen = values
         multiple = true
@@ -35,37 +62,41 @@ struct Choice: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let label { FieldLabel(text: label) }
-            FlowLayout(spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.s03) {
+            if let label { FieldLabel(text: label, hint: hint) }
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: wide ? 160 : 104), spacing: Theme.s02, alignment: .top)],
+                spacing: Theme.s02
+            ) {
                 ForEach(options) { option in
-                    chip(option)
+                    tile(option)
                 }
             }
         }
     }
 
-    private func chip(_ option: ChoiceOption) -> some View {
+    private func tile(_ option: ChoiceOption) -> some View {
         let on = chosen.contains(option.value)
         return Button {
             tap(option.value)
         } label: {
-            HStack(spacing: 6) {
-                if on {
-                    Image(systemName: "checkmark")
-                        .font(.footnote.weight(.bold))
+            Text(option.label)
+                .type(.bodyCompact01)
+                .foregroundStyle(Theme.textPrimary.color)
+                .multilineTextAlignment(.leading)
+                .padding(EdgeInsets(top: Theme.s03, leading: Theme.s04, bottom: Theme.s03, trailing: Theme.s07))
+                .frame(maxWidth: .infinity, minHeight: Theme.large, alignment: .leading)
+                .overlay(alignment: .topTrailing) {
+                    if on {
+                        CarbonIcon(name: .checkmarkFilled, size: 16)
+                            .foregroundStyle(Theme.iconPrimary.color)
+                            .padding(Theme.s05)
+                    }
                 }
-                Text(option.label)
-                    .font(Theme.choice)
-                    .lineLimit(1)
-            }
-            .foregroundStyle(on ? Theme.onAccent.color : Theme.text.color)
-            .padding(.horizontal, 14)
-            .frame(minHeight: Theme.chipHeight)
-            .background(on ? Theme.accent.color : Theme.tile.color, in: Capsule())
-            .contentShape(Capsule())
+                .overlay { if on { Rectangle().strokeBorder(Theme.borderInverse.color, lineWidth: 1) } }
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TileButtonStyle())
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -80,52 +111,9 @@ struct Choice: View {
     }
 }
 
-/// Lays its children out in rows, starting a new row when the next one would not fit.
-struct FlowLayout: Layout {
-    var spacing: CGFloat = 8
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = rows(subviews, width: proposal.width ?? .infinity)
-        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0))
-        let width = rows.map(\.width).max() ?? 0
-        return CGSize(width: proposal.width ?? width, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in rows(subviews, width: bounds.width) {
-            var x = bounds.minX
-            for index in row.items {
-                let size = subviews[index].sizeThatFits(.unspecified)
-                subviews[index].place(
-                    at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: ProposedViewSize(size))
-                x += size.width + spacing
-            }
-            y += row.height + spacing
-        }
-    }
-
-    private struct Row {
-        var items: [Int] = []
-        var width: CGFloat = 0
-        var height: CGFloat = 0
-    }
-
-    private func rows(_ subviews: Subviews, width: CGFloat) -> [Row] {
-        var rows: [Row] = []
-        var row = Row()
-        for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
-            let needed = row.items.isEmpty ? size.width : row.width + spacing + size.width
-            if !row.items.isEmpty && needed > width {
-                rows.append(row)
-                row = Row()
-            }
-            row.width = row.items.isEmpty ? size.width : row.width + spacing + size.width
-            row.height = max(row.height, size.height)
-            row.items.append(index)
-        }
-        if !row.items.isEmpty { rows.append(row) }
-        return rows
+/// A tile on a layer, which answers a finger by taking the hover colour.
+private struct TileButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.background(configuration.isPressed ? Theme.layerHover2.color : Theme.layer2.color)
     }
 }

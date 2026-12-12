@@ -15,13 +15,16 @@ struct HistoryLayoutTests {
         #expect(HistoryLayout.said(["on": false]) == "Off")
         #expect(HistoryLayout.said(["on": true, "brightness": 80]) == "On, 80%")
         #expect(HistoryLayout.said(["kelvin": 2700]) == "2700 K")
+        #expect(HistoryLayout.said(["mode": "auto", "targetHumidity": 55]) == "Auto, to 55%")
+        #expect(HistoryLayout.said(["mode": "manual", "mist": 3]) == "Manual, mist 3")
+        #expect(HistoryLayout.said(["tankEmpty": true]) == "Tank empty" && HistoryLayout.said(["tankEmpty": false]) == "Tank filled")
         #expect(HistoryLayout.said(["color": "#ff0000"]) == "colour")
         #expect(HistoryLayout.said(["effect": "none"]) == "no effect")
         #expect(HistoryLayout.said(["effect": "slow_fade"]) == "Slow fade")
         #expect(HistoryLayout.said(["segments": ["#ff0000", "#00ff00"]]) == "segment colours")
         #expect(HistoryLayout.said(["speed": 30]) == "speed 30")
-        #expect(HistoryLayout.said(["occupied": true]) == "Someone here")
-        #expect(HistoryLayout.said(["occupied": false]) == "Empty")
+        #expect(HistoryLayout.said(["occupied": true]) == "Someone there")
+        #expect(HistoryLayout.said(["occupied": false]) == "No one there")
         #expect(HistoryLayout.said(["on": true, "brightness": 40, "color": "#00ff00", "speed": 5]) == "On, 40%, colour, speed 5")
     }
 

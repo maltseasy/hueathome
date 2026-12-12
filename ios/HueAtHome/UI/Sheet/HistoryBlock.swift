@@ -6,35 +6,22 @@ struct HistoryBlock: View {
     var entries: [HistoryEntry]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("History")
-                .font(Theme.small.weight(.semibold))
-                .foregroundStyle(Theme.text.color)
-            ForEach(entries.indices, id: \.self) { index in
-                row(entries[index])
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func row(_ entry: HistoryEntry) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            HStack(spacing: 6) {
-                if let swatch = HistoryLayout.swatch(entry).flatMap(Color.init(hex:)) {
-                    Circle().fill(swatch).frame(width: 12, height: 12)
-                        .overlay(Circle().strokeBorder(Theme.edge.color))
+        PanelSection(heading: "History") {
+            StructuredRows(count: entries.count) { index in
+                let entry = entries[index]
+                HStack(spacing: Theme.s03) {
+                    if let swatch = HistoryLayout.swatch(entry).flatMap(Color.init(hex:)) {
+                        Rectangle().fill(swatch).frame(width: 12, height: 12)
+                            .overlay(Rectangle().strokeBorder(Theme.borderSubtle.color))
+                    }
+                    Text(HistoryLayout.told(entry)).foregroundStyle(Theme.textPrimary.color)
                 }
-                Text(HistoryLayout.told(entry))
-                    .font(Theme.small)
-                    .foregroundStyle(Theme.text.color)
+            } second: { index in
+                Text(HistoryLayout.when(entries[index].at))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.textSecondary.color)
+                    .fixedSize()
             }
-            Spacer(minLength: 8)
-            Text(HistoryLayout.when(entry.at))
-                .font(Theme.small)
-                .foregroundStyle(Theme.dimmed.color)
-                .fixedSize()
         }
-        .padding(.vertical, 3)
-        .accessibilityElement(children: .combine)
     }
 }

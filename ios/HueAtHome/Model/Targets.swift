@@ -47,10 +47,10 @@ enum Targets {
         }
     }
 
-    /// Devices without a parent, in name order: what is listed. Parts are reached through their
-    /// lamp, and a sensor is left to the page.
+    /// Devices without a parent that a room's commands reach, in name order. Parts are reached through
+    /// their lamp; a sensor and a humidifier have panels of their own.
     static func topDevices(_ snapshot: Snapshot) -> [Device] {
-        byName(snapshot.devices.filter { $0.parent == nil && !$0.isSensor }, name: \.name)
+        byName(snapshot.devices.filter { $0.parent == nil && $0.switchesWithRoom }, name: \.name)
     }
 
     /// The devices `all` reaches: every light without a parent.
