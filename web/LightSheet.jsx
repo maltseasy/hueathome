@@ -11,7 +11,7 @@ import {
 } from '@mantine/core';
 import { useMove, useThrottledCallback } from '@mantine/hooks';
 import { useEffect, useState } from 'react';
-import { act, call, isLit } from './api.js';
+import { act, call, isLit, isPresence } from './api.js';
 import { Choice, Confirm, Level, NameField, Power, Sheet, useHeld } from './controls.jsx';
 import { glow } from './look.jsx';
 import { Presence, SensorLive } from './Sensor.jsx';
@@ -207,7 +207,7 @@ function Where({ snap, device }) {
   };
   return (
     <Choice
-      label={device.kind === 'sensor' ? 'Room it watches' : 'Room'}
+      label={isPresence(device) ? 'Room it watches' : 'Room'}
       data={[...rooms, { value: 'none', label: 'None' }]}
       value={now?.id ?? 'none'}
       onChange={move}
@@ -339,7 +339,7 @@ export function LightSheet({ snap, target, onClose }) {
   const it = target && subject(snap, target);
   const sensor = it?.kind === 'sensor';
   const room = it && snap.groups.find(({ id, deviceIds }) => id === it.id || deviceIds.includes(it.id));
-  const watched = snap.devices.some(({ id, kind }) => kind === 'sensor' && room?.deviceIds.includes(id));
+  const watched = snap.devices.some((device) => isPresence(device) && room?.deviceIds.includes(device.id));
   const lit = snap.devices.some((device) => room?.deviceIds.includes(device.id) && isLit(device));
   const power = (on) => act({ ...target, set: { on } });
   const gone = Boolean(target) && !it; // removed, here or by someone else
@@ -385,7 +385,7 @@ export function LightSheet({ snap, target, onClose }) {
             controls(it, sensor ? 'Its night light' : undefined)}
           {it.reachable &&
             it.parts?.map((part) => controls(part, titled(part.name.replace(`${it.name} `, ''))))}
-          {(sensor || target.group) && room && watched && (
+          {(isPresence(it) || target.group) && room && watched && (
             <Stack className="block text">
               <Presence key={room.id} room={room} />
             </Stack>

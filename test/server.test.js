@@ -290,22 +290,27 @@ test('a room follows its presence sensor: on when someone comes, off only after 
 test("a light switched on where the sensor sees no one goes off after the room's wait all the same", async (t) => {
   const stick = stubDriver();
   const { api, device, bridge, act } = await startApp(t, { extraDrivers: [stick] });
-  const capabilities = { occupied: { type: 'boolean', access: 'r' } };
-  const state = { occupied: false };
+  const sensor = (nativeId, name, capabilities, state) => ({
+    nativeId,
+    name,
+    kind: 'sensor',
+    parent: null,
+    reachable: true,
+    capabilities,
+    state,
+  });
+  const co2 = { type: 'number', unit: 'ppm', label: 'CO₂', access: 'r' };
   stick.report([
-    {
-      nativeId: 's1',
-      name: 'Hall sensor',
-      kind: 'sensor',
-      parent: null,
-      reachable: true,
-      capabilities,
-      state,
-    },
+    // A sensor that only measures the air, first in the room: the room still follows the one that sees people.
+    sensor('a1', 'Air', { co2 }, { co2: 520 }),
+    sensor('s1', 'Hall sensor', { occupied: { type: 'boolean', access: 'r' } }, { occupied: false }),
   ]);
-  const [sensor, lamp] = [(await device('Hall sensor')).id, (await device('Ceiling')).id];
+  const ids = await Promise.all(
+    ['Air', 'Hall sensor', 'Ceiling'].map(async (name) => (await device(name)).id),
+  );
+  const lamp = ids[2];
   const presence = { on: true, from: null, to: null, offAfterMs: 300 };
-  await api('POST', '/groups', { name: 'Hall', deviceIds: [sensor, lamp], presence });
+  await api('POST', '/groups', { name: 'Hall', deviceIds: ids, presence });
   // Switched on from the page, by hand, with no one in the room: no one comes or goes, yet it goes off.
   await act({ device: lamp, set: { on: true } });
   await until(() => bridge.puts.length === 2);

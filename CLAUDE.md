@@ -1,10 +1,10 @@
 # hueathome
 
 Home lighting on a Mac: a Node server talks to a Hue bridge, Govee LAN lamps, ESPHome boards and Zigbee
-bulbs (through Zigbee2MQTT, which owns the USB stick), and serves a React page to the tailnet and the home
-network. `ios/` is an iPhone app over the same `/api/v1`. Hobby project.
+bulbs (through Zigbee2MQTT, which owns the USB stick), reads Aranet4 air sensors over Bluetooth, and serves a
+React page to the tailnet and the home network. `ios/` is an iPhone app over the same `/api/v1`. Hobby project.
 
-**Keep it small, and use libraries.** The whole source (`src`, `web`, `scripts`) is about 4,350 lines. Never hand-write what a
+**Keep it small, and use libraries.** The whole source (`src`, `web`, `scripts`) is about 4,550 lines. Never hand-write what a
 library already does (HTTP, validation, storage, scheduling, colour, queues, UI components), and where a
 maintained program does a whole job (Zigbee2MQTT for Zigbee), build on it, not on the libraries under it:
 the first Zigbee driver was written on zigbee-herdsman and a new bulb then had no colour. Scenes, colour
@@ -42,6 +42,7 @@ src/drivers/hue.js   the bridge's v2 API over verified TLS (undici), its event s
 src/drivers/govee.js the LAN API over UDP: scans, status polling, the lamp's parts and their frames
 src/drivers/zigbee.js Zigbee2MQTT over MQTT: its list of devices, what each says, whether each answers; with MQTT_URL
 src/drivers/esphome.js ESPHome boards by their web server: its event stream, and requests for commands
+src/drivers/aranet.js Aranet4 air sensors by what they broadcast over the Mac's Bluetooth (noble): read only
 web/                 the page: React + Mantine, built by Vite. Home, Tile, LightSheet, Sensor, Automations, Settings, look
 scripts/service.js   the launchd login services: the server, and Zigbee2MQTT with its first settings
 scripts/demo.js      the server on test/fakes.js with a few rooms: what the iPhone app's UI tests run against
@@ -78,10 +79,11 @@ nothing isolated, because SwiftUI draws off the main thread while something anim
 - **Logging** is how a headless server gets diagnosed. Use the given `log` (pino):
   `log.info({ device }, 'Short fixed sentence')`. Log a transition once, never once per retry. Never log
   the bridge key or the Zigbee network key.
-- **A presence sensor** (a device that reports `occupied`) is `kind: 'sensor'`, also one with a night
-  light. It sits in a room's `deviceIds`; a room's commands skip it. What the room does with it is the
-  room's `presence` (`{on, from, to, offAfterMs}`), run by `automations.js`. Presence switches on once
-  per visit and never undoes what a hand switched off during it.
+- **A sensor** is `kind: 'sensor'`: a chip on its room, never a tile. It sits in a room's `deviceIds`; a
+  room's commands skip it. A **presence sensor** is one that reports `occupied` (`isPresence`), also one with
+  a night light; only it drives the room's `presence` (`{on, from, to, offAfterMs}`), run by
+  `automations.js`. Presence switches on once per visit and never undoes what a hand switched off during it.
+  A sensor that only measures (an Aranet4) leads with its main reading (light, else CO₂) and holds no rule.
 - **The page suits a phone and a laptop alike**, and is one thing on both: Home has a block per room, and in
   it a tile (`Tile.jsx`) for the room and one for each of its lights, with the lights that are not answering
   as names on a line below. A tile glows with its lights' colours (`look.jsx`) and says what bulb it is; its

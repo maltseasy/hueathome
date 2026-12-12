@@ -42,7 +42,7 @@ struct DeviceSettings: View {
                 Task { await store.rename(device: device.id, to: name) }
             }
             Choice(
-                label: device.isSensor ? "Room it watches" : "Room",
+                label: device.isPresence ? "Room it watches" : "Room",
                 options: rooms.map { ChoiceOption(value: $0.id, label: $0.name) } + [ChoiceOption(value: Self.none, label: "None")],
                 value: inRoom ?? Self.none
             ) { id in

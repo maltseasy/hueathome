@@ -38,6 +38,9 @@ export function duration(ms) {
   return hours === 1 ? '1 hour' : `${hours} hours`;
 }
 
+/** A presence sensor: one that sees people, where another sensor only measures (the air, say). */
+export const isPresence = (device) => Boolean(device.capabilities.occupied);
+
 /** What a presence sensor sees, in words. */
 export function sees({ reachable, state }) {
   if (!reachable) return 'Sensor not answering';

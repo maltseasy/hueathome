@@ -52,6 +52,17 @@ extension Device {
             state: ["occupied": .bool(occupied)])
     }
 
+    /// A sensor that only measures the air, as an Aranet4 does: a chip on its room, and no presence rule.
+    static func airSensor(_ id: String, name: String? = nil, co2: Double = 520) -> Device {
+        Device(
+            id: id, name: name ?? id, kind: "sensor",
+            capabilities: [
+                "temperature": Capability(type: "number", unit: "°C", access: "r", label: "Temperature"),
+                "co2": Capability(type: "number", unit: "ppm", access: "r", label: "CO₂"),
+            ],
+            state: ["co2": .number(co2), "temperature": 22.4])
+    }
+
     /// A lamp's part: reached through its lamp.
     static func part(
         _ id: String, of lamp: String, name: String, on: Bool = true, capabilities: [String: Capability] = [:],

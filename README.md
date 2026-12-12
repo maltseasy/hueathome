@@ -2,7 +2,7 @@
 
 Home lights from any phone or computer on your tailnet or home network. A small Node server on a Mac at
 home talks to a Philips Hue Bridge, Govee lamps (LAN API), ESPHome boards and Zigbee bulbs on a USB stick
-(through [Zigbee2MQTT](https://www.zigbee2mqtt.io)), and serves one
+(through [Zigbee2MQTT](https://www.zigbee2mqtt.io)), reads Aranet4 air sensors over Bluetooth, and serves one
 page: a card per room, a card per light inside it, power, brightness, white and colour, automations (a
 time, a timer) and rooms that follow a presence sensor. The page updates live when a light changes,
 wherever it was changed from.
@@ -68,6 +68,10 @@ Everything is in the **Settings** tab.
 - **ESPHome** (made for a single-colour strip on an ESP32-C3): the board needs `web_server:` in its YAML.
   Type its address (its name ending in `.local`, or its IP address) and tap **Add a board**. Its lights
   show with power and brightness; colour strips, switches and sensors are not read.
+- **Aranet** (an Aranet4 CO₂ sensor, read only): switch on **Smart Home integration** for it in the Aranet
+  Home app, keep it within Bluetooth range of the Mac, and tap **Add an Aranet**. macOS asks once whether
+  `node` may use Bluetooth (System Settings › Privacy & Security › Bluetooth), and again after Node is
+  updated. Its room's card shows its CO₂; its sheet shows CO₂, temperature, humidity, pressure and battery.
 
 ## API
 
@@ -99,12 +103,13 @@ app`, `API`, an automation or a room's presence) and what it set, a change a dev
 here made (`changed`), and each time a device stopped or started answering (`away`, `back`). Steps from the
 same place within 3 seconds are one entry. Each entry is `{at, device, what, by, set, error}`.
 
-A room may carry `presence: {on, from, to, offAfterMs}`: `on` switches the room on when its sensor (a
-device of `kind: "sensor"` among its `deviceIds`) sees someone, between `from` and `to` (`"HH:MM"`, or
+A room may carry `presence: {on, from, to, offAfterMs}`: `on` switches the room on when its presence sensor (a
+device of `kind: "sensor"` with `occupied`, among its `deviceIds`) sees someone, between `from` and `to` (`"HH:MM"`, or
 both `null` for always); `offAfterMs` switches it off after that long without anyone (`null` for never).
 A sensor also has `since`: when it last began or stopped seeing someone (`null` until it has, after a
 start). Besides `occupied` and `illuminance` it reports any other number it measures (air quality, say) as
-a read-only capability with a `label`, under Zigbee2MQTT's name. A sensor's hour is kept in
+a read-only capability with a `label`, under Zigbee2MQTT's name. A sensor that only measures (an Aranet4:
+`co2`, `temperature`, `humidity`, `pressure`, `battery`) is a `kind: "sensor"` too. A sensor's hour is kept in
 memory, readings included (the history leaves them out), and starts with the last change from before it.
 
 ## iPhone app

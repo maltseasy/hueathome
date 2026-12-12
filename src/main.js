@@ -5,6 +5,7 @@ import Fastify, { LogController } from 'fastify';
 import { JSONFilePreset } from 'lowdb/node';
 import { registerApi } from './api.js';
 import { createAutomations } from './automations.js';
+import { aranetDriver } from './drivers/aranet.js';
 import { esphomeDriver } from './drivers/esphome.js';
 import { goveeDriver } from './drivers/govee.js';
 import { hueDriver } from './drivers/hue.js';
@@ -32,6 +33,7 @@ export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers }) {
     hueDriver(options),
     goveeDriver(options),
     esphomeDriver(options),
+    aranetDriver(options),
   ];
   if (mqttUrl) drivers.push(zigbeeDriver({ ...options, url: mqttUrl }));
   const history = createHistory({ dir });

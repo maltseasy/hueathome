@@ -1,6 +1,6 @@
 import { Group, ScrollArea, SegmentedControl, SimpleGrid, Switch, Text, TextInput } from '@mantine/core';
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { call, duration, sees } from './api.js';
+import { call, duration, isPresence, sees } from './api.js';
 import { Choice, useHeld } from './controls.jsx';
 
 // The chart library is as big as the rest of the page: it loads when a sensor's panel first opens.
@@ -28,8 +28,10 @@ export function useNow(on, ms = 1000) {
   return now;
 }
 
-/** Short names for the readings a sensor here has; any other keeps the name Zigbee2MQTT gives it. */
+/** Short names for the readings a sensor here has; any other keeps the name its driver gives it. */
 const SHORT = { illuminance: 'Light', total_volatile_organic_compounds: 'Air (VOCs)' };
+/** A reading's name with its unit, for a chart: "Light (lx)". */
+const named = (key, label, unit) => [SHORT[key] ?? label, unit && `(${unit})`].filter(Boolean).join(' ');
 
 /** What a sensor measures besides presence, in words: its light level and whatever else it reports. */
 function readings({ capabilities }, state) {
@@ -44,15 +46,31 @@ function readings({ capabilities }, state) {
     }));
 }
 
+/** The reading a sensor is charted by, and named by when it sees no one: its light, its CO₂, or its first. */
+const MAIN = ['illuminance', 'co2'];
+function mainKey({ capabilities }) {
+  const keys = Object.keys(capabilities).filter(
+    (key) => capabilities[key].type === 'number' && capabilities[key].access === 'r',
+  );
+  return MAIN.find((key) => keys.includes(key)) ?? keys[0];
+}
+
+/** What a sensor says first: whether it sees someone, or else its main reading ("CO₂ 520 ppm"). */
+export function headline(sensor) {
+  const main = readings(sensor, sensor.state).find(({ key }) => key === mainKey(sensor));
+  return isPresence(sensor) || !sensor.reachable || !main ? sees(sensor) : `${main.label} ${main.value}`;
+}
+
 /** What a sensor sees and, while its room counts down to switching its lights off, how long is left.
  *  `offAfterMs`: the room's wait, given only while a light in it is on. */
-export function Seen({ sensor: { reachable, state, since }, offAfterMs }) {
+export function Seen({ sensor, offAfterMs }) {
+  const { reachable, state, since } = sensor;
   const at =
     reachable && state.occupied === false && since && offAfterMs ? Date.parse(since) + offAfterMs : null;
   const left = at - useNow(at !== null);
   return (
     <>
-      {sees({ reachable, state })}
+      {headline(sensor)}
       {at !== null && left > 0 && ` · off in ${minutes(left)}`}
     </>
   );
@@ -75,13 +93,15 @@ function useHistory({ id, reachable, state }) {
   return list;
 }
 
-/** Who was there over the last hour as bands, with the light level as a line. */
-function Hour({ list, now }) {
+/** The last hour: who was there as bands, and the sensor's main reading as a line. */
+function Hour({ sensor, list, now }) {
   const start = now - HOUR;
+  const key = mainKey(sensor);
+  const { label, unit } = sensor.capabilities[key] ?? {};
   const points = list.map(({ at, reachable, state }) => ({
     t: Math.max(Date.parse(at), start),
     someone: reachable && state.occupied ? 1 : 0,
-    light: reachable ? (state.illuminance ?? null) : null,
+    value: reachable ? (state[key] ?? null) : null,
   }));
   if (points.length > 0) points.push({ ...points.at(-1), t: now });
   const ticks = [3, 2, 1, 0].map((quarters) => now - (quarters * HOUR) / 4);
@@ -101,8 +121,20 @@ function Hour({ list, now }) {
       yAxisProps={{ domain: [0, 1], hide: true }}
       rightYAxisProps={{ width: 40 }}
       series={[
-        { name: 'someone', label: 'Someone here', color: 'amber.4', type: 'area' },
-        { name: 'light', label: 'Light (lx)', color: 'gray.6', type: 'line', yAxisId: 'right' },
+        ...(isPresence(sensor)
+          ? [{ name: 'someone', label: 'Someone here', color: 'amber.4', type: 'area' }]
+          : []),
+        ...(key
+          ? [
+              {
+                name: 'value',
+                label: named(key, label, unit),
+                color: 'gray.6',
+                type: 'line',
+                yAxisId: 'right',
+              },
+            ]
+          : []),
       ]}
     />
   );
@@ -170,7 +202,7 @@ export function SensorLive({ sensor, offAfterMs }) {
           Last hour
         </Text>
         <Suspense fallback={<div style={{ height: 150 }} />}>
-          <Hour list={list} now={now} />
+          <Hour sensor={sensor} list={list} now={now} />
         </Suspense>
       </div>
       <div className="block text">

@@ -36,21 +36,21 @@ struct RoomBlock: View {
         .block()
     }
 
-    /// What each presence sensor sees, as a chip that opens the sensor.
+    /// What each sensor sees, or measures, as a chip that opens the sensor.
     private var sensors: some View {
         ForEach(model.sensors) { sensor in
             Button {
                 open(.device(sensor.id))
             } label: {
                 Chip {
-                    Image(systemName: "person")
+                    Image(systemName: sensor.isPresence ? "person" : "gauge.medium")
                         .font(.caption2.weight(.bold))
                     SeenText(sensor: sensor, offAfterMs: model.offAfterMs)
                 }
             }
             .buttonStyle(.plain)
             .padding(.top, 8)
-            .accessibilityLabel("\(sensor.name): \(Words.sees(sensor))")
+            .accessibilityLabel("\(sensor.name): \(SensorLayout.headline(sensor))")
         }
     }
 

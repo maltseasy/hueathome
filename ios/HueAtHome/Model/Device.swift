@@ -102,8 +102,12 @@ struct Device: Decodable, Equatable, Identifiable {
 
     var isLight: Bool { kind == "light" }
 
-    /// A presence sensor: a chip on its room, never a tile, and skipped by a room's commands.
+    /// A sensor: a chip on its room, never a tile, and skipped by a room's commands.
     var isSensor: Bool { kind == "sensor" }
+
+    /// A presence sensor: one that sees people, where another sensor only measures (the air, say). A room
+    /// follows only this kind (`isPresence` in web/api.js).
+    var isPresence: Bool { capabilities["occupied"] != nil }
 
     /// A light counts as on only while it is reachable: an unreachable one may still report on.
     var isLit: Bool { reachable && state.on }

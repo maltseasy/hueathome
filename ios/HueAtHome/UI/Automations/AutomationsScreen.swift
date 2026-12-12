@@ -10,7 +10,7 @@ struct AutomationsScreen: View {
 
     var body: some View {
         let snapshot = store.shown
-        let sensors = snapshot?.devices.filter(\.isSensor) ?? []
+        let sensors = snapshot?.devices.filter(\.isPresence) ?? []
         let watched = (snapshot?.groups ?? []).filter { room in
             sensors.contains { room.deviceIds.contains($0.id) }
         }

@@ -13,7 +13,7 @@ struct SeenText: View {
                 Text(SensorLayout.seen(sensor, offAfterMs: offAfterMs, now: context.date))
             }
         } else {
-            Text(Words.sees(sensor))
+            Text(SensorLayout.headline(sensor))
         }
     }
 }
@@ -86,7 +86,10 @@ struct SensorPanel: View {
                 .foregroundStyle(Theme.text.color)
             // The chart's own clock: the hour moves on as it is looked at.
             TimelineView(.periodic(from: .now, by: 10)) { context in
-                HourChart(points: SensorLayout.chart(list, now: context.date), now: context.date)
+                HourChart(
+                    points: SensorLayout.chart(list, key: SensorLayout.mainKey(of: sensor), now: context.date),
+                    now: context.date, presence: sensor.isPresence, line: SensorLayout.chartLabel(of: sensor) ?? "",
+                    summary: SensorLayout.headline(sensor))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -105,23 +108,28 @@ struct SensorPanel: View {
     }
 }
 
-/// Who was there over the last hour as bands, with the light level as a line.
+/// The last hour: who was there as bands, and the sensor's main reading as a line.
 private struct HourChart: View {
     var points: [SensorLayout.ChartPoint]
     var now: Date
+    /// Whether it sees people: a sensor that only measures has no bands.
+    var presence: Bool
+    /// The line's name in the legend: "Light (lx)".
+    var line: String
+    /// What it says now, for a sensor that only measures.
+    var summary: String
 
     private static let someone = "Someone here"
-    private static let light = "Light (lx)"
     /// `amber.4` and `gray.6` of the page.
     private static let amber = Color(hex: "#ffbc38") ?? .orange
     private static let gray = Color(hex: "#868e96") ?? .gray
 
     var body: some View {
-        // Swift Charts has one scale up the side: the light is drawn as a share of its highest reading,
-        // and the right axis says what the shares are.
-        let top = max(points.compactMap(\.light).max() ?? 1, 1)
+        // Swift Charts has one scale up the side: the reading is drawn as a share of its highest, and the
+        // right axis says what the shares are.
+        let top = max(points.compactMap(\.value).max() ?? 1, 1)
         Chart {
-            ForEach(points.indices, id: \.self) { index in
+            ForEach(presence ? Array(points.indices) : [], id: \.self) { index in
                 AreaMark(
                     x: .value("Time", points[index].at), y: .value("Someone", points[index].someone),
                     series: .value("Series", Self.someone)
@@ -130,16 +138,17 @@ private struct HourChart: View {
                 .foregroundStyle(by: .value("Series", Self.someone))
                 .opacity(0.5)
             }
-            ForEach(points.indices.filter { points[$0].light != nil }, id: \.self) { index in
+            ForEach(points.indices.filter { points[$0].value != nil }, id: \.self) { index in
                 LineMark(
-                    x: .value("Time", points[index].at), y: .value("Light", (points[index].light ?? 0) / top),
-                    series: .value("Series", Self.light)
+                    x: .value("Time", points[index].at), y: .value("Reading", (points[index].value ?? 0) / top),
+                    series: .value("Series", line)
                 )
                 .interpolationMethod(.stepEnd)
-                .foregroundStyle(by: .value("Series", Self.light))
+                .foregroundStyle(by: .value("Series", line))
             }
         }
-        .chartForegroundStyleScale([Self.someone: Self.amber, Self.light: Self.gray])
+        .chartForegroundStyleScale(
+            domain: presence ? [Self.someone, line] : [line], range: presence ? [Self.amber, Self.gray] : [Self.gray])
         .chartXScale(domain: now.addingTimeInterval(-SensorLayout.hour)...now)
         .chartYScale(domain: 0...1)
         .chartXAxis {
@@ -161,7 +170,8 @@ private struct HourChart: View {
         .chartLegend(position: .bottom, alignment: .center, spacing: 8)
         .frame(height: 150)
         .accessibilityLabel("Last hour")
-        .accessibilityValue(points.last.map { $0.someone == 1 ? "Someone here" : "Empty" } ?? "No reports yet")
+        .accessibilityValue(
+            presence ? points.last.map { $0.someone == 1 ? "Someone here" : "Empty" } ?? "No reports yet" : summary)
     }
 }
 

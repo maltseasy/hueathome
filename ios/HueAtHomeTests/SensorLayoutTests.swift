@@ -106,15 +106,32 @@ struct SensorLayoutTests {
             HourPoint(at: moment(1800), reachable: true, state: ["occupied": true, "illuminance": 20]),
             HourPoint(at: moment(600), reachable: false, state: ["occupied": true, "illuminance": 20]),
         ]
-        let points = SensorLayout.chart(list, now: now)
+        let points = SensorLayout.chart(list, key: "illuminance", now: now)
         #expect(points.count == 4)
         // What was said before the hour began is drawn from its start.
-        #expect(points[0].at == now.addingTimeInterval(-3600) && points[0].someone == 0 && points[0].light == 5)
-        #expect(points[1].someone == 1 && points[1].light == 20)
+        #expect(points[0].at == now.addingTimeInterval(-3600) && points[0].someone == 0 && points[0].value == 5)
+        #expect(points[1].someone == 1 && points[1].value == 20)
         // A sensor that does not answer shows neither someone nor a light level.
-        #expect(points[2].someone == 0 && points[2].light == nil)
-        #expect(points[3].at == now && points[3].someone == 0 && points[3].light == nil)
-        #expect(SensorLayout.chart([], now: now).isEmpty)
+        #expect(points[2].someone == 0 && points[2].value == nil)
+        #expect(points[3].at == now && points[3].someone == 0 && points[3].value == nil)
+        #expect(SensorLayout.chart([], key: "illuminance", now: now).isEmpty)
+        #expect(SensorLayout.chartLabel(of: sensor()) == "Light (lx)")
+    }
+
+    @Test func aSensorThatOnlyMeasuresTheAirLeadsWithItsCO2AndChartsIt() {
+        var air = Device.airSensor("m")
+        #expect(SensorLayout.headline(air) == "CO₂ 520 ppm")
+        #expect(SensorLayout.seen(air, offAfterMs: 300_000, now: now) == "CO₂ 520 ppm")
+        #expect(SensorLayout.readings(of: air).map(\.value) == ["520 ppm", "22 °C"])
+        #expect(SensorLayout.mainKey(of: air) == "co2" && SensorLayout.chartLabel(of: air) == "CO₂ (ppm)")
+        let list = [HourPoint(at: moment(600), reachable: true, state: air.state)]
+        #expect(SensorLayout.chart(list, key: "co2", now: now).map(\.value) == [520, 520])
+        air.state = [:]
+        #expect(SensorLayout.headline(air) == "No reading yet")
+        air.reachable = false
+        #expect(SensorLayout.headline(air) == "Sensor not answering")
+        // One that sees people leads with what it sees, also when it measures light.
+        #expect(SensorLayout.headline(sensor(occupied: true)) == "Someone here")
     }
 
     @Test func theChartHasATickEveryQuarterOfAnHourEndingNow() {

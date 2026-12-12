@@ -11,7 +11,7 @@ import {
 } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
-import { call, duration, isLit } from './api.js';
+import { call, duration, isLit, isPresence } from './api.js';
 import { Choice, Confirm, Level, Sheet } from './controls.jsx';
 import { cx } from './look.jsx';
 import { Presence, Seen, useNow } from './Sensor.jsx';
@@ -246,9 +246,7 @@ function Row({ snap, automation, onOpen }) {
 
 /** A room that follows its sensor: what the sensor sees now, and the rule, changed right here. */
 function Watched({ snap, room }) {
-  const sensor = snap.devices.find(
-    (device) => device.kind === 'sensor' && room.deviceIds.includes(device.id),
-  );
+  const sensor = snap.devices.find((device) => isPresence(device) && room.deviceIds.includes(device.id));
   const lights = snap.devices.filter(
     (device) => room.deviceIds.includes(device.id) && device.kind !== 'sensor',
   );
@@ -280,7 +278,7 @@ export function Automations({ snap }) {
   const [editing, setEditing] = useState(null); // 'new', or the id of the automation open in the editor
   const automation = snap.automations.find(({ id }) => id === editing);
   const watched = snap.groups.filter((room) =>
-    snap.devices.some(({ id, kind }) => kind === 'sensor' && room.deviceIds.includes(id)),
+    snap.devices.some((device) => isPresence(device) && room.deviceIds.includes(device.id)),
   );
   const close = () => setEditing(null);
   return (

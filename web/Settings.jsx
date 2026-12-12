@@ -1,10 +1,10 @@
 import { Button, Group, Stack, Text, TextInput, Title, UnstyledButton } from '@mantine/core';
 import { IconChevronRight } from '@tabler/icons-react';
 import { useState } from 'react';
-import { call, isLit, sees } from './api.js';
+import { call, isLit, isPresence } from './api.js';
 import { Confirm } from './controls.jsx';
 import { glow } from './look.jsx';
-import { presenceText } from './Sensor.jsx';
+import { headline, presenceText } from './Sensor.jsx';
 
 const STATUS = {
   ok: ['#34c759', 'Working'],
@@ -17,7 +17,7 @@ const top = (device) => !device.parent;
 /** What a device is doing now, and a colour for it. */
 function now(device) {
   if (!device.reachable) return ['Not answering', '#ff453a'];
-  if (device.kind === 'sensor') return [sees(device), device.state.occupied ? '#34c759' : null];
+  if (device.kind === 'sensor') return [headline(device), device.state.occupied ? '#34c759' : null];
   if (!isLit(device)) return ['Off', null];
   const { brightness } = device.state;
   return [
@@ -119,7 +119,7 @@ function Integration({ snap, integration, open }) {
 function RoomRow({ snap, room, open }) {
   const inside = snap.devices.filter((device) => room.deviceIds.includes(device.id));
   const lights = inside.filter((device) => device.kind !== 'sensor');
-  const watched = inside.some((device) => device.kind === 'sensor');
+  const watched = inside.some(isPresence);
   const on = lights.filter(isLit).length;
   return (
     <div className="row">

@@ -211,6 +211,18 @@ struct SheetLayoutTests {
         #expect(without.removal == "Delete this room" && without.device == nil)
     }
 
+    @Test func aSensorThatOnlyMeasuresHoldsNoPresenceRuleAndMakesNoRoomFollowIt() throws {
+        let measured = try sheet(.group("r"), [.light("a"), .airSensor("m")], [.room("r", "Bedroom", ["a", "m"])])
+        #expect(measured.presence == nil)
+        // In a room with a presence sensor too, the rule is the room's and the presence sensor's, not its own.
+        let devices: [Device] = [.light("a"), .airSensor("m"), .sensor("s")]
+        let room = LightGroup.room("r", "Bathroom", ["m", "a", "s"])
+        #expect(try sheet(.device("m"), devices, [room]).presence == nil)
+        #expect(try sheet(.device("m"), devices, [room]).sensor != nil)
+        #expect(try sheet(.device("s"), devices, [room]).presence?.id == "r")
+        #expect(try sheet(.group("r"), devices, [room]).presence?.id == "r")
+    }
+
     @Test func aRoomOffersWhatItsLightsCanDoTogetherAndSaysHowManyAreOn() throws {
         let model = try sheet(
             .group("r"),

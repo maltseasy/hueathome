@@ -23,14 +23,39 @@ enum SensorLayout {
         var at: Date
         /// 1 while someone was there.
         var someone: Double
-        /// The light level, when there was one to read.
-        var light: Double?
+        /// The sensor's main reading, when there was one to read.
+        var value: Double?
     }
 
     static let hour: TimeInterval = 3600
 
-    /// Short names for the readings a sensor here has; any other keeps the name Zigbee2MQTT gives it.
+    /// Short names for the readings a sensor here has; any other keeps the name its driver gives it.
     private static let short = ["illuminance": "Light", "total_volatile_organic_compounds": "Air (VOCs)"]
+
+    /// The readings a sensor is charted by, and named by when it sees no one, in this order: its light, its CO₂.
+    private static let main = ["illuminance", "co2"]
+
+    /// The reading a sensor is charted by. Without light or CO₂ the page takes the first the server lists;
+    /// a dictionary has no order, so here it is the first by key.
+    static func mainKey(of sensor: Device) -> String? {
+        let keys = sensor.capabilities.filter { $0.value.type == "number" && $0.value.access == "r" }.keys.sorted()
+        return main.first(where: keys.contains) ?? keys.first
+    }
+
+    /// What a sensor says first: whether it sees someone, or else its main reading ("CO₂ 520 ppm").
+    static func headline(_ sensor: Device) -> String {
+        guard !sensor.isPresence, sensor.reachable, let key = mainKey(of: sensor),
+            let reading = readings(of: sensor).first(where: { $0.key == key })
+        else { return Words.sees(sensor) }
+        return "\(reading.label) \(reading.value)"
+    }
+
+    /// The main reading's name with its unit, as the chart's legend says it: "Light (lx)".
+    static func chartLabel(of sensor: Device) -> String? {
+        guard let key = mainKey(of: sensor), let capability = sensor.capabilities[key] else { return nil }
+        let name = short[key] ?? capability.label ?? Words.capitalised(key)
+        return capability.unit.map { "\(name) (\($0))" } ?? name
+    }
 
     // ---- what it sees ----
 
@@ -43,9 +68,9 @@ enum SensorLayout {
         return since.addingTimeInterval(Double(wait) / 1000)
     }
 
-    /// "Someone here", "Empty · off in 4:32".
+    /// "Someone here", "Empty · off in 4:32", "CO₂ 520 ppm".
     static func seen(_ sensor: Device, offAfterMs: Int?, now: Date) -> String {
-        var text = Words.sees(sensor)
+        var text = headline(sensor)
         if let end = countdownEnd(sensor, offAfterMs: offAfterMs), end > now {
             text += " · off in " + minutes(end.timeIntervalSince(now) * 1000)
         }
@@ -60,7 +85,7 @@ enum SensorLayout {
     // ---- what it measures ----
 
     /// Every number the sensor only measures, with the words it is given. The page lists them in the order
-    /// the server wrote them; a dictionary has none, so the light comes first and the rest by name.
+    /// the server wrote them; a dictionary has none, so the main ones come first and the rest by name.
     static func readings(of sensor: Device, state: Values? = nil) -> [Reading] {
         let state = state ?? sensor.state
         return sensor.capabilities
@@ -72,7 +97,10 @@ enum SensorLayout {
                 let rounded = Int((number + 0.5).rounded(.down))
                 return Reading(key: key, label: label, value: capability.unit.map { "\(rounded) \($0)" } ?? "\(rounded)")
             }
-            .sorted { ($0.key == "illuminance" ? 0 : 1, $0.label) < ($1.key == "illuminance" ? 0 : 1, $1.label) }
+            .sorted { (rank($0.key), $0.label) < (rank($1.key), $1.label) }
+    }
+
+    private static func rank(_ key: String) -> Int { main.firstIndex(of: key) ?? main.count
     }
 
     // ---- its last hour ----
@@ -83,16 +111,17 @@ enum SensorLayout {
         return list + [HourPoint(at: Moments.text(now), reachable: sensor.reachable, state: sensor.state)]
     }
 
-    /// The hour as points to draw: nothing before the hour began, and the last one held up to now.
-    static func chart(_ list: [HourPoint], now: Date) -> [ChartPoint] {
+    /// The hour as points to draw, with the reading `key` as the line: nothing before the hour began, and
+    /// the last one held up to now.
+    static func chart(_ list: [HourPoint], key: String?, now: Date) -> [ChartPoint] {
         let start = now.addingTimeInterval(-hour)
         var points = list.compactMap { entry -> ChartPoint? in
             guard let at = Moments.parse(entry.at) else { return nil }
             return ChartPoint(
                 at: max(at, start), someone: entry.reachable && entry.state.occupied == true ? 1 : 0,
-                light: entry.reachable ? entry.state.illuminance : nil)
+                value: entry.reachable ? key.flatMap { entry.state[$0]?.doubleValue } : nil)
         }
-        if let last = points.last { points.append(ChartPoint(at: now, someone: last.someone, light: last.light)) }
+        if let last = points.last { points.append(ChartPoint(at: now, someone: last.someone, value: last.value)) }
         return points
     }
 

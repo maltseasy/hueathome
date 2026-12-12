@@ -1,6 +1,6 @@
 import { Group, Stack, Text, Title, UnstyledButton } from '@mantine/core';
-import { IconUser } from '@tabler/icons-react';
-import { act, isLit } from './api.js';
+import { IconGauge, IconUser } from '@tabler/icons-react';
+import { act, isLit, isPresence } from './api.js';
 import { Power } from './controls.jsx';
 import { cx } from './look.jsx';
 import { Seen } from './Sensor.jsx';
@@ -44,7 +44,7 @@ function Room({ id, name, devices, presence, open, picked }) {
     .filter((device) => !isLight(device))
     .map((sensor) => (
       <Chip key={sensor.id} device={sensor} open={open} picked={picked}>
-        <IconUser size={14} />
+        {isPresence(sensor) ? <IconUser size={14} /> : <IconGauge size={14} />}
         <Seen sensor={sensor} offAfterMs={here.some(isLit) && presence?.offAfterMs} />
       </Chip>
     ));

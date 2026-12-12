@@ -105,7 +105,7 @@ enum SheetLayout {
             group.id == target.ref.id && target.ref.kind == .group || group.deviceIds.contains(target.ref.id)
         }
         let watched = room.map { room in
-            snapshot.devices.contains { $0.isSensor && room.deviceIds.contains($0.id) }
+            snapshot.devices.contains { $0.isPresence && room.deviceIds.contains($0.id) }
         } ?? false
         // Any device of the room that is on, not only its lights, as the page has it.
         let lit = room.map { room in snapshot.devices.contains { room.deviceIds.contains($0.id) && $0.isLit } } ?? false
@@ -130,7 +130,7 @@ enum SheetLayout {
             sensor: device.flatMap { $0.isSensor ? SensorModel(device: $0, offAfterMs: lit ? room?.presence?.offAfterMs : nil) : nil },
             trouble: device != nil && !target.reachable ? (integration?.message ?? "Not answering") : nil,
             controls: target.reachable && (!own.isEmpty || switches) ? [own] + parts : parts,
-            presence: (sensor || target.group != nil) && watched ? room : nil,
+            presence: (device?.isPresence == true || target.group != nil) && watched ? room : nil,
             room: target.group,
             device: device,
             inRoom: device.flatMap { device in snapshot.groups.first { $0.deviceIds.contains(device.id) }?.id },
