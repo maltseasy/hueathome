@@ -1,25 +1,36 @@
 import {
-  ColorSwatch,
-  convertHsvaTo,
-  Group,
-  parseColor,
-  SegmentedControl,
-  Stack,
+  ContentSwitcher,
+  InlineNotification,
+  StructuredListBody,
+  StructuredListCell,
+  StructuredListRow,
+  StructuredListWrapper,
   Switch,
-  Text,
-  TextInput,
-} from '@mantine/core';
+  Toggle,
+} from '@carbon/react';
 import { useMove, useThrottledCallback } from '@mantine/hooks';
-import { useEffect, useState } from 'react';
+import chroma from 'chroma-js';
+import { useEffect, useId, useState } from 'react';
 import { act, call, isLight, isLit, isPresence } from './api.js';
-import { Choice, Confirm, Level, NameField, Power, Sheet, useHeld } from './controls.jsx';
+import { Choice, Confirm, Level, NameField, Sheet, useHeld } from './controls.jsx';
 import { HumidifierControls, MODES } from './Humidifier.jsx';
-import { glow } from './look.jsx';
+import { cx } from './look.jsx';
 import { Presence, SensorLive } from './Sensor.jsx';
+import './sheet.scss';
 
-const SWATCHES = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#0a84ff', '#5e5ce6', '#ff2d92'];
+const SWATCHES = {
+  Red: '#ff3b30',
+  Orange: '#ff9500',
+  Yellow: '#ffcc00',
+  Green: '#34c759',
+  Teal: '#00c7be',
+  Blue: '#0a84ff',
+  Indigo: '#5e5ce6',
+  Pink: '#ff2d92',
+};
 const writable = (capability) => Boolean(capability) && capability.access !== 'r';
 const titled = (word) => word[0].toUpperCase() + word.slice(1).replaceAll('_', ' ');
+const same = (one, other) => one.toLowerCase() === other.toLowerCase();
 
 /** What the panel is about: a device with its parts, or a group with what its lights can do together. */
 function subject(snap, target) {
@@ -50,66 +61,68 @@ function subject(snap, target) {
   return { ...group, capabilities, about, state, reachable: mine.length > 0 };
 }
 
+/** Its power, as Carbon's toggle: it shows what the finger set until the server says so too. */
+function OnOff({ on, onSend }) {
+  const id = useId();
+  const [shown, hold] = useHeld(on);
+  const flip = (next) => {
+    hold(next);
+    onSend(next);
+  };
+  return (
+    <Toggle id={id} size="md" labelText="Power" labelA="Off" labelB="On" toggled={shown} onToggle={flip} />
+  );
+}
+
 /** Colour as swatches and a field to put a finger in: hue across, pale at the bottom, vivid at the top.
  *  How bright a light is has its own slider, so there are no dark colours here. */
 function Colour({ value, onPick }) {
-  const { h, s } = parseColor(value);
-  const at = ({ x, y }) => ({
-    h: Math.round(x * 359),
-    s: Math.round(Math.max(0.08, 1 - y) * 100),
-    v: 100,
-    a: 1,
-  });
-  const { ref } = useMove((place) => onPick(convertHsvaTo('hex', at(place))));
+  const [hue, saturation] = chroma(value).hsv();
+  const at = ({ x, y }) =>
+    chroma.hsv(Math.round(x * 359), Math.round(Math.max(0.08, 1 - y) * 100) / 100, 1).hex();
+  const { ref, active } = useMove((place) => onPick(at(place)));
   return (
     <>
-      <Group justify="space-between" gap={6}>
-        {SWATCHES.map((hex) => (
-          <ColorSwatch
+      <div className="swatches">
+        {Object.entries(SWATCHES).map(([name, hex]) => (
+          <button
             key={hex}
-            component="button"
-            color={hex}
-            size={34}
+            type="button"
+            className="swatch"
+            style={{ '--swatch': hex }}
+            aria-label={name}
+            aria-pressed={same(hex, value)}
+            title={name}
             onClick={() => onPick(hex)}
-            aria-label={`Colour ${hex}`}
-            style={{ cursor: 'pointer' }}
           />
         ))}
-      </Group>
-      <div ref={ref} className="field">
-        <div className="pin" style={{ left: `${h / 3.6}%`, top: `${100 - s}%`, background: value }} />
+      </div>
+      <div ref={ref} className={cx('field', active && 'active')}>
+        <div className="pin" style={{ '--x': (hue || 0) / 360, '--y': 1 - saturation, background: value }} />
       </div>
     </>
   );
 }
 
-/** The ring seen from above, the room below it: a dot per segment as it shows, tapped to choose it. */
+/** The ring seen from above, the room below it: a square per segment as it shows, tapped to choose it. */
 function Segments({ colours, chosen, onChoose }) {
   const flip = (n) => onChoose(chosen.includes(n) ? chosen.filter((each) => each !== n) : [...chosen, n]);
   return (
-    <div>
-      <Group justify="space-between">
-        <Text size="sm" fw={600}>
-          Segments
-        </Text>
-        <Text size="sm" c="dimmed">
-          {chosen.length ? `${chosen.length} chosen: pick a colour` : 'Tap the ones to colour'}
-        </Text>
-      </Group>
+    <div className="ring">
+      <p className="caption">Segments</p>
+      <p className="helper">
+        {chosen.length ? `${chosen.length} chosen: pick a colour` : 'Tap the ones to colour'}
+      </p>
       <div className="segments">
-        <Text size="xs" c="dimmed" ta="center">
-          Seen from above, the room below
-        </Text>
+        <span className="helper">Seen from above, the room below</span>
         {colours.map((hex, n) => (
-          <ColorSwatch
+          <button
             key={n}
-            component="button"
-            color={hex}
-            size={38}
-            className={chosen.includes(n) ? 'chosen' : undefined}
+            type="button"
+            className="swatch"
+            style={{ '--swatch': hex, '--turn': `${90 + n * 45}deg` }}
             aria-pressed={chosen.includes(n)}
             aria-label={`Segment ${n + 1}`}
-            style={{ '--turn': `${90 + n * 45}deg` }}
             onClick={() => flip(n)}
           />
         ))}
@@ -120,7 +133,7 @@ function Segments({ colours, chosen, onChoose }) {
 
 /**
  * A control for each thing the target can do. A change to something that is off switches it on too. With
- * a `name` it is one part of something bigger: its own switch on a line, its controls only while it is on.
+ * a `name` it is one part of something bigger: its own section, its controls only while it is on.
  */
 function Controls({ target, capabilities, state, name }) {
   const set = (change) =>
@@ -144,13 +157,9 @@ function Controls({ target, capabilities, state, name }) {
   };
   const effects = writable(capabilities.effect) ? capabilities.effect.values : [];
   return (
-    <Stack>
-      {name && (
-        <Group justify="space-between">
-          <Text fw={650}>{name}</Text>
-          <Power name={name} on={state.on === true} onSend={(on) => set({ on })} />
-        </Group>
-      )}
+    <section>
+      {name && <h3 className="label">{name}</h3>}
+      <OnOff on={state.on === true} onSend={(on) => set({ on })} />
       {(!name || state.on) && (
         <>
           {capabilities.brightness && (
@@ -164,12 +173,21 @@ function Controls({ target, capabilities, state, name }) {
             />
           )}
           {capabilities.kelvin && colourful && (
-            <SegmentedControl fullWidth data={['White', 'Colour']} value={mode} onChange={setMode} />
+            <ContentSwitcher
+              size="lg"
+              aria-label="White or colour"
+              selectedIndex={mode === 'White' ? 0 : 1}
+              onChange={({ name: chosenMode }) => setMode(chosenMode)}
+            >
+              <Switch name="White" text="White" />
+              <Switch name="Colour" text="Colour" />
+            </ContentSwitcher>
           )}
           {capabilities.kelvin && mode === 'White' && (
             <Level
               className="warmth"
               label="Warmth"
+              hint={(value) => `${value.toLocaleString()} K`}
               min={capabilities.kelvin.min}
               max={capabilities.kelvin.max}
               step={50}
@@ -181,6 +199,7 @@ function Controls({ target, capabilities, state, name }) {
           {ringed && mode === 'Colour' && <Segments colours={segments} chosen={chosen} onChoose={choose} />}
           {effects.length > 0 && (
             <Choice
+              wide
               label="Effect"
               data={effects.map((value) => ({ value, label: titled(value) }))}
               value={state.effect ?? 'none'}
@@ -188,11 +207,18 @@ function Controls({ target, capabilities, state, name }) {
             />
           )}
           {writable(capabilities.speed) && (
-            <Level label="Speed" min={0} max={100} value={state.speed} onSend={(speed) => set({ speed })} />
+            <Level
+              label="Speed"
+              hint={(value) => `${value}%`}
+              min={0}
+              max={100}
+              value={state.speed}
+              onSend={(speed) => set({ speed })}
+            />
           )}
         </>
       )}
-    </Stack>
+    </section>
   );
 }
 
@@ -224,12 +250,12 @@ function said(set = {}) {
   const words = [];
   if (set.on !== undefined) words.push(set.on ? 'On' : 'Off');
   if (set.brightness !== undefined) words.push(`${set.brightness}%`);
-  if (set.kelvin) words.push(`${set.kelvin} K`);
+  if (set.kelvin) words.push(`${set.kelvin.toLocaleString()} K`);
   else if (set.color) words.push('colour');
   if (set.effect) words.push(set.effect === 'none' ? 'no effect' : titled(set.effect));
   if (set.segments) words.push('segment colours');
   if (set.speed !== undefined) words.push(`speed ${set.speed}`);
-  if (set.occupied !== undefined) words.push(set.occupied ? 'Someone here' : 'Empty');
+  if (set.occupied !== undefined) words.push(set.occupied ? 'Someone there' : 'No one there');
   if (set.mode) words.push(MODES.find((mode) => mode.value === set.mode)?.label ?? set.mode);
   if (set.targetHumidity !== undefined) words.push(`to ${set.targetHumidity}%`);
   if (set.mist !== undefined) words.push(`mist ${set.mist}`);
@@ -246,11 +272,27 @@ function told({ what, by, set, error }) {
 
 function when(at) {
   const date = new Date(at);
-  const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5);
   if (days === 0) return time;
   if (days === 1) return `Yesterday ${time}`;
   return `${date.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time}`;
+}
+
+/** Rows of two cells, as Carbon's structured list: condensed, and flush with the panel's edge. */
+function Rows({ label, rows }) {
+  return (
+    <StructuredListWrapper isCondensed isFlush aria-label={label}>
+      <StructuredListBody>
+        {rows.map(([key, first, second, secondClass]) => (
+          <StructuredListRow key={key}>
+            <StructuredListCell>{first}</StructuredListCell>
+            <StructuredListCell className={secondClass}>{second}</StructuredListCell>
+          </StructuredListRow>
+        ))}
+      </StructuredListBody>
+    </StructuredListWrapper>
+  );
 }
 
 /** What happened to a light lately and who did it, the latest first: the server's history. */
@@ -268,23 +310,22 @@ function History({ device }) {
     return () => (clearTimeout(timer), ask.abort());
   }, [device.id, now]);
   if (past.length === 0) return null;
+  const rows = past.map((entry, n) => [
+    `${entry.at}-${n}`,
+    <>
+      {entry.set?.color && !entry.set.kelvin && (
+        <span className="dot" style={{ '--swatch': entry.set.color }} />
+      )}
+      {told(entry)}
+    </>,
+    when(entry.at),
+    'num quiet when',
+  ]);
   return (
-    <div className="block text">
-      <Text size="sm" fw={600} mb={6}>
-        History
-      </Text>
-      {past.map((entry, n) => (
-        <Group key={`${entry.at}-${n}`} justify="space-between" wrap="nowrap" gap="sm" py={3}>
-          <Group gap={6} wrap="nowrap">
-            {entry.set?.color && !entry.set.kelvin && <ColorSwatch color={entry.set.color} size={12} />}
-            <Text size="sm">{told(entry)}</Text>
-          </Group>
-          <Text size="sm" c="dimmed" style={{ flexShrink: 0 }}>
-            {when(entry.at)}
-          </Text>
-        </Group>
-      ))}
-    </div>
+    <section>
+      <h3 className="label">History</h3>
+      <Rows label="History" rows={rows} />
+    </section>
   );
 }
 
@@ -294,24 +335,19 @@ function About({ device: { model, via, address, capabilities } }) {
     Model: model,
     'Connected by': via,
     Address: address?.replace(/^\w+:/, '').toUpperCase(),
-    Whites: kelvin && `${kelvin.min} to ${kelvin.max} K`,
+    Whites: kelvin && `${kelvin.min.toLocaleString()} to ${kelvin.max.toLocaleString()} K`,
     Colour: writable(capabilities.color) && 'Yes',
   };
   return (
-    <div>
-      {Object.entries(rows)
-        .filter(([, value]) => value)
-        .map(([label, value]) => (
-          <Group key={label} justify="space-between" wrap="nowrap" py={3}>
-            <Text size="sm" c="dimmed">
-              {label}
-            </Text>
-            <Text size="sm" ta="right" style={{ overflowWrap: 'anywhere' }}>
-              {value}
-            </Text>
-          </Group>
-        ))}
-    </div>
+    <section>
+      <h3 className="label">About</h3>
+      <Rows
+        label="About"
+        rows={Object.entries(rows)
+          .filter(([, value]) => value)
+          .map(([label, value]) => [label, <span className="quiet">{label}</span>, value, 'value'])}
+      />
+    </section>
   );
 }
 
@@ -323,10 +359,12 @@ function RoomSettings({ snap, room }) {
   const patch = (change) => call('PATCH', `/groups/${room.id}`, change);
   const [inside, hold] = useHeld(room.deviceIds);
   return (
-    <>
+    <section>
+      <h3 className="label">Details</h3>
       <NameField name={room.name} onSave={(name) => patch({ name })} />
       <Choice
         multiple
+        wide
         label="In this room"
         data={devices}
         value={inside}
@@ -335,7 +373,7 @@ function RoomSettings({ snap, room }) {
           patch({ deviceIds });
         }}
       />
-    </>
+    </section>
   );
 }
 
@@ -349,88 +387,80 @@ export function LightSheet({ snap, target, onClose }) {
   const lit = snap.devices.some(
     (device) => room?.deviceIds.includes(device.id) && isLight(device) && isLit(device),
   );
-  const power = (on) => act({ ...target, set: { on } });
   const gone = Boolean(target) && !it; // removed, here or by someone else
   useEffect(() => {
     if (gone) onClose();
   }, [gone, onClose]);
-  const title = it && (
-    <Group justify="space-between" wrap="nowrap" pr="sm" style={glow([it])}>
-      <div>
-        <Text fw={750} fz={22} lh={1.2}>
-          {it.name}
-        </Text>
-        <Text size="sm" c="dimmed">
-          {it.about}
-        </Text>
-      </div>
-      {!sensor && it.reachable && (
-        <Power key={it.id} big name={it.name} on={it.state.on === true} onSend={power} />
-      )}
-    </Group>
-  );
   const controls = (part, name) => (
-    <div key={part.id} className="block text" style={glow([part])}>
-      <Controls
-        target={part === it ? target : { device: part.id }}
-        capabilities={part.capabilities}
-        state={part.state}
-        name={name}
-      />
-    </div>
+    <Controls
+      key={part.id}
+      target={part === it ? target : { device: part.id }}
+      capabilities={part.capabilities}
+      state={part.state}
+      name={name}
+    />
   );
   return (
-    <Sheet beside opened={Boolean(it)} onClose={onClose} title={title}>
+    <Sheet beside opened={Boolean(it)} onClose={onClose} title={it?.name} subtitle={it?.about}>
       {it && (
         // Keyed: the panel can go from one light straight to the next, and nothing half-done goes along.
-        <Stack key={it.id} gap="sm" pb="xl" style={glow([it])}>
-          {sensor && <SensorLive sensor={it} offAfterMs={lit && room.presence?.offAfterMs} />}
+        <div key={it.id} className="panel-body sheet">
           {!it.reachable && target.device && (
-            <Text className="block text">{it.trouble ?? 'Not answering'}</Text>
+            <InlineNotification
+              kind="warning"
+              lowContrast
+              hideCloseButton
+              title="Not answering"
+              subtitle={it.trouble ?? undefined}
+            />
           )}
+          {sensor && <SensorLive sensor={it} offAfterMs={lit && room.presence?.offAfterMs} />}
           {it.reachable && humidifier && (
-            <div className="block text">
+            <>
+              <section>
+                <OnOff on={it.state.on === true} onSend={(on) => act({ ...target, set: { on } })} />
+              </section>
               <HumidifierControls target={target} state={it.state} />
-            </div>
+            </>
           )}
           {it.reachable &&
             !humidifier &&
             Object.keys(it.capabilities).some((key) => writable(it.capabilities[key])) &&
-            controls(it, sensor ? 'Its night light' : undefined)}
+            controls(it, sensor ? 'Night light' : undefined)}
           {it.reachable &&
             it.parts?.map((part) => controls(part, titled(part.name.replace(`${it.name} `, ''))))}
           {(isPresence(it) || target.group) && room && watched && (
-            <Stack className="block text">
+            <section>
+              <h3 className="label">When someone comes in</h3>
               <Presence key={room.id} room={room} />
-            </Stack>
+            </section>
           )}
-          {target.group && room && (
-            <Stack className="block text">
-              <RoomSettings snap={snap} room={room} />
-            </Stack>
-          )}
+          {target.group && room && <RoomSettings snap={snap} room={room} />}
           {target.device && (
             <>
-              <Stack className="block text">
+              <section>
+                <h3 className="label">Details</h3>
                 <NameField name={it.name} onSave={(name) => call('PATCH', `/devices/${it.id}`, { name })} />
                 <Where snap={snap} device={it} />
-              </Stack>
+              </section>
               <History device={it} />
-              <div className="block text">
-                <About device={it} />
-              </div>
+              <About device={it} />
+              {/* A humidifier comes back with the next word from Dreo: it leaves by leaving the Dreo account. */}
+              {!humidifier && (
+                <section>
+                  <Confirm onConfirm={() => call('DELETE', `/devices/${it.id}`)}>
+                    Remove this {sensor ? 'sensor' : 'light'}
+                  </Confirm>
+                </section>
+              )}
             </>
           )}
-          {/* A humidifier comes back with the next word from Dreo: it leaves by leaving the Dreo account. */}
-          {target.device && !humidifier && (
-            <Confirm onConfirm={() => call('DELETE', `/devices/${it.id}`)}>
-              Remove this {sensor ? 'sensor' : 'light'}
-            </Confirm>
-          )}
           {target.group && room && (
-            <Confirm onConfirm={() => call('DELETE', `/groups/${room.id}`)}>Delete this room</Confirm>
+            <section>
+              <Confirm onConfirm={() => call('DELETE', `/groups/${room.id}`)}>Delete this room</Confirm>
+            </section>
           )}
-        </Stack>
+        </div>
       )}
     </Sheet>
   );

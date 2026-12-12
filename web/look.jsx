@@ -1,4 +1,4 @@
-import { isLightColor } from '@mantine/core';
+import chroma from 'chroma-js';
 import { isLit } from './api.js';
 
 const WARM = '#ffc37a'; // a light that has no colour of its own
@@ -18,6 +18,7 @@ export function glow(lights) {
   return {
     '--glow': `linear-gradient(100deg in oklab, ${[...some, some.at(-1)].join(', ')})`,
     '--solid': some[0],
-    '--ink': isLightColor(some[0]) ? '#17171b' : '#ffffff',
+    '--ink':
+      chroma.contrast(some[0], '#161616') >= chroma.contrast(some[0], '#ffffff') ? '#161616' : '#ffffff',
   };
 }

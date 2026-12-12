@@ -1,0 +1,225 @@
+// The page's look is IBM's Carbon as it comes: its g10 theme by day and g100 by night, IBM Plex Sans, its
+// spacing and type. Two things are the owner's: every corner is square, and a tile glows in its lights' colours.
+@use '@carbon/react/scss/config' with (
+  $font-path: '@ibm/plex',
+  $use-per-family-plex: true
+);
+@use '@carbon/react/scss/fonts' with (
+  $fonts: (
+    IBM-Plex-Mono: false,
+    IBM-Plex-Serif: false,
+  )
+);
+@use '@carbon/react';
+@use '@carbon/ibm-products/scss/components/SidePanel';
+@use '@carbon/react/scss/themes';
+@use '@carbon/react/scss/theme' as *;
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/breakpoint' as *;
+
+:root {
+  @include theme(themes.$g10);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    @include theme(themes.$g100);
+    color-scheme: dark;
+  }
+}
+
+// Square, everywhere: Carbon's toggle, tags, slider thumb and the rest included. The owner hates round corners.
+*,
+*::before,
+*::after {
+  border-radius: 0 !important;
+}
+
+body {
+  background: $background;
+  color: $text-primary;
+  -webkit-tap-highlight-color: transparent;
+}
+
+// The page under Carbon's header and beside its side navigation, which stays open from lg (our SideNav sits
+// in the Header, so Carbon's own sibling rule for this does not apply), with room for a phone's home bar.
+.cds--content {
+  min-block-size: 100dvh;
+  padding: $spacing-06 $spacing-05 calc(#{$spacing-10} + env(safe-area-inset-bottom));
+  @include breakpoint(md) {
+    padding-inline: $spacing-07;
+  }
+  @include breakpoint(lg) {
+    margin-inline-start: 16rem;
+  }
+}
+// Automations and Settings read as a column; Home uses the width for its tiles.
+.narrow {
+  max-inline-size: 52rem;
+}
+
+// A page's title, with what acts on the whole page at its right.
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-05;
+  margin-block-end: $spacing-07;
+  h1 {
+    @include type.type-style('heading-05');
+  }
+}
+// A section of a page: a heading, with an action at its right.
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-05;
+  margin-block: $spacing-09 $spacing-05;
+  h2 {
+    @include type.type-style('heading-03');
+  }
+}
+.page-head + .section-head {
+  margin-block-start: 0;
+}
+// A label over a group of controls in a panel.
+.label {
+  @include type.type-style('heading-compact-01');
+  margin-block-end: $spacing-03;
+}
+.quiet {
+  color: $text-secondary;
+}
+.helper {
+  @include type.type-style('helper-text-01');
+  color: $text-secondary;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+// What something is doing, as a small square and a word: working, needs setting up, not answering.
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-03;
+  white-space: nowrap;
+  &::before {
+    content: '';
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    background: var(--colour, #{$icon-secondary});
+  }
+}
+.status.ok {
+  --colour: #{$support-success};
+}
+.status.warn {
+  --colour: #{$support-warning};
+}
+.status.error {
+  --colour: #{$support-error};
+}
+
+// A choice of a few: every option in view as a tile, one tap each (`Choice`).
+.choice .cds--tile-group > div,
+.choice .choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+  gap: $spacing-02;
+}
+.choice.wide .cds--tile-group > div,
+.choice.wide .choices {
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+}
+.choice legend {
+  @include type.type-style('label-01');
+  color: $text-secondary;
+  margin-block-end: $spacing-03;
+}
+.choice .cds--tile {
+  display: flex;
+  align-items: center;
+  min-block-size: $spacing-09;
+  min-inline-size: 0;
+  padding: $spacing-03 $spacing-07 $spacing-03 $spacing-04;
+  @include type.type-style('body-compact-01');
+}
+
+// The panel's sections, one after another, each with a rule above it.
+.panel-body {
+  display: grid;
+  gap: $spacing-07;
+  padding-block-end: $spacing-09;
+}
+.panel-body > section + section {
+  border-block-start: 1px solid $border-subtle-01;
+  padding-block-start: $spacing-07;
+}
+.panel-body > section {
+  display: grid;
+  gap: $spacing-06;
+}
+
+// The power button: square, lit in the colour of what it switches (`--solid`, `--ink`), or the
+// primary button's colour where there is no light to take one from.
+.power.cds--btn {
+  min-block-size: $spacing-09;
+  inline-size: $spacing-09;
+  padding: 0;
+  justify-content: center;
+  background: $layer-accent-01;
+  color: $icon-primary;
+}
+.power.cds--btn:hover {
+  background: $layer-accent-hover-01;
+}
+.power.cds--btn:active {
+  background: $layer-accent-active-01;
+}
+.power.on.cds--btn {
+  background: var(--solid, var(--cds-button-primary, #0f62fe));
+  color: var(--ink, #{$text-on-color});
+}
+.power.on.cds--btn:hover {
+  filter: brightness(1.08);
+}
+.power.on.cds--btn:active {
+  filter: brightness(0.92);
+}
+.power.cds--btn svg {
+  fill: currentColor;
+}
+
+// What went wrong: Carbon's toasts at the top right, under the header.
+.told {
+  position: fixed;
+  z-index: 9000;
+  inset-block-start: calc(#{$spacing-09} + #{$spacing-03});
+  inset-inline-end: $spacing-03;
+  display: grid;
+  gap: $spacing-03;
+}
+
+// A slider across the whole width it is given, without Carbon's range numbers or the tip over its thumb:
+// the label says the value.
+.level .cds--form-item,
+.level .cds--slider-container {
+  inline-size: 100%;
+}
+.level .cds--slider {
+  flex: 1;
+  max-inline-size: none;
+}
+.level .cds--slider__range-label:empty,
+.level .cds--slider__thumb-wrapper > .cds--popover {
+  display: none;
+}
+
+// Where focus starts in the panel: it takes focus without showing it.
+.panel-start:focus {
+  outline: none;
+}

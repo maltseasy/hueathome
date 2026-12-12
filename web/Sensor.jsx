@@ -1,11 +1,24 @@
-import { Group, ScrollArea, SegmentedControl, SimpleGrid, Switch, Text, TextInput } from '@mantine/core';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import {
+  ContentSwitcher,
+  StructuredListBody,
+  StructuredListCell,
+  StructuredListRow,
+  StructuredListWrapper,
+  Switch,
+  TextInput,
+  Toggle,
+} from '@carbon/react';
+import { useMediaQuery } from '@mantine/hooks';
+import { lazy, Suspense, useEffect, useId, useState } from 'react';
 import { call, duration, isPresence, sees } from './api.js';
 import { Choice, useHeld } from './controls.jsx';
+import './sheet.scss';
 
-// The chart library is as big as the rest of the page: it loads when a sensor's panel first opens.
-const CompositeChart = lazy(() =>
-  import('@mantine/charts').then((charts) => ({ default: charts.CompositeChart })),
+// The chart library is as big as the rest of the page: it and its styles load when a sensor's panel first opens.
+const ComboChart = lazy(() =>
+  Promise.all([import('@carbon/charts-react'), import('@carbon/charts-react/styles.css')]).then(
+    ([charts]) => ({ default: charts.ComboChart }),
+  ),
 );
 
 const HOUR = 3_600_000;
@@ -34,7 +47,7 @@ const SHORT = { illuminance: 'Light', total_volatile_organic_compounds: 'Air (VO
 const named = (key, label, unit) => [SHORT[key] ?? label, unit && `(${unit})`].filter(Boolean).join(' ');
 
 /** What a sensor measures besides presence, in words: its light level and whatever else it reports. */
-function readings({ capabilities }, state) {
+export function readings({ capabilities }, state) {
   return Object.entries(capabilities)
     .filter(
       ([key, { type, access }]) => type === 'number' && access === 'r' && typeof state[key] === 'number',
@@ -42,13 +55,13 @@ function readings({ capabilities }, state) {
     .map(([key, { label, unit }]) => ({
       key,
       label: SHORT[key] ?? label,
-      value: `${Math.round(state[key])}${unit ? ` ${unit}` : ''}`,
+      value: `${Math.round(state[key]).toLocaleString()}${unit ? ` ${unit}` : ''}`,
     }));
 }
 
 /** The reading a sensor is charted by, and named by when it sees no one: its light, its CO₂, or its first. */
 const MAIN = ['illuminance', 'co2'];
-function mainKey({ capabilities }) {
+export function mainKey({ capabilities }) {
   const keys = Object.keys(capabilities).filter(
     (key) => capabilities[key].type === 'number' && capabilities[key].access === 'r',
   );
@@ -62,7 +75,7 @@ export function headline(sensor) {
 }
 
 /** The readings listed under what a sensor says first: all, less the one it leads with. */
-const listed = (sensor) =>
+export const listed = (sensor) =>
   readings(sensor, sensor.state).filter(({ key }) => isPresence(sensor) || key !== mainKey(sensor));
 
 /** What a sensor sees and, while its room counts down to switching its lights off, how long is left.
@@ -97,51 +110,62 @@ function useHistory({ id, reachable, state }) {
   return list;
 }
 
-/** The last hour: who was there as bands, and the sensor's main reading as a line. */
+const SOMEONE = 'Someone there';
+
+/** The last hour: who was there as a band, and the sensor's main reading as a line on its own axis. */
 function Hour({ sensor, list, now }) {
+  const dark = useMediaQuery('(prefers-color-scheme: dark)');
   const start = now - HOUR;
   const key = mainKey(sensor);
   const { label, unit } = sensor.capabilities[key] ?? {};
+  const reading = key && named(key, label, unit);
+  const presence = isPresence(sensor);
   const points = list.map(({ at, reachable, state }) => ({
     t: Math.max(Date.parse(at), start),
     someone: reachable && state.occupied ? 1 : 0,
     value: reachable ? (state[key] ?? null) : null,
   }));
   if (points.length > 0) points.push({ ...points.at(-1), t: now });
-  const ticks = [3, 2, 1, 0].map((quarters) => now - (quarters * HOUR) / 4);
-  return (
-    <CompositeChart
-      h={150}
-      data={points}
-      dataKey="t"
-      curveType="stepAfter"
-      withDots={false}
-      withTooltip={false}
-      withLegend
-      withRightYAxis
-      gridAxis="none"
-      tickLine="none"
-      xAxisProps={{ type: 'number', domain: [start, now], ticks, tickFormatter: (t) => time(t) }}
-      yAxisProps={{ domain: [0, 1], hide: true }}
-      rightYAxisProps={{ width: 40 }}
-      series={[
-        ...(isPresence(sensor)
-          ? [{ name: 'someone', label: 'Someone here', color: 'amber.4', type: 'area' }]
-          : []),
-        ...(key
-          ? [
-              {
-                name: 'value',
-                label: named(key, label, unit),
-                color: 'gray.6',
-                type: 'line',
-                yAxisId: 'right',
-              },
-            ]
-          : []),
-      ]}
-    />
-  );
+  const data = points.flatMap(({ t, someone, value }) => [
+    ...(presence ? [{ group: SOMEONE, date: new Date(t), someone }] : []),
+    ...(key && value !== null ? [{ group: reading, date: new Date(t), reading: value }] : []),
+  ]);
+  // Who was there is the main axis (Carbon's area takes its values from it), from none to someone, not drawn;
+  // the reading has the axis at the right.
+  const band = { mapsTo: 'someone', main: true, domain: [0, 1], visible: false };
+  const line = { mapsTo: 'reading', ticks: { number: 3 } };
+  const options = {
+    theme: dark ? 'g100' : 'g10',
+    height: '160px',
+    animations: false,
+    toolbar: { enabled: false },
+    tooltip: { enabled: false },
+    legend: { clickable: false },
+    points: { enabled: false },
+    curve: 'curveStepAfter',
+    grid: { x: { enabled: false } },
+    timeScale: { addSpaceOnEdges: 0 },
+    axes: {
+      bottom: {
+        mapsTo: 'date',
+        scaleType: 'time',
+        domain: [new Date(start), new Date(now)],
+        ticks: {
+          values: [3, 2, 1, 0].map((quarters) => new Date(now - (quarters * HOUR) / 4)),
+          formatter: (tick) => time(tick),
+          rotation: 'never',
+        },
+      },
+      ...(presence
+        ? { left: band, ...(key && { right: { ...line, correspondingDatasets: [reading] } }) }
+        : { left: { ...line, main: true } }),
+    },
+    comboChartTypes: [
+      ...(presence ? [{ type: 'area', correspondingDatasets: [SOMEONE] }] : []),
+      ...(key ? [{ type: 'line', correspondingDatasets: [reading] }] : []),
+    ],
+  };
+  return <ComboChart data={data} options={options} />;
 }
 
 /** Each change it reported, newest first, saying only what changed. */
@@ -158,18 +182,21 @@ function Feed({ sensor, list }) {
   };
   const rows = list.map((entry, i) => said(list[i - 1], entry)).filter(Boolean);
   return (
-    <ScrollArea.Autosize mah={220} scrollbars="y">
-      {rows.reverse().map(({ at, words, big }, i) => (
-        <Group key={i} gap="sm" wrap="nowrap" align="baseline">
-          <Text size="sm" c="dimmed" miw={88} style={{ fontVariantNumeric: 'tabular-nums' }}>
-            {time(at, true)}
-          </Text>
-          <Text size="sm" fw={big ? 650 : undefined}>
-            {words}
-          </Text>
-        </Group>
-      ))}
-    </ScrollArea.Autosize>
+    // A box of its own that scrolls, and so takes a keyboard's focus.
+    <div className="reported" tabIndex={0} role="region" aria-label="What it reported">
+      <StructuredListWrapper isCondensed isFlush aria-label="What it reported">
+        <StructuredListBody>
+          {rows.reverse().map(({ at, words, big }, i) => (
+            <StructuredListRow key={i}>
+              <StructuredListCell noWrap className="num quiet">
+                {time(at, true)}
+              </StructuredListCell>
+              <StructuredListCell className={big ? 'big' : undefined}>{words}</StructuredListCell>
+            </StructuredListRow>
+          ))}
+        </StructuredListBody>
+      </StructuredListWrapper>
+    </div>
   );
 }
 
@@ -177,44 +204,39 @@ function Feed({ sensor, list }) {
 export function SensorLive({ sensor, offAfterMs }) {
   const list = useHistory(sensor);
   const now = useNow(true, 10_000);
+  const measured = sensor.reachable ? listed(sensor) : [];
   return (
     <>
-      <div className="block text">
-        <Text fw={650} fz="lg">
-          <Seen sensor={sensor} offAfterMs={offAfterMs} />
-        </Text>
-        {sensor.reachable && sensor.since && (
-          <Text size="sm" c="dimmed">
-            Since {time(sensor.since)}
-          </Text>
-        )}
-        {sensor.reachable && (
-          <SimpleGrid cols={2} mt="sm" spacing="sm">
-            {listed(sensor).map(({ key, label, value }) => (
+      <section className="now">
+        <div>
+          <p className="seen">
+            <Seen sensor={sensor} offAfterMs={offAfterMs} />
+          </p>
+          {sensor.reachable && sensor.since && <p className="helper">Since {time(sensor.since)}</p>}
+        </div>
+        {measured.length > 0 && (
+          <dl className="readings">
+            {measured.map(({ key, label, value }) => (
               <div key={key}>
-                <Text size="xs" c="dimmed">
-                  {label}
-                </Text>
-                <Text fw={650}>{value}</Text>
+                <dt>{label}</dt>
+                <dd className="num">{value}</dd>
               </div>
             ))}
-          </SimpleGrid>
+          </dl>
         )}
-      </div>
-      <div className="block text">
-        <Text fw={650} mb="xs">
-          Last hour
-        </Text>
-        <Suspense fallback={<div style={{ height: 150 }} />}>
-          <Hour sensor={sensor} list={list} now={now} />
-        </Suspense>
-      </div>
-      <div className="block text">
-        <Text fw={650} mb="xs">
-          What it reported
-        </Text>
+      </section>
+      <section>
+        <h3 className="label">Last hour</h3>
+        <div className="hour">
+          <Suspense fallback={null}>
+            <Hour sensor={sensor} list={list} now={now} />
+          </Suspense>
+        </div>
+      </section>
+      <section>
+        <h3 className="label">What it reported</h3>
         <Feed sensor={sensor} list={list} />
-      </div>
+      </section>
     </>
   );
 }
@@ -236,6 +258,7 @@ export function presenceText({ on, from, to, offAfterMs } = {}) {
 /** A room's presence rule, every choice in view: on when someone comes (at any hour or between two times),
  *  and off after no one for a while. */
 export function Presence({ room }) {
+  const id = useId();
   // Held: a second change starts from the first, also before the server has answered.
   const [rule, hold] = useHeld({ on: false, from: null, to: null, offAfterMs: null, ...room.presence });
   const save = (change) => {
@@ -250,33 +273,44 @@ export function Presence({ room }) {
     if (typed && typed !== rule[key]) save({ [key]: typed });
   };
   const time = (key, label) => (
-    <TextInput key={key + rule[key]} type="time" label={label} defaultValue={rule[key]} onBlur={leave(key)} />
+    <TextInput
+      key={key + rule[key]}
+      id={`${id}-${key}`}
+      type="time"
+      labelText={label}
+      defaultValue={rule[key]}
+      onBlur={leave(key)}
+    />
   );
   return (
-    <>
-      <Switch
+    <div className="presence">
+      <Toggle
+        id={id}
         size="md"
-        labelPosition="left"
-        label="Switch on when someone comes in"
-        checked={rule.on}
-        onChange={(event) => save({ on: event.currentTarget.checked })}
-        styles={{ body: { justifyContent: 'space-between' }, label: { fontWeight: 600, paddingLeft: 0 } }}
+        labelText="Switch on when someone comes in"
+        labelA="Off"
+        labelB="On"
+        toggled={rule.on}
+        onToggle={(on) => save({ on })}
       />
       {rule.on && (
-        <SegmentedControl
-          fullWidth
-          data={['At any hour', 'Between two times']}
-          value={hours ? 'Between two times' : 'At any hour'}
-          onChange={(value) =>
-            save(value === 'At any hour' ? { from: null, to: null } : { from: '07:00', to: '23:00' })
+        <ContentSwitcher
+          size="lg"
+          aria-label="When it switches on"
+          selectedIndex={hours ? 1 : 0}
+          onChange={({ index }) =>
+            save(index === 0 ? { from: null, to: null } : { from: '07:00', to: '23:00' })
           }
-        />
+        >
+          <Switch name="any" text="At any hour" />
+          <Switch name="between" text="Between two times" />
+        </ContentSwitcher>
       )}
       {rule.on && hours && (
-        <Group grow>
+        <div className="times">
           {time('from', 'From')}
           {time('to', 'Until')}
-        </Group>
+        </div>
       )}
       <Choice
         label="Switch off after no one for"
@@ -284,6 +318,6 @@ export function Presence({ room }) {
         value={String(rule.offAfterMs)}
         onChange={(value) => save({ offAfterMs: value === 'null' ? null : Number(value) })}
       />
-    </>
+    </div>
   );
 }

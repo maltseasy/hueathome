@@ -5,7 +5,7 @@ bulbs (through Zigbee2MQTT, which owns the USB stick) and a Dreo humidifier (thr
 Aranet4 air sensors over Bluetooth, and serves a React page to the tailnet and the home network. `ios/` is an
 iPhone app over the same `/api/v1`. Hobby project.
 
-**Keep it small, and use libraries.** The whole source (`src`, `web`, `scripts`) is about 4,900 lines. Never hand-write what a
+**Keep it small, and use libraries.** The whole source (`src`, `web`, `scripts`) is about 5,800 lines. Never hand-write what a
 library already does (HTTP, validation, storage, scheduling, colour, queues, UI components), and where a
 maintained program does a whole job (Zigbee2MQTT for Zigbee), build on it, not on the libraries under it:
 the first Zigbee driver was written on zigbee-herdsman and a new bulb then had no colour. Scenes, colour
@@ -46,7 +46,7 @@ src/drivers/esphome.js ESPHome boards by their web server: its event stream, and
 src/drivers/aranet.js Aranet4 air sensors by what they broadcast over the Mac's Bluetooth (noble): read only
 src/drivers/dreo.js  Dreo humidifiers through Dreo's cloud (@mehrwiedu/dreo-api): a sign-in, one WebSocket
 patches/             patch-package fixes: dreo-api's WebSocket keeps reconnecting instead of crashing the server
-web/                 the page: React + Mantine, built by Vite. Home, Tile, LightSheet, Sensor, Automations, Settings, look
+web/                 the page: React + IBM Carbon, built by Vite. Home, Tile, LightSheet, Sensor, Humidifier, Automations, Settings
 scripts/service.js   the launchd login services: the server, and Zigbee2MQTT with its first settings
 scripts/demo.js      the server on test/fakes.js with a few rooms: what the iPhone app's UI tests run against
 test/                the server against fakes (test/fakes.js): bridge, lamp, ESPHome board; Zigbee2MQTT is played
@@ -54,8 +54,8 @@ ios/                 the iPhone app (SwiftUI, Swift 6, iOS 18+): all native, ove
 ```
 
 The iPhone app is native throughout and follows the page, whose rules (`web/*.jsx`) are its spec: Home (a
-block per room, tiles that glow in their lights' colours and dim by a drag across them, sensor chips with the
-countdown to off, the lights not answering on a line), the sheet (brightness, white, a colour field, a lamp's
+block per room, tiles that glow in their lights' colours and dim by a drag across them, a tile per sensor with
+what it sees and the countdown to off, the lights not answering on a line), the sheet (brightness, white, a colour field, a lamp's
 ring segments and parts, effects, a sensor's readings, last hour and reports, presence rules, renaming and
 rooms, the history), Automations and Settings. What the page decides (what a tile says, what a sheet offers,
 how a change merges) is worked out in `ios/HueAtHome/State` and `Model` as pure functions with tests: a rule
@@ -86,27 +86,30 @@ nothing isolated, because SwiftUI draws off the main thread while something anim
 - **Logging** is how a headless server gets diagnosed. Use the given `log` (pino):
   `log.info({ device }, 'Short fixed sentence')`. Log a transition once, never once per retry. Never log
   the bridge key, the Zigbee network key or the Dreo password.
-- **A sensor** is `kind: 'sensor'`: a chip on its room, never a tile. It sits in a room's `deviceIds`; a
-  room's commands skip it. A **presence sensor** is one that reports `occupied` (`isPresence`), also one with
+- **A sensor** is `kind: 'sensor'`: a tile of its own in its room, with no power button. It sits in a room's
+  `deviceIds`; a room's commands skip it. A **presence sensor** is one that reports `occupied` (`isPresence`), also one with
   a night light; only it drives the room's `presence` (`{on, from, to, offAfterMs}`), run by
   `automations.js`. Presence switches on once per visit and never undoes what a hand switched off during it.
   A sensor that only measures (an Aranet4) leads with its main reading (light, else CO₂) and holds no rule.
 - **The page suits a phone and a laptop alike**, and is one thing on both: Home has a block per room, and in
-  it a tile (`Tile.jsx`) for the room and one for each of its lights, with the lights that are not answering
-  as names on a line below. A tile glows with its lights' colours (`look.jsx`) and says what bulb it is; its
+  it a tile (`Tile.jsx`) for the room and one for each of its lights and sensors, with the lights that are not
+  answering as names on a line below. A tile glows with its lights' colours (`look.jsx`) and says what bulb it is; its
   square button is power, a drag across it dims it (throttled; up and down still scrolls), a tap opens the
-  panel: from the bottom on a phone, at the right on a laptop (`useWide`, 62em) with the page still in use
-  beside it. A sensor shows as a chip on its room (what it sees, and the countdown to off); its panel shows
+  panel: over the page on a phone, at the right on a laptop (`useWide`, Carbon's lg, 66rem) with the page still
+  in use beside it. A sensor's tile shows what it sees ("Someone there", "No one there"), since when, the
+  countdown to off and its other readings; its panel shows
   its readings, its last hour as a chart and what it reported, and, like its room's, holds the room's presence
   rule. Automations shows each room that follows its sensor, with its rule to change right there, then what
   runs at a time as rows (the time large, its days, what it does, when next, a switch) that open to edit.
   Settings lists each connection with every device it has and what that device is doing, the rooms (each
   with its lights, its rule and Remove), and the server. Removing sits behind a second tap. British spelling.
-- **The look is square**: no rounded corners anywhere (cards, tiles, chips, buttons, inputs, switches,
-  panels); the owner hates them. Whatever can be tapped shows it: a hover marks it, a press answers, and a
+- **The look is IBM Carbon**, a vetted design system, as it comes: its components, icons, type (IBM Plex Sans),
+  spacing and themes (g10 by day, g100 by night); the page's own styles use its tokens. On top, the owner's:
+  no rounded corners anywhere (`styles.scss` makes every corner square; never add one back), and a tile that is
+  on glows in its lights' colours. Whatever can be tapped shows it: a hover marks it, a press answers, and a
   keyboard focus is outlined.
-- **No dropdowns, number boxes or pop-up dialogs**: every choice is in view and one tap (`Choice`, a
-  segmented control, a slider).
+- **No dropdowns, number boxes or pop-up dialogs**: every choice is in view and one tap (`Choice`,
+  Carbon's tiles; a content switcher; a slider).
 
 ## Testing
 

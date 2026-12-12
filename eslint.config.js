@@ -19,7 +19,7 @@ export default [
   { files: ['scripts/**'], rules: { 'no-console': 'off' } },
   {
     // Without a React lint plugin a component used only in JSX reads as unused, so capitalised names pass.
-    files: ['web/**'],
+    files: ['web/**/*.{js,jsx}'],
     languageOptions: { globals: globals.browser, parserOptions: { ecmaFeatures: { jsx: true } } },
     rules: { 'no-unused-vars': ['error', { ...unused, varsIgnorePattern: '^[A-Z]' }] },
   },

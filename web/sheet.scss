@@ -1,0 +1,241 @@
+// The panel of a light, a room or a sensor: Carbon's side panel, its sections laid out by styles.scss
+// (.panel-body). Here is only what the panel has of its own: colour, a lamp's ring, a sensor's readings.
+@use '@carbon/react/scss/theme' as *;
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/motion' as *;
+
+.panel-body.sheet {
+  // The first section is as far under the panel's title as the others are from one another.
+  padding-block-start: $spacing-03;
+
+  // A light that is not answering says so across the panel's width.
+  > .cds--inline-notification {
+    max-inline-size: none;
+  }
+  // A section's heading sits closer to what it heads than the controls do to each other.
+  > section > h3.label {
+    margin-block-end: calc(#{$spacing-05} - #{$spacing-06});
+  }
+  // In the panel a choice is one field among others: its legend is a field's label, as a slider's is.
+  .choice legend,
+  .ring .caption {
+    @include type.type-style('label-01');
+    color: $text-secondary;
+    margin-block-end: $spacing-03;
+  }
+  // A slider takes the panel's width (Carbon's form item would shrink it to its least), without the empty
+  // labels at its ends or an empty tooltip over its thumb: its value is in its label.
+  .level {
+    .cds--slider-container {
+      inline-size: 100%;
+    }
+    .cds--slider {
+      max-inline-size: none;
+    }
+    .cds--slider__range-label:empty,
+    .cds--slider__thumb-wrapper > .cds--popover {
+      display: none;
+    }
+  }
+
+  // Something to tap that shows a colour: a swatch, or a segment of a lamp's ring.
+  .swatch {
+    border: 0;
+    background: var(--swatch);
+    box-shadow: inset 0 0 0 1px $border-subtle-01;
+    cursor: pointer;
+    transition:
+      box-shadow $duration-fast-02 motion(standard, productive),
+      transform $duration-fast-02 motion(standard, productive);
+    &:hover {
+      box-shadow: inset 0 0 0 2px $border-strong-01;
+    }
+    &:active {
+      transform: scale(0.92);
+    }
+    &[aria-pressed='true'] {
+      outline: 2px solid $border-inverse;
+      outline-offset: 2px;
+    }
+    &:focus-visible {
+      outline: 2px solid $focus;
+      outline-offset: 2px;
+    }
+  }
+  .swatches {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: $spacing-03;
+    .swatch {
+      block-size: $spacing-08;
+    }
+  }
+
+  // Colour as a place to put a finger: hue across, pale at the bottom, vivid at the top.
+  .field {
+    position: relative;
+    block-size: 12rem;
+    background:
+      linear-gradient(to bottom, transparent, #fff),
+      linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+    box-shadow: inset 0 0 0 1px $border-subtle-01;
+    cursor: crosshair;
+    touch-action: none;
+    &:hover {
+      box-shadow: inset 0 0 0 2px $border-strong-01;
+    }
+  }
+  // The colour it shows, at its place in the field (`--x`, `--y`, from 0 to 1), and never over its edge.
+  .pin {
+    position: absolute;
+    inset-inline-start: calc(#{$spacing-07} / 2 + (100% - #{$spacing-07}) * var(--x));
+    inset-block-start: calc(#{$spacing-07} / 2 + (100% - #{$spacing-07}) * var(--y));
+    inline-size: $spacing-07;
+    block-size: $spacing-07;
+    margin: calc(-1 * #{$spacing-07} / 2);
+    border: 3px solid $icon-on-color;
+    box-shadow: 0 0 0 1px $shadow;
+    pointer-events: none;
+    transition: transform $duration-fast-02 motion(standard, productive);
+  }
+  .field.active .pin {
+    transform: scale(1.2);
+  }
+
+  // The warmth slider shows what it sets: warm at the left, cool at the right.
+  .warmth {
+    .cds--slider__track {
+      block-size: $spacing-03;
+      background: linear-gradient(90deg, #ff9f46, #ffe2c2, #dbe8ff);
+      box-shadow: inset 0 0 0 1px $border-subtle-01;
+    }
+    .cds--slider__track::before {
+      display: none;
+    }
+    .cds--slider__filled-track {
+      background: transparent;
+    }
+  }
+
+  // A lamp's ring of segments round a circle, seen from above with the room at the bottom.
+  .ring {
+    display: grid;
+    gap: $spacing-02;
+    .caption {
+      margin-block-end: 0;
+    }
+  }
+  .segments {
+    position: relative;
+    display: grid;
+    place-items: center;
+    inline-size: 14rem;
+    block-size: 14rem;
+    margin: $spacing-03 auto 0;
+    padding-inline: $spacing-10;
+    text-align: center;
+    .swatch {
+      position: absolute;
+      inset-block-start: 50%;
+      inset-inline-start: 50%;
+      inline-size: $spacing-08;
+      block-size: $spacing-08;
+      margin: calc(-1 * #{$spacing-08} / 2);
+      transform: rotate(var(--turn)) translate(5.25rem) rotate(calc(-1 * var(--turn)));
+      &:active {
+        transform: rotate(var(--turn)) translate(5.25rem) rotate(calc(-1 * var(--turn))) scale(0.92);
+      }
+    }
+  }
+
+  // What a sensor sees, large, and what it measures: a label over each value.
+  .now .seen {
+    @include type.type-style('heading-04');
+  }
+  .readings {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+    gap: $spacing-05 $spacing-06;
+    dt {
+      @include type.type-style('label-01');
+      color: $text-secondary;
+    }
+    dd {
+      @include type.type-style('heading-03');
+      margin-block-start: $spacing-02;
+    }
+  }
+
+  // The last hour, as a chart, which keeps its place while its library loads; on the panel's own layer
+  // (its theme would draw the page's darker background behind the plot), and every time under it alike
+  // (Carbon makes the first bold, as if it began a new day).
+  .hour {
+    min-block-size: 10rem;
+    .cds--chart-holder {
+      --cds-grid-bg: #{$layer-01};
+    }
+    .cds--cc--axes g.axis g.tick text.tick-label--primary {
+      font-weight: inherit;
+    }
+  }
+
+  // What it reported: a list that scrolls in a box of its own, whose edge is the list's last line.
+  .reported {
+    max-block-size: 15rem;
+    overflow-y: auto;
+    border-block-end: 1px solid $border-subtle-01;
+    .big {
+      font-weight: 600;
+    }
+    .cds--structured-list-row:last-child {
+      border-block-end: 0;
+    }
+    &:focus-visible {
+      outline: 2px solid $focus;
+      outline-offset: -2px;
+    }
+  }
+
+  // Rows: the words in the text's colour, what qualifies them quieter, the second cell to the right.
+  .cds--structured-list {
+    .cds--structured-list-td {
+      color: $text-primary;
+    }
+    .cds--structured-list-td.quiet,
+    .quiet {
+      color: $text-secondary;
+    }
+    .cds--structured-list-row .cds--structured-list-td:last-child {
+      padding-inline-end: 0;
+    }
+    .when,
+    .value {
+      text-align: end;
+    }
+    .value {
+      overflow-wrap: anywhere;
+    }
+  }
+  // A small square of the colour a step set.
+  .dot {
+    display: inline-block;
+    inline-size: 0.75rem;
+    block-size: 0.75rem;
+    margin-inline-end: $spacing-03;
+    vertical-align: -0.0625rem;
+    background: var(--swatch);
+    box-shadow: inset 0 0 0 1px $border-subtle-01;
+  }
+}
+
+// A room's presence rule, in the panel and on Automations: one field under another.
+.presence {
+  display: grid;
+  gap: $spacing-06;
+  .times {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: $spacing-05;
+  }
+}

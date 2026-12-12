@@ -1,0 +1,186 @@
+// Automations: the rooms that follow their sensor as tiles, then what runs at a time as a list of rows.
+@use '@carbon/react/scss/theme' as *;
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/breakpoint' as *;
+
+// A room that follows its sensor: its name and what the sensor sees on one line, its lights under them,
+// and its rule under a rule.
+.automations .watching {
+  display: grid;
+  gap: $spacing-05;
+}
+.watched.cds--tile {
+  display: grid;
+  gap: $spacing-06;
+  padding: $spacing-05 $spacing-05 $spacing-06;
+}
+.watched .head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: $spacing-05;
+  row-gap: $spacing-02;
+  h3 {
+    @include type.type-style('heading-02');
+  }
+  .status {
+    @include type.type-style('body-compact-01');
+  }
+  p {
+    grid-column: 1 / -1;
+    @include type.type-style('body-compact-01');
+    color: $text-secondary;
+  }
+}
+.watched .rule {
+  display: grid;
+  gap: $spacing-06;
+  border-block-start: 1px solid $border-subtle-01;
+  padding-block-start: $spacing-06;
+}
+
+// A choice's legend reads as a field's label, as Time, Name and the slider's do (and as in the light's panel).
+.watched .choice legend,
+.editor .choice legend {
+  @include type.type-style('label-01');
+  color: $text-secondary;
+}
+// The slider takes the panel's width.
+.editor .level .cds--slider-container {
+  inline-size: 100%;
+}
+.editor .level .cds--slider {
+  flex: 1;
+  max-inline-size: none;
+}
+.editor > section > p:not(.helper) {
+  @include type.type-style('body-01');
+}
+
+// What runs at a time: rows on a layer, the time large at the left, a toggle at the right.
+.timed-list.cds--contained-list {
+  background: $layer-01;
+}
+.timed .cds--contained-list-item__content {
+  padding: $spacing-05;
+}
+// The whole row answers a hover and a press, the toggle's side of it too.
+.timed:has(> .cds--contained-list-item__content:not(:disabled):hover) {
+  background: $layer-hover-01;
+}
+.timed:has(> .cds--contained-list-item__content:not(:disabled):active) {
+  background: $layer-active-01;
+}
+.timed.cds--contained-list-item--clickable
+  .cds--contained-list-item__content:not(:disabled):is(:hover, :active) {
+  background: transparent; // the row's colour shows through, and so does the line under it
+}
+// On a phone the toggle sits on the time's line; on a laptop, halfway down the row.
+.timed.cds--contained-list-item--clickable.cds--contained-list-item--with-action
+  .cds--contained-list-item__action {
+  padding-block-start: calc(1.125rem - 0.5rem); // half the clock's line less half the toggle's height
+  padding-inline-end: $spacing-03;
+  @include breakpoint(md) {
+    align-self: center;
+    padding-block-start: 0;
+  }
+}
+// The toggle says nothing beside it (its name is for a screen reader) and takes a finger's room.
+.timed .cds--toggle__text {
+  display: none;
+}
+.timed .cds--toggle__label {
+  display: block;
+  padding: $spacing-05 $spacing-04;
+  cursor: pointer;
+}
+
+.timed-body {
+  display: grid;
+  gap: $spacing-03;
+  @include breakpoint(md) {
+    grid-template-columns: 8rem minmax(0, 1fr);
+    column-gap: $spacing-06;
+  }
+}
+.timed-body .when {
+  display: flex;
+  align-items: center;
+  gap: $spacing-05;
+  @include breakpoint(md) {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: $spacing-02;
+  }
+}
+.timed-body .clock {
+  @include type.type-style('heading-04');
+  font-variant-numeric: tabular-nums;
+  @include breakpoint(md) {
+    @include type.type-style('heading-05');
+  }
+}
+.timed-body .days {
+  display: flex;
+  gap: $spacing-02;
+  @include type.type-style('label-01');
+  color: $text-disabled;
+  span {
+    inline-size: 0.75rem;
+    text-align: center;
+  }
+  .set {
+    color: $text-primary;
+    font-weight: 600;
+  }
+}
+.timed-body .once {
+  @include type.type-style('label-01');
+  color: $text-secondary;
+}
+.timed-body .what {
+  display: grid;
+  gap: $spacing-02;
+  min-inline-size: 0;
+  @include breakpoint(md) {
+    padding-block-start: $spacing-02;
+  }
+}
+.timed-body .name {
+  @include type.type-style('heading-compact-02');
+}
+.timed-body .does {
+  @include type.type-style('body-compact-01');
+  color: $text-secondary;
+}
+.timed-body .helper {
+  margin-block-start: $spacing-01;
+}
+
+// A paused automation reads quieter.
+.timed.off .clock,
+.timed.off .name,
+.timed.off .days .set {
+  color: $text-secondary;
+}
+
+// Nothing at a time yet: a sentence, and the button that adds one.
+.automations .none.cds--tile {
+  display: grid;
+  justify-items: start;
+  gap: $spacing-05;
+  padding: $spacing-06 $spacing-05;
+  p {
+    @include type.type-style('body-01');
+    max-inline-size: 36rem;
+  }
+}
+
+// On a phone the page's button spans the width under its title.
+.automations .page-head > .cds--btn {
+  @include breakpoint-down(md) {
+    inline-size: 100%;
+    max-inline-size: none;
+  }
+}

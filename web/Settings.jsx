@@ -1,53 +1,109 @@
-import { Button, Group, Stack, Text, TextInput, Title, UnstyledButton } from '@mantine/core';
-import { IconChevronRight } from '@tabler/icons-react';
-import { useState } from 'react';
+import { Add, ChevronRight } from '@carbon/icons-react';
+import {
+  Button,
+  ContainedList,
+  ContainedListItem,
+  InlineNotification,
+  Layer,
+  TextInput,
+} from '@carbon/react';
+import { useId, useState } from 'react';
 import { call, isLight, isLit, isPresence } from './api.js';
 import { Confirm } from './controls.jsx';
 import { doing as humidifierDoing } from './Humidifier.jsx';
-import { glow } from './look.jsx';
+import { cx, glow } from './look.jsx';
 import { headline, presenceText } from './Sensor.jsx';
+import './settings.scss';
 
+/** A connection's status: how its square shows, the word for it, and the kind of note its message is. */
 const STATUS = {
-  ok: ['#34c759', 'Working'],
-  setup: ['#ffb01c', 'Needs setting up'],
-  unreachable: ['#ff453a', 'Not answering'],
+  ok: ['ok', 'Working', 'info'],
+  setup: ['warn', 'Needs setting up', 'warning'],
+  unreachable: ['error', 'Not answering', 'error'],
 };
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 const top = (device) => !device.parent;
 
-/** What a device is doing now, and a colour for it. */
+/** What a device is doing now, in words, how that shows, and the colour of its light when it is on. */
 function now(device) {
-  if (!device.reachable) return ['Not answering', '#ff453a'];
-  if (device.kind === 'sensor') return [headline(device), device.state.occupied ? '#34c759' : null];
-  if (device.kind === 'humidifier') return [humidifierDoing(device), glow([device])['--solid']];
-  if (!isLit(device)) return ['Off', null];
+  if (!device.reachable) return ['Not answering', 'status error'];
+  if (device.kind === 'sensor') {
+    return [headline(device), device.state.occupied ? 'status ok' : isPresence(device) && 'quiet'];
+  }
+  if (device.kind === 'humidifier') {
+    return isLit(device)
+      ? [humidifierDoing(device), 'status', glow([device])['--solid']]
+      : [humidifierDoing(device), 'quiet'];
+  }
+  if (!isLit(device)) return ['Off', 'quiet'];
   const { brightness } = device.state;
-  return [
-    typeof brightness === 'number' ? `On · ${Math.round(brightness)} %` : 'On',
-    glow([device])['--solid'],
-  ];
+  const words = typeof brightness === 'number' ? `On · ${Math.round(brightness)}%` : 'On';
+  return [words, 'status', glow([device])['--solid']];
 }
 
+/** What something is doing, at the right of its row. */
+const Doing = ({ words, look, colour }) => (
+  <span className={cx('doing num', look)} style={colour ? { '--colour': colour } : undefined}>
+    {words}
+  </span>
+);
+
 /** A device on one line: its name, room and model, and what it is doing. A tap opens it. */
-function DeviceRow({ snap, device, open }) {
+function DeviceItem({ snap, device, open }) {
   const room = snap.groups.find((group) => group.deviceIds.includes(device.id));
-  const [doing, colour] = now(device);
+  const [words, look, colour] = now(device);
   return (
-    <UnstyledButton className="row" onClick={() => open({ device: device.id })}>
-      <div className="grow">
-        <Text fw={600} truncate>
-          {device.name}
-        </Text>
-        <Text size="sm" className="quiet" truncate>
-          {[room?.name ?? 'In no room', device.model].filter(Boolean).join(' · ')}
-        </Text>
-      </div>
-      <span className="state">
-        <span className="dot" style={{ background: colour ?? 'var(--strong)' }} />
-        {doing}
+    <ContainedListItem onClick={() => open({ device: device.id })}>
+      <span className="row">
+        <span className="what">
+          <span className="name">{device.name}</span>
+          <span className="about">
+            {[room?.name ?? 'In no room', device.model].filter(Boolean).join(' · ')}
+          </span>
+        </span>
+        <Doing words={words} look={look} colour={colour} />
+        <ChevronRight className="go" />
       </span>
-      <IconChevronRight size={18} className="quiet" />
-    </UnstyledButton>
+    </ContainedListItem>
+  );
+}
+
+/** An action of a connection: a button, one that asks again, or the fields it needs and a button. */
+function Action({ action, fields, setFields, run }) {
+  const id = useId();
+  const button = action.confirm ? (
+    <Confirm onConfirm={() => run(action)}>{action.label}</Confirm>
+  ) : (
+    <Button
+      kind="tertiary"
+      size="md"
+      type={action.fields ? 'submit' : 'button'}
+      onClick={action.fields ? undefined : () => run(action)}
+    >
+      {action.label}
+    </Button>
+  );
+  if (!action.fields) return button;
+  return (
+    <form
+      className="ask"
+      onSubmit={(event) => {
+        event.preventDefault();
+        run(action);
+      }}
+    >
+      {action.fields.map((field) => (
+        <TextInput
+          key={field.name}
+          id={`${id}-${field.name}`}
+          labelText={field.label}
+          type={field.secret ? 'password' : 'text'}
+          value={fields[field.name] ?? ''}
+          onChange={(event) => setFields({ ...fields, [field.name]: event.currentTarget.value })}
+        />
+      ))}
+      {button}
+    </form>
   );
 }
 
@@ -67,7 +123,7 @@ function Integration({ snap, integration, open }) {
   const sensors = devices.filter((device) => device.kind === 'sensor').length;
   const humidifiers = devices.filter((device) => device.kind === 'humidifier').length;
   const answering = devices.filter((device) => device.reachable).length;
-  const [colour, word] = STATUS[integration.status];
+  const [look, word, kind] = STATUS[integration.status];
   const counts = [
     lights.length > 0 && plural(lights.length, 'light'),
     sensors > 0 && plural(sensors, 'sensor'),
@@ -76,134 +132,140 @@ function Integration({ snap, integration, open }) {
     lights.length > 0 && `${lights.filter(isLit).length} on`,
   ].filter(Boolean);
   return (
-    <section className="list">
-      <div className="row head">
-        <div className="grow">
-          <Text fw={700} fz="lg">
-            {integration.name}
-          </Text>
-          <Text size="sm" className="quiet">
-            {counts.join(' · ') || 'Nothing yet'}
-          </Text>
-        </div>
-        <span className="state">
-          <span className="dot" style={{ background: colour }} />
-          {word}
-        </span>
-      </div>
-      {integration.message && <Text className="row note">{integration.message}</Text>}
-      {devices.map((device) => (
-        <DeviceRow key={device.id} snap={snap} device={device} open={open} />
-      ))}
+    <Layer withBackground className="block">
+      <ContainedList
+        label={
+          <>
+            <h3>{integration.name}</h3>
+            <p className="counts">{counts.join(' · ') || 'No devices yet'}</p>
+          </>
+        }
+        action={<span className={cx('status', look)}>{word}</span>}
+      >
+        {integration.message && (
+          <ContainedListItem className="note">
+            <InlineNotification kind={kind} lowContrast hideCloseButton subtitle={integration.message} />
+          </ContainedListItem>
+        )}
+        {devices.map((device) => (
+          <DeviceItem key={device.id} snap={snap} device={device} open={open} />
+        ))}
+      </ContainedList>
       {integration.actions.length > 0 && (
-        <Group className="row" gap="xs" align="end">
-          {integration.actions.flatMap((action) => [
-            ...(action.fields ?? []).map((field) => (
-              <TextInput
-                key={action.name + field.name}
-                flex={1}
-                miw={180}
-                placeholder={field.label}
-                aria-label={field.label}
-                type={field.secret ? 'password' : 'text'}
-                value={fields[field.name] ?? ''}
-                onChange={(event) => setFields({ ...fields, [field.name]: event.currentTarget.value })}
-              />
-            )),
-            action.confirm ? (
-              <Confirm key={action.name} onConfirm={() => run(action)}>
-                {action.label}
-              </Confirm>
-            ) : (
-              <Button key={action.name} variant="default" onClick={() => run(action)}>
-                {action.label}
-              </Button>
-            ),
-          ])}
-        </Group>
+        <div className="actions">
+          {integration.actions.map((action) => (
+            <Action key={action.name} action={action} fields={fields} setFields={setFields} run={run} />
+          ))}
+        </div>
       )}
-    </section>
+    </Layer>
   );
 }
 
-/** A room on one line: its lights and how many are on, its presence rule; open it, or remove it. */
-function RoomRow({ snap, room, open }) {
+/** A room on one line: its lights, its presence rule and how many lights are on; a tap opens it. */
+function RoomItem({ snap, room, open }) {
   const inside = snap.devices.filter((device) => room.deviceIds.includes(device.id));
   const lights = inside.filter(isLight);
   const watched = inside.some(isPresence);
   const on = lights.filter(isLit).length;
   return (
-    <div className="row">
-      <UnstyledButton className="grow" onClick={() => open({ group: room.id })}>
-        <Text fw={600} truncate>
-          {room.name}
-        </Text>
-        <Text size="sm" className="quiet" lineClamp={2}>
-          {lights.map((light) => light.name).join(', ') || 'Empty'}
-        </Text>
-        {watched && (
-          <Text size="sm" className="quiet" lineClamp={2}>
-            Sensor: {presenceText(room.presence)}
-          </Text>
-        )}
-      </UnstyledButton>
-      <span className="state">{lights.length ? (on ? `${on} of ${lights.length} on` : 'Off') : ''}</span>
-      <Confirm size="xs" onConfirm={() => call('DELETE', `/groups/${room.id}`)}>
-        Remove
-      </Confirm>
-    </div>
+    <ContainedListItem
+      className="room"
+      onClick={() => open({ group: room.id })}
+      action={
+        <Confirm size="sm" kind="danger--ghost" onConfirm={() => call('DELETE', `/groups/${room.id}`)}>
+          Remove
+        </Confirm>
+      }
+    >
+      <span className="row">
+        <span className="what">
+          <span className="name">{room.name}</span>
+          <span className="about">{lights.map((light) => light.name).join(', ') || 'No lights'}</span>
+          {watched && <span className="about">Sensor: {presenceText(room.presence)}</span>}
+        </span>
+        {lights.length > 0 &&
+          (on ? (
+            <Doing words={`${on} of ${lights.length} on`} look="status" colour={glow(lights)['--solid']} />
+          ) : (
+            <Doing words="Off" look="quiet" />
+          ))}
+      </span>
+    </ContainedListItem>
   );
 }
 
 /** The connections with what each has and its state, the rooms, and what this server is. */
 export function Settings({ snap, open }) {
+  const id = useId();
   const [name, setName] = useState('');
   const add = () => call('POST', '/groups', { name: name.trim() }).then((room) => room && setName(''));
   const devices = snap.devices.filter(top);
+  const away = devices.filter((device) => !device.reachable).length;
+  const facts = [
+    ['Version', snap.home.version],
+    ['Devices', devices.length],
+    ['Rooms', snap.groups.length],
+    ['Automations', snap.automations.length],
+    ['Not answering', away || 'None'],
+  ];
   return (
-    <Stack gap={0}>
-      <Title order={1} mt="xs" mb="md">
-        Settings
-      </Title>
-      <h2 className="heading">Connections</h2>
-      <Stack gap="sm">
-        {snap.integrations.map((integration) => (
-          <Integration key={integration.id} snap={snap} integration={integration} open={open} />
-        ))}
-      </Stack>
-      <h2 className="heading">Rooms</h2>
-      <section className="list">
-        {snap.groups.map((room) => (
-          <RoomRow key={room.id} snap={snap} room={room} open={open} />
-        ))}
+    <div className="narrow settings">
+      <div className="page-head">
+        <h1>Settings</h1>
+      </div>
+
+      <div className="section-head">
+        <h2>Connections</h2>
+      </div>
+      {snap.integrations.map((integration) => (
+        <Integration key={integration.id} snap={snap} integration={integration} open={open} />
+      ))}
+
+      <div className="section-head">
+        <h2>Rooms</h2>
+      </div>
+      <Layer withBackground className="block">
+        <ContainedList aria-label="Rooms">
+          {snap.groups.map((room) => (
+            <RoomItem key={room.id} snap={snap} room={room} open={open} />
+          ))}
+        </ContainedList>
         <form
-          className="row"
+          className="actions"
           onSubmit={(event) => {
             event.preventDefault();
             if (name.trim()) add();
           }}
         >
           <TextInput
-            flex={1}
-            placeholder="New room"
-            aria-label="New room"
+            id={id}
+            labelText="New room"
             maxLength={32}
             value={name}
             onChange={(event) => setName(event.currentTarget.value)}
           />
-          <Button type="submit" variant="default" disabled={!name.trim()}>
+          <Button type="submit" size="md" renderIcon={Add} disabled={!name.trim()}>
             Add room
           </Button>
         </form>
-      </section>
-      <h2 className="heading">This server</h2>
-      <section className="list">
-        <Text className="row note">
-          hueathome {snap.home.version} · {plural(devices.length, 'device')},{' '}
-          {plural(snap.groups.length, 'room')}, {plural(snap.automations.length, 'automation')} ·{' '}
-          {devices.filter((device) => !device.reachable).length || 'none'} not answering
-        </Text>
-      </section>
-    </Stack>
+      </Layer>
+
+      <div className="section-head">
+        <h2>This server</h2>
+      </div>
+      <Layer withBackground className="block">
+        <ContainedList aria-label="This server">
+          {facts.map(([label, value]) => (
+            <ContainedListItem key={label}>
+              <span className="fact">
+                <span className="quiet">{label}</span>
+                <span className="num">{value}</span>
+              </span>
+            </ContainedListItem>
+          ))}
+        </ContainedList>
+      </Layer>
+    </div>
   );
 }

@@ -1,0 +1,122 @@
+@use '@carbon/react/scss/theme' as *;
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/breakpoint' as *;
+
+// Settings: each connection, the rooms and this server, each a block on Carbon's first layer.
+.settings .block + .block {
+  margin-block-start: $spacing-05;
+}
+
+// A connection's head: its name over what it has, and its status at the right. It stays in view under
+// Carbon's header while the connection's devices scroll by.
+.settings .cds--contained-list__header {
+  block-size: auto;
+  align-items: flex-start;
+  gap: $spacing-05;
+  padding-block: $spacing-05;
+  inset-block-start: $spacing-09;
+  h3 {
+    @include type.type-style('heading-compact-02');
+  }
+  .counts {
+    @include type.type-style('body-compact-01');
+    color: $text-secondary;
+    margin-block-start: $spacing-02;
+  }
+  .cds--contained-list__action {
+    @include type.type-style('body-compact-01');
+    position: static;
+    inline-size: auto;
+    padding-block-start: $spacing-01;
+  }
+}
+.settings .cds--contained-list:not(:has(li)) .cds--contained-list__header {
+  border-block-end: 0;
+}
+
+// A row: what it is over a quieter line, then what it is doing, then where a tap goes.
+.settings .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: $spacing-05;
+}
+.settings .what {
+  display: grid;
+  gap: $spacing-01;
+}
+.settings .name {
+  @include type.type-style('body-compact-01');
+  color: $text-primary;
+}
+.settings .about {
+  @include type.type-style('helper-text-01');
+  color: $text-secondary;
+}
+.settings .doing {
+  @include type.type-style('body-compact-01');
+  justify-self: end;
+}
+.settings .doing.error {
+  color: $text-error;
+}
+.settings .go {
+  fill: $icon-secondary;
+}
+// A room: on a phone its state goes under its lights, to leave the text room beside Remove.
+.settings .room .row {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: $spacing-03;
+  .doing {
+    justify-self: start;
+  }
+  @include breakpoint(md) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    .doing {
+      justify-self: end;
+    }
+  }
+}
+.settings .cds--contained-list-item--with-action .cds--contained-list-item__action {
+  align-self: center;
+  padding-inline-end: $spacing-05;
+}
+
+// A connection's message, the width of its block.
+.settings .note .cds--contained-list-item__content {
+  padding: 0;
+}
+.settings .note .cds--inline-notification {
+  max-inline-size: none;
+}
+
+// What a connection can do, and adding a room: fields and buttons under the list.
+.settings .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: $spacing-05;
+  padding: $spacing-05;
+  border-block-start: 1px solid $border-subtle;
+}
+.settings .cds--contained-list:not(:has(li, .cds--contained-list__header)) + .actions {
+  border-block-start: 0;
+}
+.settings .ask {
+  display: flex;
+  flex: 1 1 20rem;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: $spacing-05;
+}
+.settings .actions .cds--form-item {
+  flex: 1 1 12rem;
+}
+
+// A fact about this server: its name, and its value at the right.
+.settings .fact {
+  display: flex;
+  justify-content: space-between;
+  gap: $spacing-05;
+}

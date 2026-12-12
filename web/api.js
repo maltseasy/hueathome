@@ -1,8 +1,27 @@
-import { notifications } from '@mantine/notifications';
 import { useEffect, useState } from 'react';
 
 const API = '/api/v1';
-const tell = (message) => notifications.show({ color: 'red', message });
+
+// What went wrong, for the person: a few at a time, each until it is closed or its time is up.
+let told = [];
+const hearers = new Set();
+const shout = () => hearers.forEach((hear) => hear(told));
+export function tell(message) {
+  const id = Date.now() + Math.random();
+  told = [...told, { id, message }].slice(-3);
+  shout();
+  return id;
+}
+export function forget(id) {
+  told = told.filter((each) => each.id !== id);
+  shout();
+}
+/** The messages being shown now. */
+export function useTold() {
+  const [list, setList] = useState(told);
+  useEffect(() => (hearers.add(setList), () => hearers.delete(setList)), []);
+  return list;
+}
 
 /** One request to the server. A failure is shown to the person, and the answer is then undefined. */
 export async function call(method, path, body) {
@@ -47,7 +66,7 @@ export const isPresence = (device) => Boolean(device.capabilities.occupied);
 export function sees({ reachable, state }) {
   if (!reachable) return 'Sensor not answering';
   if (typeof state.occupied !== 'boolean') return 'No reading yet';
-  return state.occupied ? 'Someone here' : 'Empty';
+  return state.occupied ? 'Someone there' : 'No one there';
 }
 
 /** Everything the server knows, kept current from its event stream (which resends it all on reconnect). */

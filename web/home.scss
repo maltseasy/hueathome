@@ -1,0 +1,273 @@
+// Home: a block per room, side by side where there is room, each a big tile for the room and a grid of tiles
+// for its sensors and lights. A tile is Carbon's layer while off; while on, it is filled with its lights' colours.
+@use '@carbon/react/scss/theme' as *;
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/breakpoint' as *;
+@use '@carbon/react/scss/motion' as *;
+
+$ease: motion(standard, productive);
+
+// The page head: the summary that opens all the lights, and the button that switches them all.
+.home-head__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $spacing-03;
+  margin-inline-start: auto; // at the right, also on a line of its own under the title
+}
+// A button whose panel is open (the summary, a light that is not answering) stays marked while it is.
+.home-head__actions .picked,
+.home-room__away .picked {
+  background: $background-selected;
+}
+
+// The rooms: as many side by side as fit, a room with many tiles twice as wide; one under another on a phone.
+.home-rooms {
+  container: rooms / inline-size;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+  grid-auto-flow: row dense; // a narrow room fills the gap a wide one leaves at the end of a row
+  align-items: start;
+  gap: $spacing-07;
+}
+@container rooms (min-width: 44rem) {
+  .home-room.wide {
+    grid-column: span 2;
+  }
+}
+.home-room {
+  display: grid;
+  gap: $spacing-01;
+  min-inline-size: 0;
+}
+.home-room__name {
+  @include type.type-style('heading-03');
+  padding-block-end: $spacing-03;
+}
+// Two to a row on a phone, more as there is room; a sensor takes two places.
+.home-room__tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(10rem, calc(50% - #{$spacing-01})), 1fr));
+  gap: $spacing-01;
+}
+.home-room__away {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-02;
+  padding-block-start: $spacing-03;
+  .helper {
+    margin-inline-end: $spacing-03;
+  }
+}
+
+// A tile: Carbon's layer, its power button and level along the top, its name and a bar at the foot.
+.home-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-03;
+  min-block-size: 9rem;
+  min-inline-size: 0;
+  padding: $spacing-05;
+  overflow: hidden;
+  background: $layer-01;
+  color: $text-primary;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+  transition:
+    background-color $duration-fast-02 $ease,
+    filter $duration-fast-02 $ease;
+  &.dims {
+    touch-action: pan-y; // a drag sideways dims it, a drag up or down scrolls the page
+  }
+  @media (hover: hover) {
+    &:hover {
+      background: $layer-hover-01;
+    }
+  }
+  &:active:not(.dragging) {
+    background: $layer-active-01;
+  }
+  // What the panel is about, and where the keyboard is: a line inside the edge, the focus over the pick.
+  &.picked {
+    box-shadow:
+      inset 0 0 0 2px $border-interactive,
+      inset 0 0 0 3px $focus-inset;
+  }
+  &:focus-visible {
+    box-shadow:
+      inset 0 0 0 2px $focus,
+      inset 0 0 0 3px $focus-inset;
+  }
+}
+.home-tile__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: $spacing-05;
+}
+.home-tile__level {
+  @include type.type-style('heading-compact-02');
+  font-variant-numeric: tabular-nums;
+}
+.home-tile__words {
+  display: grid;
+  gap: $spacing-01;
+  margin-block-start: auto;
+  min-inline-size: 0;
+}
+.home-tile__name {
+  @include type.type-style('heading-compact-02');
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.home-tile__about {
+  @include type.type-style('label-01');
+  overflow: hidden;
+  color: $text-secondary;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// How bright it is: a bar under its name, filled up to the level.
+.home-tile__bar {
+  flex: none;
+  block-size: $spacing-02;
+  margin-block-start: $spacing-02;
+  background: $border-subtle-01;
+  &::before {
+    content: '';
+    display: block;
+    inline-size: calc(var(--level) * 1%);
+    block-size: 100%;
+    background: $border-interactive; // a tile that is off, while a finger brings it up
+    transition: inline-size $duration-moderate-01 $ease;
+  }
+}
+.home-tile.dragging .home-tile__bar::before {
+  transition: none;
+}
+
+// On: filled with its lights' colours and written in the ink that reads on them. Its power button is the ink.
+.home-tile.on {
+  background: var(--glow);
+  color: var(--ink);
+  @media (hover: hover) {
+    &:hover {
+      background: var(--glow);
+      filter: brightness(1.06);
+    }
+  }
+  &:active:not(.dragging) {
+    background: var(--glow);
+    filter: brightness(0.92);
+  }
+  .home-tile__about {
+    color: inherit;
+    opacity: 0.78;
+  }
+  .home-tile__bar {
+    background: color-mix(in srgb, var(--ink) 22%, transparent);
+  }
+  .home-tile__bar::before {
+    background: var(--ink);
+  }
+  .power.on.cds--btn {
+    background: var(--ink);
+    color: var(--solid);
+  }
+}
+
+// The room's own tile: taller, its name and level larger.
+.home-tile.big {
+  min-block-size: 10rem;
+  .home-tile__name {
+    @include type.type-style('heading-03');
+    @include breakpoint(md) {
+      @include type.type-style('heading-04');
+    }
+  }
+  .home-tile__about {
+    @include type.type-style('body-compact-01');
+  }
+  .home-tile__level {
+    @include type.type-style('heading-03');
+  }
+}
+
+// A sensor, two places wide: its sign in a square where a light has its power button, what it sees large
+// beside it with its other readings under that, and its name at the foot with when that last changed.
+.home-tile.sensor {
+  grid-column: span 2;
+  .home-tile__top {
+    justify-content: flex-start;
+  }
+  .home-tile__foot {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: $spacing-05;
+    margin-block-start: auto;
+  }
+}
+.home-tile__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: $spacing-09;
+  block-size: $spacing-09;
+  background: $layer-accent-01;
+  color: $icon-primary;
+  transition: background-color $duration-fast-02 $ease;
+  svg {
+    fill: currentColor;
+  }
+}
+.home-tile__seen {
+  display: grid;
+  gap: $spacing-02;
+  min-inline-size: 0;
+  padding-block-start: $spacing-02;
+}
+.home-tile__headline {
+  @include type.type-style('heading-03');
+  font-variant-numeric: tabular-nums;
+}
+.home-tile__readings {
+  @include type.type-style('body-compact-01');
+  color: $text-secondary;
+  font-variant-numeric: tabular-nums;
+  span {
+    white-space: nowrap; // a line breaks between readings, never inside one
+  }
+}
+.home-tile__since {
+  @include type.type-style('label-01');
+  flex: none;
+  color: $text-secondary;
+  font-variant-numeric: tabular-nums;
+}
+// Someone there: a green line along its top, and its sign filled.
+.home-tile.someone {
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    block-size: $spacing-02;
+    background: $support-success;
+  }
+  .home-tile__icon {
+    background: $support-success;
+    color: $icon-inverse;
+  }
+}
+.home-tile.sensor.away .home-tile__headline {
+  color: $text-secondary;
+}

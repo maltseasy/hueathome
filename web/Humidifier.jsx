@@ -1,4 +1,4 @@
-import { Group, SegmentedControl, Stack, Text } from '@mantine/core';
+import { ContentSwitcher, InlineNotification, Switch } from '@carbon/react';
 import { act } from './api.js';
 import { Level, useHeld } from './controls.jsx';
 
@@ -17,6 +17,24 @@ export function doing({ state }) {
   const how =
     state.mode === 'manual' ? `Mist ${state.mist}` : `${named(state.mode)} to ${state.targetHumidity}%`;
   return [now, how].filter(Boolean).join(' · ');
+}
+
+/** The modes, every one in view: Carbon's content switcher. */
+export function ModeSwitch({ value, onChange }) {
+  return (
+    <ContentSwitcher
+      size="lg"
+      selectedIndex={Math.max(
+        0,
+        MODES.findIndex((each) => each.value === value),
+      )}
+      onChange={({ name }) => onChange(name)}
+    >
+      {MODES.map((each) => (
+        <Switch key={each.value} name={each.value} text={each.label} />
+      ))}
+    </ContentSwitcher>
+  );
 }
 
 /** The level a mode takes: how much mist in Manual, the humidity to keep in Auto and Sleep. */
@@ -42,22 +60,23 @@ export function HumidifierControls({ target, state }) {
     act({ ...target, set: state.on || 'on' in change ? change : { on: true, ...change } });
   const [mode, hold] = useHeld(state.mode ?? 'auto');
   return (
-    <Stack>
-      <Group justify="space-between">
-        <Text size="sm" fw={600}>
-          Humidity now
-        </Text>
-        <Text fz={26} fw={700} lh={1}>
-          {state.humidity ?? '–'}%
-        </Text>
-      </Group>
-      {state.tankEmpty && <Text fw={650}>The tank is empty. It starts again once it is filled.</Text>}
-      <SegmentedControl
-        fullWidth
-        data={MODES}
-        value={mode}
-        onChange={(next) => (hold(next), set({ mode: next }))}
-      />
+    <section>
+      <dl className="readings">
+        <div>
+          <dt>Humidity now</dt>
+          <dd className="num">{state.humidity ?? '–'}%</dd>
+        </div>
+      </dl>
+      {state.tankEmpty && (
+        <InlineNotification
+          kind="warning"
+          lowContrast
+          hideCloseButton
+          title="The tank is empty."
+          subtitle="It starts again once it is filled."
+        />
+      )}
+      <ModeSwitch value={mode} onChange={(next) => (hold(next), set({ mode: next }))} />
       <ModeLevel
         mode={mode}
         mist={state.mist}
@@ -65,6 +84,6 @@ export function HumidifierControls({ target, state }) {
         onMist={(mist) => set({ mist })}
         onTarget={(targetHumidity) => set({ targetHumidity })}
       />
-    </Stack>
+    </section>
   );
 }
