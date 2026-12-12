@@ -11,8 +11,9 @@ import {
 } from '@mantine/core';
 import { useMove, useThrottledCallback } from '@mantine/hooks';
 import { useEffect, useState } from 'react';
-import { act, call, isLit, isPresence } from './api.js';
+import { act, call, isLight, isLit, isPresence } from './api.js';
 import { Choice, Confirm, Level, NameField, Power, Sheet, useHeld } from './controls.jsx';
+import { HumidifierControls, MODES } from './Humidifier.jsx';
 import { glow } from './look.jsx';
 import { Presence, SensorLive } from './Sensor.jsx';
 
@@ -28,7 +29,7 @@ function subject(snap, target) {
     const parts = snap.devices.filter((part) => part.parent === device?.id);
     return device && { ...device, parts, via, trouble: message, about: device.model ?? via };
   }
-  const lights = snap.devices.filter((device) => device.kind !== 'sensor');
+  const lights = snap.devices.filter(isLight);
   const all = {
     id: 'all',
     name: 'All lights',
@@ -229,6 +230,10 @@ function said(set = {}) {
   if (set.segments) words.push('segment colours');
   if (set.speed !== undefined) words.push(`speed ${set.speed}`);
   if (set.occupied !== undefined) words.push(set.occupied ? 'Someone here' : 'Empty');
+  if (set.mode) words.push(MODES.find((mode) => mode.value === set.mode)?.label ?? set.mode);
+  if (set.targetHumidity !== undefined) words.push(`to ${set.targetHumidity}%`);
+  if (set.mist !== undefined) words.push(`mist ${set.mist}`);
+  if (set.tankEmpty !== undefined) words.push(set.tankEmpty ? 'Tank empty' : 'Tank filled');
   return words.join(', ') || 'Changed';
 }
 
@@ -338,9 +343,12 @@ function RoomSettings({ snap, room }) {
 export function LightSheet({ snap, target, onClose }) {
   const it = target && subject(snap, target);
   const sensor = it?.kind === 'sensor';
+  const humidifier = it?.kind === 'humidifier';
   const room = it && snap.groups.find(({ id, deviceIds }) => id === it.id || deviceIds.includes(it.id));
   const watched = snap.devices.some((device) => isPresence(device) && room?.deviceIds.includes(device.id));
-  const lit = snap.devices.some((device) => room?.deviceIds.includes(device.id) && isLit(device));
+  const lit = snap.devices.some(
+    (device) => room?.deviceIds.includes(device.id) && isLight(device) && isLit(device),
+  );
   const power = (on) => act({ ...target, set: { on } });
   const gone = Boolean(target) && !it; // removed, here or by someone else
   useEffect(() => {
@@ -380,7 +388,13 @@ export function LightSheet({ snap, target, onClose }) {
           {!it.reachable && target.device && (
             <Text className="block text">{it.trouble ?? 'Not answering'}</Text>
           )}
+          {it.reachable && humidifier && (
+            <div className="block text">
+              <HumidifierControls target={target} state={it.state} />
+            </div>
+          )}
           {it.reachable &&
+            !humidifier &&
             Object.keys(it.capabilities).some((key) => writable(it.capabilities[key])) &&
             controls(it, sensor ? 'Its night light' : undefined)}
           {it.reachable &&
@@ -407,7 +421,8 @@ export function LightSheet({ snap, target, onClose }) {
               </div>
             </>
           )}
-          {target.device && (
+          {/* A humidifier comes back with the next word from Dreo: it leaves by leaving the Dreo account. */}
+          {target.device && !humidifier && (
             <Confirm onConfirm={() => call('DELETE', `/devices/${it.id}`)}>
               Remove this {sensor ? 'sensor' : 'light'}
             </Confirm>

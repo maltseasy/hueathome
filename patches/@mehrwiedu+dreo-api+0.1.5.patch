@@ -1,0 +1,69 @@
+diff --git a/node_modules/@mehrwiedu/dreo-api/dist/DreoClient.js b/node_modules/@mehrwiedu/dreo-api/dist/DreoClient.js
+index bbfc5bd..e8ef41f 100644
+--- a/node_modules/@mehrwiedu/dreo-api/dist/DreoClient.js
++++ b/node_modules/@mehrwiedu/dreo-api/dist/DreoClient.js
+@@ -48,7 +48,14 @@ export class DreoClient {
+         client.session = session;
+         client.websocket = websocket;
+         await client.sync(websocket);
+-        await websocket.connect();
++        // Patched (hueathome): a client whose first connection fails must not keep reconnecting unseen.
++        try {
++            await websocket.connect();
++        }
++        catch (error) {
++            client.disconnect();
++            throw error;
++        }
+         return client;
+     }
+     async getFamilyTree() {
+diff --git a/node_modules/@mehrwiedu/dreo-api/dist/websocket/DreoWebSocketClient.js b/node_modules/@mehrwiedu/dreo-api/dist/websocket/DreoWebSocketClient.js
+index 7e299e0..37ae140 100644
+--- a/node_modules/@mehrwiedu/dreo-api/dist/websocket/DreoWebSocketClient.js
++++ b/node_modules/@mehrwiedu/dreo-api/dist/websocket/DreoWebSocketClient.js
+@@ -44,7 +44,8 @@ export class DreoWebSocketClient {
+         if (reason === "initial-login") {
+             return;
+         }
+-        await this.reconnect(reason);
++        // Patched (hueathome): a new sign-in must not wait for the connection, which retries until it is back.
++        void this.reconnect(reason).catch(() => { });
+     }
+     onSessionInvalidated() {
+         this.disconnect();
+@@ -159,7 +160,8 @@ export class DreoWebSocketClient {
+                     return;
+                 }
+                 if (wasCurrentSocket && this.shouldStayConnected) {
+-                    void this.reconnect("websocket-closed");
++                    // Patched (hueathome): a failed reconnect must not reject unhandled and end the process.
++                    void this.reconnect("websocket-closed").catch(() => { });
+                 }
+             });
+         });
+@@ -187,11 +189,20 @@ export class DreoWebSocketClient {
+                 socket.readyState === WebSocket.OPEN)) {
+             socket.close();
+         }
+-        await this.wait(DREO_WEBSOCKET_RECONNECT_DELAY_MS);
+-        if (!this.shouldStayConnected) {
+-            return;
++        // Patched (hueathome): keep trying, each time less often, until connected or told to stop.
++        for (let delay = DREO_WEBSOCKET_RECONNECT_DELAY_MS;; delay = Math.min(delay * 2, 60_000)) {
++            await this.wait(delay);
++            if (!this.shouldStayConnected) {
++                return;
++            }
++            try {
++                await this.connect();
++                return;
++            }
++            catch (error) {
++                this.logWarn(`WebSocket reconnect failed: ${error instanceof Error ? error.message : String(error)}`);
++            }
+         }
+-        await this.connect();
+     }
+     startPingInterval(socket) {
+         this.stopPingInterval();

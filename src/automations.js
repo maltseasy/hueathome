@@ -1,4 +1,5 @@
 import { Cron } from 'croner';
+import { switchedWithRoom } from './home.js';
 
 /** Someone seen again sooner than this never left: the room is not switched on a second time. */
 const VISIT_MS = 5 * 60_000;
@@ -74,7 +75,7 @@ export function createAutomations({ home, log }) {
     if (!room?.presence || occupied.get(sensor) !== false || waiting.has(sensor) || !answers(sensor)) return;
     const on = home
       .snapshot()
-      .devices.some((d) => room.deviceIds.includes(d.id) && d.kind !== 'sensor' && d.reachable && d.state.on);
+      .devices.some((d) => room.deviceIds.includes(d.id) && switchedWithRoom(d) && d.reachable && d.state.on);
     if (on) countdown(sensor, Date.now());
   }
 
@@ -86,7 +87,8 @@ export function createAutomations({ home, log }) {
       for (const automation of data.automations.filter(uses)) remove(automation.id);
     if (type === 'groups' && value) return unwatched(sensorIn(value)); // a room set to follow its sensor
     if (type !== 'devices' || !value) return;
-    if (value.kind !== 'sensor') return value.state.on === true && unwatched(sensorIn(roomOf(id)));
+    if (switchedWithRoom(value)) return value.state.on === true && unwatched(sensorIn(roomOf(id)));
+    if (value.kind !== 'sensor') return;
     const now = value.reachable ? value.state.occupied : undefined;
     if (typeof now !== 'boolean') return;
     const before = occupied.get(id);

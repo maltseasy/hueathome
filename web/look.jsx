@@ -3,13 +3,16 @@ import { isLit } from './api.js';
 
 const WARM = '#ffc37a'; // a light that has no colour of its own
 const COOL = '#cbdcff'; // a cold white, which as it is would not show on a pale page
+const MIST = '#9fd9f5'; // a humidifier that is on
 export const cx = (...names) => names.filter(Boolean).join(' ');
 
 /** The colours of the lights that are on, for what shows them: all of them, the first, and an ink to write on that. */
 export function glow(lights) {
   const colours = lights
     .filter(isLit)
-    .map(({ state }) => (state.kelvin > 5000 ? COOL : (state.color ?? WARM)));
+    .map(({ kind, state }) =>
+      kind === 'humidifier' ? MIST : state.kelvin > 5000 ? COOL : (state.color ?? WARM),
+    );
   if (colours.length === 0) return {};
   const some = [...new Set(colours)].slice(0, 4);
   return {

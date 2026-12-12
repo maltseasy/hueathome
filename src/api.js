@@ -16,6 +16,9 @@ const Change = z
     segments: z.array(color).min(1).max(64),
     effect: z.string(),
     speed: z.int().min(0).max(100),
+    mode: z.enum(['manual', 'auto', 'sleep']),
+    targetHumidity: z.int().min(30).max(90),
+    mist: z.int().min(1).max(6),
     transitionMs: z.int().min(0).max(3_600_000),
   })
   .partial();

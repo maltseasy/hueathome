@@ -6,6 +6,7 @@ import { JSONFilePreset } from 'lowdb/node';
 import { registerApi } from './api.js';
 import { createAutomations } from './automations.js';
 import { aranetDriver } from './drivers/aranet.js';
+import { dreoDriver } from './drivers/dreo.js';
 import { esphomeDriver } from './drivers/esphome.js';
 import { goveeDriver } from './drivers/govee.js';
 import { hueDriver } from './drivers/hue.js';
@@ -34,6 +35,7 @@ export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers }) {
     goveeDriver(options),
     esphomeDriver(options),
     aranetDriver(options),
+    dreoDriver(options),
   ];
   if (mqttUrl) drivers.push(zigbeeDriver({ ...options, url: mqttUrl }));
   const history = createHistory({ dir });

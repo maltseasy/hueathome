@@ -26,6 +26,8 @@ export async function act(action) {
 }
 
 export const isLit = (device) => device.reachable && device.state.on === true;
+/** What a room's power switches: not its sensor, nor a humidifier in it. */
+export const isLight = (device) => device.kind !== 'sensor' && device.kind !== 'humidifier';
 
 /** A wait in words: "10 s", "5 min", "1 hour", "1 h 30 min". */
 export function duration(ms) {

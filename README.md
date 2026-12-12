@@ -1,8 +1,9 @@
 # hueathome
 
 Home lights from any phone or computer on your tailnet or home network. A small Node server on a Mac at
-home talks to a Philips Hue Bridge, Govee lamps (LAN API), ESPHome boards and Zigbee bulbs on a USB stick
-(through [Zigbee2MQTT](https://www.zigbee2mqtt.io)), reads Aranet4 air sensors over Bluetooth, and serves one
+home talks to a Philips Hue Bridge, Govee lamps (LAN API), ESPHome boards, Zigbee bulbs on a USB stick
+(through [Zigbee2MQTT](https://www.zigbee2mqtt.io)) and Dreo humidifiers (through Dreo's cloud), reads Aranet4
+air sensors over Bluetooth, and serves one
 page: a card per room, a card per light inside it, power, brightness, white and colour, automations (a
 time, a timer) and rooms that follow a presence sensor. The page updates live when a light changes,
 wherever it was changed from.
@@ -72,6 +73,11 @@ Everything is in the **Settings** tab.
   Home app, keep it within Bluetooth range of the Mac, and tap **Add an Aranet**. macOS asks once whether
   `node` may use Bluetooth (System Settings › Privacy & Security › Bluetooth), and again after Node is
   updated. Its room's card shows its CO₂; its sheet shows CO₂, temperature, humidity, pressure and battery.
+- **Dreo** (made for the HM311S humidifier; the HM713S/813S should work too): type the email and password of
+  the Dreo app and tap **Sign in**. A Dreo account that signs in with Apple or Google needs a password set
+  first. There is no local control: it goes through Dreo's cloud, so it needs the internet. The humidifier
+  shows as a tile in its room (power, the room's humidity, the mode's target, or that the tank needs water);
+  its panel sets Manual (mist 1–6), Auto or Sleep (the humidity to keep). A room's power never switches it.
 
 ## API
 
@@ -86,10 +92,11 @@ The page uses `/api/v1`, and so can anything else on the network.
 | `GET /devices`, `/groups`, `/automations`   | A collection, or one document with `/:id`                               |
 | `GET /devices/:id/hour`                     | A sensor's changes in the last hour: `{hour: [{at, reachable, state}]}` |
 | `POST`, `PATCH`, `DELETE` on the same paths | Rooms, automations, a light's name                                      |
-| `POST /integrations/:id/:action`            | `pair`, `search`, `unpair`, `scan`, `join`, `stopJoin`                  |
+| `POST /integrations/:id/:action`            | `pair`, `search`, `unpair`, `scan`, `join`, `stopJoin`, `signIn`        |
 
 `set` takes `on`, `brightness` (1–100), `kelvin`, `color` (`#rrggbb`), `effect`, `speed`, `segments` and
-`transitionMs`. `segments` is a colour for each segment, for a light with a `colors` capability of that
+`transitionMs`; for a humidifier `mode` (`manual`, `auto`, `sleep`), `targetHumidity` (30–90, for the mode it is
+in, Auto or Sleep) and `mist` (1–6, in Manual). `segments` is a colour for each segment, for a light with a `colors` capability of that
 `count` (the floor lamp's ring: 8, from the one facing the room, clockwise seen from above); `null` in its
 state while it shows one colour. A group is a room's id, or `all`. Changing a light that is
 off answers 409 unless the change says `on`; in a group such lights are left alone. Errors are

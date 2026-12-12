@@ -1,12 +1,12 @@
 import { Group, Stack, Text, Title, UnstyledButton } from '@mantine/core';
 import { IconGauge, IconUser } from '@tabler/icons-react';
-import { act, isLit, isPresence } from './api.js';
+import { act, isLight, isLit, isPresence } from './api.js';
 import { Power } from './controls.jsx';
+import { doing } from './Humidifier.jsx';
 import { cx } from './look.jsx';
 import { Seen } from './Sensor.jsx';
 import { Tile } from './Tile.jsx';
 
-const isLight = (device) => device.kind !== 'sensor';
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
 
 /** "Off", "On", "All 3 on" or "2 of 5 on". */
@@ -31,17 +31,20 @@ function Chip({ device, open, picked, children }) {
 }
 
 /**
- * A room in one block: the room itself as a tile, its lights as theirs, and on a line at the end the ones
- * that are not answering. A room with one light is that light. Without an id, the devices in no room.
+ * A room in one block: the room itself as a tile, its lights and humidifiers as theirs, and on a line at the
+ * end the ones that are not answering. A room with one light is that light. Without an id, the devices in no
+ * room.
  */
 function Room({ id, name, devices, presence, open, picked }) {
   const lights = devices.filter(isLight).sort(byName);
+  const humidifiers = devices.filter((device) => device.kind === 'humidifier').sort(byName);
   const here = lights.filter((light) => light.reachable);
-  const away = lights.filter((light) => !light.reachable);
   const only = id && lights.length === 1 ? lights[0] : null;
-  const say = here.length === 0 && away.length > 0 ? 'Not answering' : count(here);
+  const tiles = [...(only ? [] : here), ...humidifiers.filter((each) => each.reachable)];
+  const away = [...lights, ...humidifiers].filter((each) => !each.reachable && each !== only);
+  const say = here.length === 0 && lights.length > 0 ? 'Not answering' : count(here);
   const sensors = devices
-    .filter((device) => !isLight(device))
+    .filter((device) => device.kind === 'sensor')
     .map((sensor) => (
       <Chip key={sensor.id} device={sensor} open={open} picked={picked}>
         {isPresence(sensor) ? <IconUser size={14} /> : <IconGauge size={14} />}
@@ -49,8 +52,8 @@ function Room({ id, name, devices, presence, open, picked }) {
       </Chip>
     ));
   return (
-    <section className={cx('block', id && here.length > 3 && 'wide')}>
-      {id ? (
+    <section className={cx('block', id && tiles.length > 3 && 'wide')}>
+      {id && lights.length > 0 ? (
         <Tile
           big
           name={name}
@@ -69,23 +72,23 @@ function Room({ id, name, devices, presence, open, picked }) {
           {sensors}
         </Group>
       )}
-      {!only && here.length > 0 && (
+      {tiles.length > 0 && (
         <div className="tiles">
-          {here.map((light) => (
+          {tiles.map((device) => (
             <Tile
-              key={light.id}
-              name={light.name}
-              about={light.model}
-              lights={[light]}
-              dims={Boolean(light.capabilities.brightness)}
-              set={(set) => act({ device: light.id, set })}
-              onOpen={() => open({ device: light.id })}
-              picked={picked === light.id}
+              key={device.id}
+              name={device.name}
+              about={device.kind === 'humidifier' ? doing(device) : device.model}
+              lights={[device]}
+              dims={Boolean(device.capabilities.brightness)}
+              set={(set) => act({ device: device.id, set })}
+              onOpen={() => open({ device: device.id })}
+              picked={picked === device.id}
             />
           ))}
         </div>
       )}
-      {!only && away.length > 0 && (
+      {away.length > 0 && (
         <div className="away">
           <Text fz="xs" c="dimmed">
             Not answering

@@ -16,6 +16,8 @@ const hasValues = (change) => Object.keys(change).some((key) => key !== 'transit
 const SETTLE_MS = 3000;
 /** A number a device only measures (light, air): it changes by itself all day, so it is not history. */
 const reading = (capability) => capability?.type === 'number' && capability.access === 'r';
+/** What a room's power switches: not its sensor, nor a humidifier in it. */
+export const switchedWithRoom = (device) => device.kind !== 'sensor' && device.kind !== 'humidifier';
 
 /**
  * Everything the server owns: devices (matched to what the drivers report) and rooms.
@@ -207,7 +209,7 @@ export function createHome({ db, drivers, log, version, history }) {
     groupId === 'all'
       ? data.devices.filter((d) => !d.parent && d.kind === 'light')
       : find('groups', groupId).deviceIds.flatMap((id) =>
-          data.devices.filter((d) => d.id === id && d.kind !== 'sensor'),
+          data.devices.filter((d) => d.id === id && switchedWithRoom(d)),
         );
 
   /** Runs actions in order, each finished before the next, and answers one entry per device. `by` says who asked. */

@@ -1,10 +1,11 @@
 # hueathome
 
-Home lighting on a Mac: a Node server talks to a Hue bridge, Govee LAN lamps, ESPHome boards and Zigbee
-bulbs (through Zigbee2MQTT, which owns the USB stick), reads Aranet4 air sensors over Bluetooth, and serves a
-React page to the tailnet and the home network. `ios/` is an iPhone app over the same `/api/v1`. Hobby project.
+Home lighting on a Mac: a Node server talks to a Hue bridge, Govee LAN lamps, ESPHome boards, Zigbee
+bulbs (through Zigbee2MQTT, which owns the USB stick) and a Dreo humidifier (through Dreo's cloud), reads
+Aranet4 air sensors over Bluetooth, and serves a React page to the tailnet and the home network. `ios/` is an
+iPhone app over the same `/api/v1`. Hobby project.
 
-**Keep it small, and use libraries.** The whole source (`src`, `web`, `scripts`) is about 4,550 lines. Never hand-write what a
+**Keep it small, and use libraries.** The whole source (`src`, `web`, `scripts`) is about 4,900 lines. Never hand-write what a
 library already does (HTTP, validation, storage, scheduling, colour, queues, UI components), and where a
 maintained program does a whole job (Zigbee2MQTT for Zigbee), build on it, not on the libraries under it:
 the first Zigbee driver was written on zigbee-herdsman and a new bulb then had no colour. Scenes, colour
@@ -43,6 +44,8 @@ src/drivers/govee.js the LAN API over UDP: scans, status polling, the lamp's par
 src/drivers/zigbee.js Zigbee2MQTT over MQTT: its list of devices, what each says, whether each answers; with MQTT_URL
 src/drivers/esphome.js ESPHome boards by their web server: its event stream, and requests for commands
 src/drivers/aranet.js Aranet4 air sensors by what they broadcast over the Mac's Bluetooth (noble): read only
+src/drivers/dreo.js  Dreo humidifiers through Dreo's cloud (@mehrwiedu/dreo-api): a sign-in, one WebSocket
+patches/             patch-package fixes: dreo-api's WebSocket keeps reconnecting instead of crashing the server
 web/                 the page: React + Mantine, built by Vite. Home, Tile, LightSheet, Sensor, Automations, Settings, look
 scripts/service.js   the launchd login services: the server, and Zigbee2MQTT with its first settings
 scripts/demo.js      the server on test/fakes.js with a few rooms: what the iPhone app's UI tests run against
@@ -73,12 +76,16 @@ nothing isolated, because SwiftUI draws off the main thread while something anim
   and any other number a device only measures, as a reading with Zigbee2MQTT's name and label) into
   capabilities, and a device stays known by its hardware address. A device that needs something of its own
   gets it in Zigbee2MQTT, never in this code.
+- **A humidifier** (`kind: 'humidifier'`, from `dreo.js`) sits in a room but is no light: a room's power, "All
+  lights" and presence never switch it. It takes `mode`, `targetHumidity` (the target of the mode it is in)
+  and `mist` (Manual only), and reports `humidity` and `tankEmpty`. The iPhone app has no view of its own for
+  it yet: there it is a plain on/off tile.
 - **Validate at the edge** with the zod schemas in `api.js`; drivers may assume a change is valid.
 - **Errors:** `fail(status, code, message)` for anything expected, with a message a person can act on.
   Anything else is a bug and answers 500.
 - **Logging** is how a headless server gets diagnosed. Use the given `log` (pino):
   `log.info({ device }, 'Short fixed sentence')`. Log a transition once, never once per retry. Never log
-  the bridge key or the Zigbee network key.
+  the bridge key, the Zigbee network key or the Dreo password.
 - **A sensor** is `kind: 'sensor'`: a chip on its room, never a tile. It sits in a room's `deviceIds`; a
   room's commands skip it. A **presence sensor** is one that reports `occupied` (`isPresence`), also one with
   a night light; only it drives the room's `presence` (`{on, from, to, offAfterMs}`), run by

@@ -11,8 +11,9 @@ import {
 } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
-import { call, duration, isLit, isPresence } from './api.js';
+import { call, duration, isLight, isLit, isPresence } from './api.js';
 import { Choice, Confirm, Level, Sheet } from './controls.jsx';
+import { MODES, ModeLevel } from './Humidifier.jsx';
 import { cx } from './look.jsx';
 import { Presence, Seen, useNow } from './Sensor.jsx';
 
@@ -20,7 +21,7 @@ const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const titled = (day) => day[0].toUpperCase() + day.slice(1);
 const choices = (minutes, none) =>
   minutes.map((each) => ({ value: String(each), label: each ? duration(each * 60000) : none }));
-const SIMPLE = ['on', 'brightness', 'transitionMs']; // what the form can show of a step
+const SIMPLE = ['on', 'brightness', 'transitionMs', 'mode', 'targetHumidity', 'mist']; // what the form can show of a step
 const NEW = {
   name: '',
   kind: 'At a time',
@@ -31,6 +32,9 @@ const NEW = {
   what: 'Switch on',
   brightness: 100,
   fadeMin: '0',
+  mode: 'sleep', // a humidifier's
+  targetHumidity: 50,
+  mist: 3,
 };
 
 /** "Every day", "Weekdays", "Weekends" or "Mon, Thu". */
@@ -60,6 +64,8 @@ function doesText(snap, { group, device, set }) {
       : snap[group ? 'groups' : 'devices'].find((each) => each.id === (group ?? device));
   const words = [`${it?.name ?? 'A removed light'} ${set.on === false ? 'off' : 'on'}`];
   if (set.on !== false && set.brightness) words.push(`${set.brightness} %`);
+  const mode = MODES.find((each) => each.value === set.mode)?.label;
+  if (mode) words.push(set.mist ? `${mode} · mist ${set.mist}` : `${mode} to ${set.targetHumidity}%`);
   if (set.transitionMs) words.push(`fades over ${duration(set.transitionMs)}`);
   if (Object.keys(set).some((key) => !SIMPLE.includes(key))) words.push('and more');
   return words.join(' · ');
@@ -80,6 +86,9 @@ function formOf(automation) {
     what: set.on === false ? 'Switch off' : 'Switch on',
     brightness: set.brightness ?? 100,
     fadeMin: String((set.transitionMs ?? 0) / 60000),
+    mode: set.mode ?? NEW.mode,
+    targetHumidity: set.targetHumidity ?? NEW.targetHumidity,
+    mist: set.mist ?? NEW.mist,
   };
 }
 
@@ -101,19 +110,26 @@ function Editor({ snap, automation, onDone }) {
     value: `group:${id}`,
     label: name,
   }));
-  const lights = snap.devices
-    .filter((device) => !device.parent && device.kind !== 'sensor')
-    .map((device) => ({ value: `device:${device.id}`, label: device.name }));
+  const tops = snap.devices.filter((device) => !device.parent);
+  const pick = (list) => list.map((device) => ({ value: `device:${device.id}`, label: device.name }));
+  const lights = pick(tops.filter(isLight));
+  const humidifiers = pick(tops.filter((device) => device.kind === 'humidifier'));
+  const humid = humidifiers.some((each) => each.value === form.target);
   const timer = form.kind === 'Timer';
   const on = form.what === 'Switch on';
-  const target = [...places, ...lights].find((each) => each.value === form.target)?.label; // none: removed meanwhile
+  const target = [...places, ...lights, ...humidifiers].find((each) => each.value === form.target)?.label; // none: removed meanwhile
   const kept = timer && !form.minutes && automation?.when.at; // a timer whose time stays
   const named = `${target} ${on ? 'on' : 'off'} ${timer ? (kept ? 'later' : `in ${duration(form.minutes * 60000)}`) : `at ${form.time}`}`;
   const ready = target && (timer ? form.minutes || kept : form.days.length > 0);
   async function save() {
     const [type, id] = form.target.split(':');
     const fade = Number(form.fadeMin) ? { transitionMs: form.fadeMin * 60000 } : {};
-    const set = on ? { on: true, brightness: form.brightness, ...fade } : { on: false, ...fade };
+    const level = form.mode === 'manual' ? { mist: form.mist } : { targetHumidity: form.targetHumidity };
+    const set = humid
+      ? { on, ...(on && { mode: form.mode, ...level }) }
+      : on
+        ? { on: true, brightness: form.brightness, ...fade }
+        : { on: false, ...fade };
     const days = DAYS.filter((day) => form.days.includes(day));
     const when = timer
       ? form.minutes && { inMs: form.minutes * 60000 }
@@ -159,7 +175,22 @@ function Editor({ snap, automation, onDone }) {
       />
       <Choice label="Rooms" data={places} value={form.target} onChange={put('target')} />
       <Choice label="Or one light" data={lights} value={form.target} onChange={put('target')} />
-      {on && (
+      {humidifiers.length > 0 && (
+        <Choice label="Or a humidifier" data={humidifiers} value={form.target} onChange={put('target')} />
+      )}
+      {on && humid && (
+        <>
+          <Choice label="Mode" data={MODES} value={form.mode} onChange={put('mode')} />
+          <ModeLevel
+            mode={form.mode}
+            mist={form.mist}
+            targetHumidity={form.targetHumidity}
+            onMist={put('mist')}
+            onTarget={put('targetHumidity')}
+          />
+        </>
+      )}
+      {on && !humid && (
         <Level
           label="Brightness"
           hint={(value) => `${value} %`}
@@ -169,12 +200,14 @@ function Editor({ snap, automation, onDone }) {
           onSend={put('brightness')}
         />
       )}
-      <Choice
-        label="Fade"
-        data={choices([0, 1, 5, 15, 30], 'At once')}
-        value={form.fadeMin}
-        onChange={put('fadeMin')}
-      />
+      {!humid && (
+        <Choice
+          label="Fade"
+          data={choices([0, 1, 5, 15, 30], 'At once')}
+          value={form.fadeMin}
+          onChange={put('fadeMin')}
+        />
+      )}
       <TextInput label="Name" placeholder={named} maxLength={32} value={form.name} onChange={put('name')} />
       <div className="sticky">
         <Button size="md" flex={1} disabled={!ready} onClick={save}>
@@ -247,9 +280,7 @@ function Row({ snap, automation, onOpen }) {
 /** A room that follows its sensor: what the sensor sees now, and the rule, changed right here. */
 function Watched({ snap, room }) {
   const sensor = snap.devices.find((device) => isPresence(device) && room.deviceIds.includes(device.id));
-  const lights = snap.devices.filter(
-    (device) => room.deviceIds.includes(device.id) && device.kind !== 'sensor',
-  );
+  const lights = snap.devices.filter((device) => room.deviceIds.includes(device.id) && isLight(device));
   const on = lights.filter(isLit).length;
   return (
     <section className="block text">

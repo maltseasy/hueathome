@@ -18,13 +18,15 @@
     "check": "eslint . && prettier --check . && npm test",
     "demo": "node scripts/demo.js",
     "service:install": "node scripts/service.js install",
-    "service:uninstall": "node scripts/service.js uninstall"
+    "service:uninstall": "node scripts/service.js uninstall",
+    "postinstall": "patch-package"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@vitejs/plugin-react": "^6.3.1",
     "eslint": "^10.15.0",
     "globals": "^17.14.0",
+    "patch-package": "^8.0.1",
     "prettier": "^3.10.1",
     "vite": "^8.4.2"
   },
@@ -34,6 +36,7 @@
     "@mantine/core": "^9.9.0",
     "@mantine/hooks": "^9.9.0",
     "@mantine/notifications": "^9.9.0",
+    "@mehrwiedu/dreo-api": "0.1.5",
     "@stoprocent/noble": "^2.8.0",
     "@tabler/icons-react": "^3.57.0",
     "chroma-js": "^3.3.0",

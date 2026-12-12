@@ -1,8 +1,9 @@
 import { Button, Group, Stack, Text, TextInput, Title, UnstyledButton } from '@mantine/core';
 import { IconChevronRight } from '@tabler/icons-react';
 import { useState } from 'react';
-import { call, isLit, isPresence } from './api.js';
+import { call, isLight, isLit, isPresence } from './api.js';
 import { Confirm } from './controls.jsx';
+import { doing as humidifierDoing } from './Humidifier.jsx';
 import { glow } from './look.jsx';
 import { headline, presenceText } from './Sensor.jsx';
 
@@ -18,6 +19,7 @@ const top = (device) => !device.parent;
 function now(device) {
   if (!device.reachable) return ['Not answering', '#ff453a'];
   if (device.kind === 'sensor') return [headline(device), device.state.occupied ? '#34c759' : null];
+  if (device.kind === 'humidifier') return [humidifierDoing(device), glow([device])['--solid']];
   if (!isLit(device)) return ['Off', null];
   const { brightness } = device.state;
   return [
@@ -52,16 +54,24 @@ function DeviceRow({ snap, device, open }) {
 /** One connection: whether it works and what it has, each device with its state, and what it can do. */
 function Integration({ snap, integration, open }) {
   const [fields, setFields] = useState({});
-  const run = (action) =>
-    call('POST', `/integrations/${integration.id}/${action.name}`, action.fields ? fields : {});
+  const run = async (action) => {
+    const done = await call(
+      'POST',
+      `/integrations/${integration.id}/${action.name}`,
+      action.fields ? fields : {},
+    );
+    if (done && action.fields) setFields({});
+  };
   const devices = snap.devices.filter((device) => device.integration === integration.id && top(device));
-  const lights = devices.filter((device) => device.kind !== 'sensor');
-  const sensors = devices.length - lights.length;
+  const lights = devices.filter(isLight);
+  const sensors = devices.filter((device) => device.kind === 'sensor').length;
+  const humidifiers = devices.filter((device) => device.kind === 'humidifier').length;
   const answering = devices.filter((device) => device.reachable).length;
   const [colour, word] = STATUS[integration.status];
   const counts = [
     lights.length > 0 && plural(lights.length, 'light'),
     sensors > 0 && plural(sensors, 'sensor'),
+    humidifiers > 0 && plural(humidifiers, 'humidifier'),
     devices.length > 0 && (answering === devices.length ? 'all answering' : `${answering} answering`),
     lights.length > 0 && `${lights.filter(isLit).length} on`,
   ].filter(Boolean);
@@ -95,6 +105,7 @@ function Integration({ snap, integration, open }) {
                 miw={180}
                 placeholder={field.label}
                 aria-label={field.label}
+                type={field.secret ? 'password' : 'text'}
                 value={fields[field.name] ?? ''}
                 onChange={(event) => setFields({ ...fields, [field.name]: event.currentTarget.value })}
               />
@@ -118,7 +129,7 @@ function Integration({ snap, integration, open }) {
 /** A room on one line: its lights and how many are on, its presence rule; open it, or remove it. */
 function RoomRow({ snap, room, open }) {
   const inside = snap.devices.filter((device) => room.deviceIds.includes(device.id));
-  const lights = inside.filter((device) => device.kind !== 'sensor');
+  const lights = inside.filter(isLight);
   const watched = inside.some(isPresence);
   const on = lights.filter(isLit).length;
   return (
