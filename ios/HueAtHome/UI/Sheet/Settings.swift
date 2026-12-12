@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A room's name and what is in it.
+/// A room's name and what is in it (`RoomSettings` in web/LightSheet.jsx).
 struct RoomSettings: View {
     let store: LiveStore
     var room: LightGroup
@@ -10,12 +10,12 @@ struct RoomSettings: View {
     @State private var held: [String]?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        PanelSection(heading: "Details") {
             NameField(name: room.name) { name in
                 Task { await store.updateRoom(room.id, ["name": .string(name)]) }
             }
             Choice(
-                label: "In this room",
+                label: "In this room", wide: true,
                 options: devices.map { ChoiceOption(value: $0.id, label: $0.name) },
                 values: Set(held ?? room.deviceIds)
             ) { ids in
@@ -37,7 +37,7 @@ struct DeviceSettings: View {
     private static let none = "none"
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        PanelSection(heading: "Details") {
             NameField(name: device.name) { name in
                 Task { await store.rename(device: device.id, to: name) }
             }
@@ -52,24 +52,45 @@ struct DeviceSettings: View {
     }
 }
 
-/// Which bulb this is. Two of the same model differ only in their hardware address.
+/// Rows of two cells, as Carbon's condensed structured list: a rule over and under each, flush with the panel.
+struct StructuredRows<First: View, Second: View>: View {
+    var count: Int
+    /// The second cell at the right (the page's `when` and `value`), or next to the first.
+    var secondTrailing = true
+    @ViewBuilder var first: (Int) -> First
+    @ViewBuilder var second: (Int) -> Second
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<count, id: \.self) { index in
+                Rectangle().fill(Theme.borderSubtle.color).frame(height: 1)
+                HStack(alignment: .firstTextBaseline, spacing: Theme.s05) {
+                    first(index)
+                    if secondTrailing { Spacer(minLength: Theme.s03) }
+                    second(index)
+                    if !secondTrailing { Spacer(minLength: 0) }
+                }
+                .type(.bodyCompact01)
+                .padding(.vertical, Theme.s03)
+                .accessibilityElement(children: .combine)
+            }
+            Rectangle().fill(Theme.borderSubtle.color).frame(height: 1)
+        }
+    }
+}
+
+/// Which bulb this is. Two of the same model differ only in their hardware address (`About`).
 struct AboutRows: View {
     var rows: [AboutRow]
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(rows) { row in
-                HStack(alignment: .firstTextBaseline) {
-                    Text(row.label)
-                        .foregroundStyle(Theme.dimmed.color)
-                    Spacer(minLength: 12)
-                    Text(row.value)
-                        .foregroundStyle(Theme.text.color)
-                        .multilineTextAlignment(.trailing)
-                }
-                .font(Theme.small)
-                .padding(.vertical, 3)
-                .accessibilityElement(children: .combine)
+        PanelSection(heading: "About") {
+            StructuredRows(count: rows.count) { index in
+                Text(rows[index].label).foregroundStyle(Theme.textSecondary.color)
+            } second: { index in
+                Text(rows[index].value)
+                    .foregroundStyle(Theme.textPrimary.color)
+                    .multilineTextAlignment(.trailing)
             }
         }
     }

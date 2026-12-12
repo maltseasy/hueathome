@@ -40,6 +40,7 @@ struct HumidifierTests {
         #expect(Humidifier.modes.map(\.value) == ["manual", "auto", "sleep"])
         #expect(Humidifier.label("sleep") == "Sleep")
         #expect(Humidifier.label(nil) == "Auto" && Humidifier.label("turbo") == "Auto")
+        #expect(Humidifier.name(of: "manual") == "Manual" && Humidifier.name(of: "turbo") == nil && Humidifier.name(of: nil) == nil)
         #expect(Humidifier.shown([:]) == "auto")
         #expect(Humidifier.shown(["mode": .null]) == "auto")
         #expect(Humidifier.shown(["mode": "manual"]) == "manual")
@@ -47,14 +48,48 @@ struct HumidifierTests {
 
     /// What a level sets is what the server takes in that mode: a mist sent in Auto is refused.
     @Test func manualSetsTheMistAndAutoAndSleepTheHumidityToKeep() {
-        let mist = Humidifier.level(mode: "manual", state: ["mist": 3, "targetHumidity": 50])
-        #expect(mist.key == "mist" && mist.range == 1...6 && mist.value == 3)
-        #expect(mist.text == "Mist · 3 of 6" && mist.hint(5) == "5 of 6")
-        let auto = Humidifier.level(mode: "auto", state: ["mist": 3, "targetHumidity": 50])
-        #expect(auto.key == "targetHumidity" && auto.range == 30...90 && auto.value == 50)
-        #expect(auto.text == "Keep the room at · 50%" && auto.hint(65) == "65%")
-        let sleep = Humidifier.level(mode: "sleep", state: [:])
-        #expect(sleep.key == "targetHumidity" && sleep.value == nil && sleep.text == "Keep the room at · 30%")
+        let mist = Humidifier.level(mode: "manual", mist: 3, targetHumidity: 50)
+        #expect(mist.key == "mist" && mist.label == "Mist" && mist.range == 1...6 && mist.value == 3)
+        #expect(mist.shown == "3 of 6" && mist.hint(5) == "5 of 6")
+        for mode in ["auto", "sleep"] {
+            let level = Humidifier.level(mode: mode, mist: 3, targetHumidity: 50)
+            #expect(level.key == "targetHumidity" && level.label == "Keep the room at" && level.range == 30...90)
+            #expect(level.value == 50 && level.shown == "50%" && level.hint(65) == "65%")
+        }
+        // Without a value its slider starts at its lowest, and says so (`Level` in web/controls.jsx).
+        let none = Humidifier.level(mode: "sleep", mist: nil, targetHumidity: nil)
+        #expect(none.value == nil && none.shown == "30%")
+    }
+
+    // ---- its panel ----
+
+    @Test func itsPanelHoldsTheHumidityTheTankAndTheModesLevel() {
+        let model = HumidifierModel(.humidifier("h", name: "Humidifier", mode: "manual", tankEmpty: true))
+        #expect(model.ref == .device("h") && model.subject == "Humidifier" && model.humidity == "44%")
+        #expect(model.tankEmpty && model.mode == "manual" && model.level.key == "mist" && model.level.value == 3)
+        #expect(HumidifierModel(.humidifier("h", mode: nil)).mode == "auto")
+        #expect(HumidifierModel(.humidifier("h", humidity: 44.5)).humidity == "44.5%")
+        #expect(HumidifierModel(.humidifier("h", humidity: nil)).humidity == "–%")
+        #expect(HumidifierModel.tankTitle == "The tank is empty." && HumidifierModel.tankDetail == "It starts again once it is filled.")
+    }
+
+    @Test func aSheetForOneOffersItsPanelAndNoRemoveAndAnAbsentOneOffersNone() throws {
+        let snapshot = Snapshot(devices: [.humidifier("h"), .humidifier("gone", reachable: false)])
+        let sheet = SheetLayout.sheet(for: try #require(Targets.resolve(.device("h"), in: snapshot)), in: snapshot)
+        #expect(sheet.humidifier?.mode == "auto" && sheet.controls.isEmpty)
+        #expect(sheet.removal == nil)
+        let away = SheetLayout.sheet(for: try #require(Targets.resolve(.device("gone"), in: snapshot)), in: snapshot)
+        #expect(away.humidifier == nil)
+    }
+
+    @Test func aChangeToOneThatIsOffSwitchesItOnToo() throws {
+        func sent(_ device: Device) throws -> Change {
+            let target = try #require(Targets.resolve(.device("h"), in: Snapshot(devices: [device])))
+            let change: Change = ["mode": .string("sleep")]
+            return ChangeRules.withPower(change, isOn: ChangeRules.reaches(change, target))
+        }
+        #expect(try sent(.humidifier("h", on: false)) == ["mode": "sleep", "on": true])
+        #expect(try sent(.humidifier("h", on: true)) == ["mode": "sleep"])
     }
 
     // ---- as the server sends it ----

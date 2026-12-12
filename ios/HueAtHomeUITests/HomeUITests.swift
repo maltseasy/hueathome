@@ -28,6 +28,11 @@ final class HomeUITests: XCTestCase {
         let sensor = app.control("Bedroom sensor: Someone there")
         app.reveal(sensor)
         XCTAssertTrue(sensor.exists)
+        // The humidifier has a tile in its room, says what it is doing, and is no light: the room counts three.
+        let humidifier = app.tile("Bedroom humidifier")
+        app.reveal(humidifier)
+        XCTAssertEqual(humidifier.label, "Bedroom humidifier, 44% · Auto to 50%")
+        XCTAssertTrue(app.tile("Bedroom").label.contains("All 3 on"), app.tile("Bedroom").label)
         // A room with one light is that light: one tile, which carries the room's name and the light's.
         XCTAssertTrue(app.tile("Kitchen").waitForExistence(timeout: DemoHome.patience))
         XCTAssertFalse(app.tile("Pendant").exists)
@@ -71,6 +76,33 @@ final class HomeUITests: XCTestCase {
 
         power.tap()
         power.waitForValue("back as it was") { $0 == before }
+    }
+
+    @MainActor
+    func testTheHumidifierSwitchesOnItsOwnAndItsRoomAndAllLightsLeaveItAlone() {
+        defer { DemoHome.restoreHumidifier() }
+        let app = DemoHome.launch()
+        let power = app.power("Bedroom humidifier")
+        app.reveal(power)
+        XCTAssertEqual(power.spokenValue, "On")
+
+        power.tap()
+        power.waitForValue("off") { $0 == "Off" }
+        DemoHome.waitUntil("the humidifier off") { DemoHome.state(of: "Bedroom humidifier")?["on"] as? Bool == false }
+        let tile = app.tile("Bedroom humidifier")
+        XCTAssertEqual(tile.label, "Bedroom humidifier, Humidity 44%")
+
+        // The room's button and All lights switch lights only: switching the room off and on leaves it off.
+        let room = app.power("Bedroom")
+        room.tap()
+        room.waitForValue("off") { $0 == "Off" }
+        room.tap()
+        room.waitForValue("on") { $0 == "On" }
+        XCTAssertEqual(power.spokenValue, "Off")
+
+        power.tap()
+        power.waitForValue("on again") { $0 == "On" }
+        XCTAssertEqual(app.tile("Bedroom humidifier").label, "Bedroom humidifier, 44% · Auto to 50%")
     }
 
     @MainActor

@@ -9,10 +9,9 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
-	<!-- IBM Plex Sans, the page's type (Fonts/, from @ibm/plex; SIL Open Font License). -->
+	<!-- IBM Plex Sans, as the page sets in (SIL Open Font License, Fonts/OFL.txt). -->
 	<key>UIAppFonts</key>
 	<array>
-		<string>IBMPlexSans-Light.ttf</string>
 		<string>IBMPlexSans-Regular.ttf</string>
 		<string>IBMPlexSans-SemiBold.ttf</string>
 	</array>

@@ -1,0 +1,7 @@
+Third-party assets in the iPhone app
+
+IBM Plex Sans (Regular and SemiBold, converted from the woff files of the @ibm/plex-sans package to TTF):
+  SIL Open Font License 1.1, ios/HueAtHome/Fonts/OFL.txt.
+
+Carbon icons (the SVG sets in ios/HueAtHome/Assets.xcassets/Icons, from @carbon/icons-react, 32 px):
+  Apache License 2.0, https://github.com/carbon-design-system/carbon/blob/main/LICENSE

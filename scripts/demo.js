@@ -1,7 +1,7 @@
 // The server on fakes, with rooms, on port 8788 (PORT): a Hue bridge, the Govee floor lamp, a Zigbee
 // presence sensor that sees someone (EMPTY=1: no one, so its room counts down to switching off) and a Dreo
-// humidifier. What the iPhone app's UI tests run against, and a way to look at the page without touching a
-// real light.
+// humidifier (DRY=1: its tank is empty). What the iPhone app's UI tests run against, and a way to look at the
+// page without touching a real light.
 import { fail, hexToXy } from '../src/color.js';
 import { CAPABILITIES as HUMIDIFIER } from '../src/drivers/dreo.js';
 import { goveeDriver } from '../src/drivers/govee.js';
@@ -82,7 +82,14 @@ const humidifier = {
   parent: null,
   reachable: true,
   capabilities: HUMIDIFIER,
-  state: { on: true, mode: 'auto', targetHumidity: 50, mist: 3, humidity: 44, tankEmpty: false },
+  state: {
+    on: true,
+    mode: 'auto',
+    targetHumidity: 50,
+    mist: 3,
+    humidity: 44,
+    tankEmpty: Boolean(process.env.DRY),
+  },
 };
 const targets = { auto: 50, sleep: 45 };
 const dreo = stubDriver('dreo');

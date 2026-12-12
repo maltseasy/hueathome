@@ -1,123 +1,113 @@
 import SwiftUI
 
-/// A light, or a room, as one tile that glows in its lights' colours with a bar for how bright it is
-/// (`Tile` in web/Tile.jsx). Its round button is power, a drag sideways across it dims it (up and
+/// A light, a humidifier or a room as one tile that glows in its lights' colours while on, with a bar for how
+/// bright it is (`Tile` in web/Tile.jsx). Its square button is power, a drag sideways across it dims it (up and
 /// down still scrolls), and a tap anywhere else opens it.
-struct GlowTile<Extra: View>: View {
+struct GlowTile: View {
     let store: LiveStore
     var tile: TileModel
     var onOpen: (TargetRef) -> Void
-    /// Under the name: a room's sensors.
-    @ViewBuilder var extra: Extra
 
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The level where the finger came down, and where it was, while it drags.
     @State private var dragFrom: Int?
     @State private var anchor: CGFloat?
     @State private var tileWidth: CGFloat = 0
 
-    private static var minimumHeight: CGFloat { Theme.tileMinHeight }
-
     var body: some View {
         let glow = tile.glow
         let level = tile.level
+        let ink = glow.isLit ? (glow.inkIsDark ? Theme.darkInk : Color.white) : Theme.textPrimary.color
         ZStack(alignment: .topLeading) {
-            Theme.tile.color
-            glowLayer(glow, level: level)
+            fill(glow)
             touchArea
-            VStack(alignment: .leading, spacing: 10) {
-                top(glow, level: level)
-                label
-                if tile.dims { bar(glow, level: level) }
+            VStack(alignment: .leading, spacing: Theme.s03) {
+                top(glow, ink: ink)
+                Spacer(minLength: 0)
+                words(glow, ink: ink)
+                if tile.dims { bar(glow, level: level, ink: ink) }
             }
-            .padding(Theme.tilePadding)
+            .padding(Theme.s05)
         }
-        .frame(maxWidth: .infinity, minHeight: Self.minimumHeight, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: tile.big ? Theme.bigTileHeight : Theme.tileHeight, alignment: .topLeading)
         .background(GeometryReader { geometry in Color.clear.onChange(of: geometry.size.width, initial: true) { _, width in tileWidth = width } })
-        .clipShape(RoundedRectangle(cornerRadius: Theme.tileRadius))
+        .clipShape(Rectangle())
         .accessibilityElement(children: .contain)
     }
 
     // ---- what it is made of ----
 
-    /// The glow of what is on, stronger the brighter it is, fading towards the name.
-    private func glowLayer(_ glow: Glow, level: Int) -> some View {
-        let colors = glow.colors.compactMap(Color.init(hex:))
-        return LinearGradient(
-            colors: colors + (colors.last.map { [$0] } ?? []), startPoint: UnitPoint(x: 0, y: 0.4),
-            endPoint: UnitPoint(x: 1, y: 0.6)
-        )
-        .opacity(colors.isEmpty ? 0 : Theme.shine(scheme) * (0.4 + 0.006 * Double(level)))
-        .mask(
-            LinearGradient(
-                stops: [.init(color: .black, location: 0.1), .init(color: .clear, location: 0.95)],
-                startPoint: UnitPoint(x: 0.4, y: 0), endPoint: UnitPoint(x: 0.6, y: 1))
-        )
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: level)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+    /// Carbon's layer while off; while on, its lights' colours in a gradient, which the owner asked for.
+    @ViewBuilder private func fill(_ glow: Glow) -> some View {
+        let colors = glow.gradient.compactMap(Color.init(hex:))
+        if colors.isEmpty {
+            Theme.layer.color
+        } else {
+            // Mixed in the eye's own space, as the page's `in oklab` does.
+            Rectangle()
+                .fill(
+                    .linearGradient(
+                        Gradient(colors: colors).colorSpace(.perceptual),
+                        startPoint: UnitPoint(x: 0, y: 0.4), endPoint: UnitPoint(x: 1, y: 0.6))
+                )
+                .accessibilityHidden(true)
+        }
     }
 
-    private func top(_ glow: Glow, level: Int) -> some View {
+    private func top(_ glow: Glow, ink: Color) -> some View {
         HStack(alignment: .top) {
-            PowerButton(name: tile.name, isOn: tile.isOn, glow: glow, big: tile.big) { on in
+            PowerButton(name: tile.name, isOn: tile.isOn, glow: glow, onGlow: tile.isOn) { on in
                 store.set(["on": .bool(on)], on: tile.ref)
             }
             Spacer(minLength: 0)
             Text(tile.levelText)
-                .font(Theme.level)
-                .foregroundStyle(Theme.text.color)
+                .type(tile.big ? .heading03 : .headingCompact02)
+                .monospacedDigit()
+                .foregroundStyle(ink)
                 .allowsHitTesting(false)
         }
-        // The button's touch target reaches past its circle: it does not add to the tile's height.
-        .padding(EdgeInsets(top: -4, leading: -4, bottom: -4, trailing: 0))
     }
 
-    private var label: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Words only: a touch on them is the tile's, which is behind.
-            VStack(alignment: .leading, spacing: 0) {
-                Text(tile.name)
-                    .font(tile.big ? Theme.bigName : Theme.tileName)
-                    .foregroundStyle(Theme.text.color)
-                    .lineLimit(tile.big ? 1 : 2)
-                    .multilineTextAlignment(.leading)
-                    .accessibilityAddTraits(.isHeader)
-                if !tile.about.isEmpty {
-                    Text(tile.about)
-                        .font(tile.big ? Theme.bigAbout : Theme.about)
-                        .foregroundStyle(Theme.text.color.opacity(0.65))
-                        .lineLimit(1)
-                }
+    /// Words only: a touch on them is the tile's, which is behind.
+    private func words(_ glow: Glow, ink: Color) -> some View {
+        VStack(alignment: .leading, spacing: Theme.s01) {
+            Text(tile.name)
+                .type(tile.big ? .heading03 : .headingCompact02)
+                .foregroundStyle(ink)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .accessibilityAddTraits(.isHeader)
+            if !tile.about.isEmpty {
+                Text(tile.about)
+                    .type(tile.big ? .bodyCompact01 : .label01)
+                    .foregroundStyle(glow.isLit ? ink.opacity(0.78) : Theme.textSecondary.color)
+                    .lineLimit(1)
             }
-            .allowsHitTesting(false)
-            // What was put under the name keeps its own touches: a sensor's chip opens the sensor.
-            extra
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .allowsHitTesting(false)
     }
 
-    /// How bright it is.
-    private func bar(_ glow: Glow, level: Int) -> some View {
-        let colors = glow.colors.compactMap(Color.init(hex:))
-        return GeometryReader { geometry in
+    /// How bright it is: a track under the name, filled up to the level.
+    private func bar(_ glow: Glow, level: Int, ink: Color) -> some View {
+        GeometryReader { geometry in
             ZStack(alignment: .leading) {
-                Capsule().fill(Theme.edge.color)
-                Capsule()
-                    .fill(LinearGradient(colors: colors + (colors.last.map { [$0] } ?? [.clear]), startPoint: .leading, endPoint: .trailing))
+                Rectangle().fill(glow.isLit ? ink.opacity(0.22) : Theme.borderSubtle.color)
+                Rectangle()
+                    .fill(glow.isLit ? ink : Theme.borderInteractive.color)
                     .frame(width: geometry.size.width * CGFloat(level) / 100)
-                    .animation(dragFrom == nil && !reduceMotion ? .easeInOut(duration: 0.3) : nil, value: level)
+                    .animation(dragFrom == nil && !reduceMotion ? .easeInOut(duration: 0.2) : nil, value: level)
             }
         }
-        .frame(height: Theme.tileBarHeight)
+        .frame(height: Theme.barHeight)
+        .padding(.top, Theme.s02)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
     // ---- touch ----
 
-    /// Behind everything, so the power button and the sensor chips keep their own touches.
+    /// Behind everything, so the power button keeps its own touches.
     private var touchArea: some View {
         Color.clear
             .contentShape(Rectangle())
@@ -168,11 +158,5 @@ extension View {
     @ViewBuilder
     fileprivate func adjustable(_ enabled: Bool, _ action: @escaping (AccessibilityAdjustmentDirection) -> Void) -> some View {
         if enabled { accessibilityAdjustableAction(action) } else { self }
-    }
-}
-
-extension GlowTile where Extra == EmptyView {
-    init(store: LiveStore, tile: TileModel, onOpen: @escaping (TargetRef) -> Void) {
-        self.init(store: store, tile: tile, onOpen: onOpen) { EmptyView() }
     }
 }

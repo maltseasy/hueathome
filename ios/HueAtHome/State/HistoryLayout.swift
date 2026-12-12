@@ -21,7 +21,7 @@ enum HistoryLayout {
         if let speed = set["speed"] { words.append("speed \(Words.plain(speed))") }
         if let occupied = set["occupied"] { words.append(occupied == .bool(true) ? "Someone there" : "No one there") }
         // A humidifier's: a mode this app does not know is said as it is.
-        if let mode = set.mode, !mode.isEmpty { words.append(Humidifier.modes.first { $0.value == mode }?.label ?? mode) }
+        if let mode = set.mode, !mode.isEmpty { words.append(Humidifier.name(of: mode) ?? mode) }
         if let target = set["targetHumidity"] { words.append("to \(Words.plain(target))%") }
         if let mist = set["mist"] { words.append("mist \(Words.plain(mist))") }
         if let tank = set["tankEmpty"] { words.append(tank == .bool(true) ? "Tank empty" : "Tank filled") }

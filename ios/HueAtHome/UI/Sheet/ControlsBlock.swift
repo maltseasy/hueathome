@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// A control for each thing a light, a part of a lamp or a room can do (`Controls` in
-/// web/LightSheet.jsx). A part has its own switch on a line, and its controls only while it is on.
+/// A control for each thing a light, a part of a lamp or a room can do (`Controls` in web/LightSheet.jsx): its
+/// power, and while it is on its brightness, white or colour, effect and speed. A part, or a sensor's night
+/// light, is a section of its own under its name, with its controls only while it is on.
 struct ControlsBlock: View {
     let store: LiveStore
     var model: ControlsModel
@@ -19,22 +20,14 @@ struct ControlsBlock: View {
     @State private var chosen: Set<Int> = []
 
     private var pane: Pane { chosenPane ?? (model.opensOnWhite ? .white : .colour) }
-    private var fill: Color { model.glow.solid.flatMap(Color.init(hex:)) ?? Theme.accent.color }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if let part = model.name {
-                HStack {
-                    Text(part)
-                        .font(Theme.blockTitle)
-                        .foregroundStyle(Theme.text.color)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 8)
-                    PowerButton(name: part, isOn: model.isOn) { on in
-                        store.set(["on": .bool(on)], on: model.ref)
-                    }
-                }
+        PanelSection(heading: model.name) {
+            CarbonToggle(label: "Power", isOn: model.isOn) { on in
+                store.set(["on": .bool(on)], on: model.ref)
             }
+            .accessibilityLabel(model.name.map { "\($0) power" } ?? "Power")
+            .accessibilityIdentifier("sheet-power" + (model.name.map { "-" + $0 } ?? ""))
             if model.name == nil || model.isOn { controls }
         }
         .releasing($pin)
@@ -42,13 +35,14 @@ struct ControlsBlock: View {
 
     @ViewBuilder private var controls: some View {
         if let field = model.brightness {
-            level("Brightness", field, look: .fill(fill))
+            level("Brightness", field, look: .fill)
         }
         if model.picksMode {
-            Picker("Light", selection: Binding(get: { pane }, set: { chosenPane = $0 })) {
-                ForEach(Pane.allCases) { Text($0.rawValue).tag($0) }
+            ContentSwitcher(
+                options: Pane.allCases.map { ChoiceOption(value: $0.rawValue, label: $0.rawValue) }, value: pane.rawValue
+            ) {
+                chosenPane = Pane(rawValue: $0)
             }
-            .pickerStyle(.segmented)
         }
         if let field = model.warmth, pane == .white {
             level("Warmth", field, look: .warmth)
@@ -62,12 +56,12 @@ struct ControlsBlock: View {
             }
         }
         if !model.effects.isEmpty {
-            Choice(label: "Effect", options: model.effects, value: model.effect) { effect in
+            Choice(label: "Effect", wide: true, options: model.effects, value: model.effect) { effect in
                 store.set(["effect": .string(effect)], on: model.ref)
             }
         }
         if let field = model.speed {
-            level("Speed", field, look: .fill(fill))
+            level("Speed", field, look: .fill)
         }
     }
 

@@ -130,7 +130,7 @@ final class SheetUITests: XCTestCase {
     func testARoomWithASensorHoldsItsPresenceRule() {
         let app = DemoHome.launch()
         open("Bedroom", in: app)
-        let switchOn = app.switches["Switch Bedroom on when someone comes in"]
+        let switchOn = app.element(id: "presence-on-Bedroom")
         XCTAssertTrue(switchOn.waitForExistence(timeout: DemoHome.patience))
         XCTAssertEqual(switchOn.spokenValue, "1")
         XCTAssertFalse(app.datePickers["From"].exists, "Hours only show once they are asked for")
@@ -149,6 +149,45 @@ final class SheetUITests: XCTestCase {
             let rule = DemoHome.room("Bedroom")?["presence"] as? [String: Any]
             return rule?["from"] is NSNull && rule?["to"] is NSNull && rule?["offAfterMs"] as? Int == 300_000
         }
+    }
+
+    // ---- a humidifier ----
+
+    @MainActor
+    func testAHumidifierSetsItsModeAndTheLevelThatModeTakesAndCannotBeRemoved() {
+        defer { DemoHome.restoreHumidifier() }
+        let app = DemoHome.launch()
+        open("Bedroom humidifier", in: app)
+        XCTAssertTrue(app.text("Humidity now, 44%").waitForExistence(timeout: DemoHome.patience))
+
+        // In Auto it keeps a humidity.
+        let target = app.control("Bedroom humidifier humidity target")
+        XCTAssertTrue(target.waitForExistence(timeout: DemoHome.patience))
+        XCTAssertEqual(target.spokenValue, "50%")
+        target.drag(from: CGVector(dx: 0.3, dy: 0.5), to: CGVector(dx: 0.97, dy: 0.5))
+        target.waitForValue("high") { ($0.percent ?? 0) >= 80 }
+        DemoHome.waitUntil("a high target") { (DemoHome.state(of: "Bedroom humidifier")?["targetHumidity"] as? Int ?? 0) >= 80 }
+
+        // Manual takes mist instead, and the humidity it keeps is gone from the panel.
+        app.buttons["Manual"].tap()
+        let mist = app.control("Bedroom humidifier mist")
+        XCTAssertTrue(mist.waitForExistence(timeout: DemoHome.patience))
+        XCTAssertTrue(target.waitForNonExistence(timeout: DemoHome.patience))
+        mist.drag(from: CGVector(dx: 0.5, dy: 0.5), to: CGVector(dx: 0.99, dy: 0.5))
+        mist.waitForValue("full mist") { $0 == "6 of 6" }
+        DemoHome.waitUntil("manual, with full mist") {
+            let state = DemoHome.state(of: "Bedroom humidifier")
+            return state?["mode"] as? String == "manual" && state?["mist"] as? Int == 6
+        }
+
+        // Sleep has a target of its own.
+        app.buttons["Sleep"].tap()
+        XCTAssertTrue(target.waitForExistence(timeout: DemoHome.patience))
+        DemoHome.waitUntil("sleep") { DemoHome.state(of: "Bedroom humidifier")?["mode"] as? String == "sleep" }
+
+        // It is no light to be removed from the home here.
+        XCTAssertFalse(app.element(id: "remove").exists)
+        app.closeSheet()
     }
 
     @MainActor

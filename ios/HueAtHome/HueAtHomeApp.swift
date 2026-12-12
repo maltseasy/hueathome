@@ -8,7 +8,7 @@ struct HueAtHomeApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(settings: settings)
-                .tint(Theme.accent.color)
+                .tint(Theme.linkPrimary.color)
         }
     }
 }

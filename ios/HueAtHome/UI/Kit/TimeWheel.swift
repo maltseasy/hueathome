@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A time of day as a wheel in view, not a pop-up. It reports a change after the wheel has rested,
+/// A time of day as a wheel in view, not a pop-up (the page's time field, which a phone shows as a wheel too). It reports a change after the wheel has rested,
 /// since a time is wheeled one part at a time, and never reports the time it was given.
 struct TimeWheel: View {
     var label: String
@@ -23,7 +23,7 @@ struct TimeWheel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Theme.s02) {
             FieldLabel(text: label)
                 .accessibilityHidden(true)
             DatePicker(label, selection: $date, displayedComponents: .hourAndMinute)
@@ -32,8 +32,8 @@ struct TimeWheel: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 140)
                 .clipped()
-                .background(Theme.field.color, in: RoundedRectangle(cornerRadius: Theme.controlRadius))
-                .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(Theme.edge.color))
+                .background(Theme.field.color)
+                .overlay(alignment: .bottom) { Rectangle().fill(Theme.borderStrong.color).frame(height: 1) }
         }
         .task(id: date) {
             let now = AutomationsLayout.clock(date)

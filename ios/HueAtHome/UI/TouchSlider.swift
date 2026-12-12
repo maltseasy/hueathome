@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// The bar every brightness, warmth and speed is set with, as the page draws its sliders: a bar to
-/// grab anywhere, filled in the colour of its light. A finger can land anywhere on it, drag
-/// sideways, or tap to jump (see `TouchRecognizer`).
+/// The bar every brightness, warmth and speed is set with, as Carbon draws its slider: a thin track, filled
+/// up to a square thumb. A finger can land anywhere on it, drag sideways, or tap to jump (see
+/// `TouchRecognizer`).
 struct TouchSlider: View {
     enum Look: Equatable {
         /// Filled from the left edge to the thumb.
-        case fill(Color)
+        case fill
         /// The warmth track, warm to cool, with no fill.
         case warmth
     }
@@ -15,7 +15,7 @@ struct TouchSlider: View {
     var value: Int?
     var range: ClosedRange<Int>
     var step = 1
-    var look = Look.fill(Theme.accent.color)
+    var look = Look.fill
     var enabled = true
     /// Spoken name, such as "Desk lamp brightness".
     var label: String
@@ -26,33 +26,32 @@ struct TouchSlider: View {
     /// How far one swipe up or down moves the value with VoiceOver, as a share of the range.
     private static let spokenStep = 0.05
     private static let disabledOpacity = 0.5
-    /// The thumb's centre stays this far inside each end.
-    private static let travelInset: CGFloat = 18
+    /// Carbon's thumb is 14 across, and its track 2 thick, in a slider 48 tall.
+    private static let thumb: CGFloat = 14
+    private static let trackHeight: CGFloat = 2
+    private static let warmthHeight: CGFloat = 8
 
     var body: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
             let centre = SliderMath.thumbCentre(
-                ratio: SliderMath.ratio(of: value, in: range), width: width, thumb: Self.travelInset)
+                ratio: SliderMath.ratio(of: value, in: range), width: width, thumb: Self.thumb)
             ZStack(alignment: .leading) {
                 track
-                fill.frame(width: centre + Theme.thumbWidth)
-                RoundedRectangle(cornerRadius: Theme.thumbWidth / 2)
-                    .fill(Theme.thumb)
-                    .shadow(color: .black.opacity(0.55), radius: 2)
-                    .frame(width: Theme.thumbWidth, height: Theme.thumbHeight)
-                    .offset(x: centre - Theme.thumbWidth / 2)
+                if look == .fill {
+                    Rectangle().fill(Theme.layerSelectedInverse.color)
+                        .frame(width: centre, height: Self.trackHeight)
+                }
+                Rectangle()
+                    .fill(Theme.layerSelectedInverse.color)
+                    .frame(width: Self.thumb, height: Self.thumb)
+                    .offset(x: centre - Self.thumb / 2)
             }
-            .frame(height: Theme.sliderHeight)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.sliderRadius))
-            .overlay(RoundedRectangle(cornerRadius: Theme.sliderRadius).strokeBorder(Theme.edge.color, lineWidth: 1))
-            // A little above and below the bar counts too, without the bar taking more room.
-            .padding(.vertical, Theme.sliderReach)
+            .frame(height: Theme.large, alignment: .leading)
             .contentShape(Rectangle())
             .gesture(TouchGesture(mode: .bar) { point in set(at: point.x, width: width) })
-            .padding(.vertical, -Theme.sliderReach)
         }
-        .frame(height: Theme.sliderHeight)
+        .frame(height: Theme.large)
         .opacity(enabled ? 1 : Self.disabledOpacity)
         .allowsHitTesting(enabled)
         .accessibilityElement()
@@ -75,20 +74,15 @@ struct TouchSlider: View {
     @ViewBuilder private var track: some View {
         if look == .warmth {
             LinearGradient(gradient: Theme.warmthTrack, startPoint: .leading, endPoint: .trailing)
+                .frame(height: Self.warmthHeight)
+                .overlay(Rectangle().strokeBorder(Theme.borderSubtle.color, lineWidth: 1))
         } else {
-            Theme.sliderTrack.color
-        }
-    }
-
-    @ViewBuilder private var fill: some View {
-        switch look {
-        case .fill(let color): color
-        case .warmth: Color.clear
+            Theme.borderSubtle.color.frame(height: Self.trackHeight)
         }
     }
 
     private func set(at x: CGFloat, width: CGFloat) {
-        let ratio = SliderMath.ratio(x: x, width: width, thumb: Self.travelInset)
+        let ratio = SliderMath.ratio(x: x, width: width, thumb: Self.thumb)
         send(SliderMath.value(at: ratio, in: range, step: step))
     }
 

@@ -1,115 +1,214 @@
 import SwiftUI
 
-/// Everything that runs by itself: rooms that follow their sensor, then what runs at a time
-/// (`Automations` in web/Automations.jsx).
+/// Everything that runs by itself: rooms that follow their sensor, each with its rule to change right
+/// there, then what runs at a time as rows that open to edit (`Automations` in web/Automations.jsx).
 struct AutomationsScreen: View {
     let store: LiveStore
 
-    @Environment(\.openSheet) private var open
-    @State private var adding = false
+    /// What the editor is open for: a new automation, or a saved one by its id.
+    private enum Editing: Identifiable, Equatable {
+        case new
+        case saved(String)
+
+        var id: String {
+            switch self {
+            case .new: "new"
+            case .saved(let id): id
+            }
+        }
+    }
+
+    @State private var editing: Editing?
 
     var body: some View {
         let snapshot = store.shown
-        let sensors = snapshot?.devices.filter(\.isPresence) ?? []
-        let watched = (snapshot?.groups ?? []).filter { room in
-            sensors.contains { room.deviceIds.contains($0.id) }
-        }
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                // On a phone the page's button spans the width under its title.
                 PageTitle(text: "Automations")
-                    .padding(.top, 4)
-                ForEach(watched) { room in
-                    Button {
-                        open(.group(room.id))
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(room.name)
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundStyle(Theme.text.color)
-                                Text(Words.presenceText(room.presence))
-                                    .font(.subheadline)
-                                    .foregroundStyle(Theme.dimmed.color)
-                                    .multilineTextAlignment(.leading)
+                newButton(.primary)
+                    .padding(.top, Theme.s05)
+                    .padding(.bottom, Theme.s07)
+                if let snapshot {
+                    let watched = AutomationsLayout.watched(snapshot)
+                    if !watched.isEmpty {
+                        SectionHeading("Rooms that follow a sensor", first: true)
+                        VStack(spacing: Theme.s05) {
+                            ForEach(watched) { room in
+                                WatchedBlock(store: store, watched: room)
                             }
-                            Spacer(minLength: 8)
-                            Image(systemName: "chevron.right")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(Theme.text.color)
                         }
-                        .block(text: true)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("presence-\(room.name)")
-                }
-                ForEach(snapshot?.automations ?? []) { automation in
-                    AutomationRow(store: store, automation: automation)
-                }
-                if snapshot == nil {
-                    note("Not connected to the server yet.")
+                    SectionHeading("At a time", first: AutomationsLayout.watched(snapshot).isEmpty)
+                    if snapshot.automations.isEmpty {
+                        VStack(alignment: .leading, spacing: Theme.s05) {
+                            Text("Nothing runs at a set time yet. Switch lights on or off at a time of day, or after a timer.")
+                                .type(.body01)
+                                .foregroundStyle(Theme.textPrimary.color)
+                            newButton(.tertiary, fill: false)
+                        }
+                        .tile(padding: EdgeInsets(top: Theme.s06, leading: Theme.s05, bottom: Theme.s06, trailing: Theme.s05))
+                    } else {
+                        ListBlock {
+                            ForEach(snapshot.automations) { automation in
+                                ScheduleRowView(store: store, snapshot: snapshot, automation: automation) {
+                                    editing = .saved(automation.id)
+                                }
+                            }
+                        }
+                    }
                 } else {
-                    if snapshot?.automations.isEmpty == true { note("Nothing runs at a set time yet.") }
-                    Button("New automation") { adding = true }
-                        .buttonStyle(PageButtonStyle(prominent: true))
-                        .accessibilityIdentifier("new-automation")
+                    Text("Not connected to the server yet.")
+                        .type(.bodyCompact02)
+                        .foregroundStyle(Theme.textSecondary.color)
+                        .padding(.top, Theme.s06)
                 }
             }
-            .padding(.horizontal, Theme.pagePadding)
-            .padding(.bottom, 24)
+            .padding(.horizontal, Theme.pageMargin)
+            .padding(.top, Theme.s06)
+            .padding(.bottom, Theme.s10)
         }
-        .background(Theme.page.color, ignoresSafeAreaEdges: .all)
+        .background(Theme.background.color, ignoresSafeAreaEdges: .all)
         .scrollIndicators(.hidden)
         .underStatusBar()
-        .sheet(isPresented: $adding) {
-            if let snapshot {
-                NewAutomationSheet(store: store, snapshot: snapshot) { adding = false }
-            }
+        .sheet(item: $editing) { editing in
+            AutomationSheet(store: store, automation: editing == .new ? nil : editing.id) { self.editing = nil }
         }
     }
 
-    private func note(_ text: LocalizedStringKey) -> some View {
-        Text(text)
-            .font(Theme.body)
-            .foregroundStyle(Theme.dimmed.color)
-            .padding(.horizontal, 6)
+    private func newButton(_ kind: ButtonKind, fill: Bool = true) -> some View {
+        Button("New automation") { editing = .new }
+            .buttonStyle(.carbon(kind, icon: .add, fill: fill))
+            .accessibilityIdentifier("new-automation")
     }
 }
 
-/// One automation: what it is called, when it runs, whether it does, and a second-tap delete.
-private struct AutomationRow: View {
+/// A room that follows its sensor: its name and what the sensor sees on one line, its lights under them, and
+/// its rule, changed right here, under a rule (`Watched`).
+private struct WatchedBlock: View {
     let store: LiveStore
-    var automation: Automation
+    var watched: WatchedRoom
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(automation.name)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(Theme.text.color)
-                    Text(AutomationsLayout.whenText(automation.when))
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.text.color)
-                    if let next = AutomationsLayout.nextText(automation.nextRunAt) {
-                        Text(next)
-                            .font(.caption)
-                            .foregroundStyle(Theme.dimmed.color)
+        let someone = watched.sensor.reachable && watched.sensor.state.occupied == true
+        VStack(alignment: .leading, spacing: Theme.s06) {
+            VStack(alignment: .leading, spacing: Theme.s02) {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.s05) {
+                    Text(watched.room.name)
+                        .type(.headingCompact02)
+                        .foregroundStyle(Theme.textPrimary.color)
+                    Spacer(minLength: 0)
+                    HStack(spacing: Theme.s03) {
+                        if watched.sensor.reachable || someone {
+                            Rectangle()
+                                .fill(someone ? Theme.supportSuccess.color : Theme.iconSecondary.color)
+                                .frame(width: 8, height: 8)
+                        } else {
+                            Rectangle().fill(Theme.supportError.color).frame(width: 8, height: 8)
+                        }
+                        SeenText(sensor: watched.sensor, offAfterMs: watched.offAfterMs)
+                            .type(.bodyCompact01)
+                            .foregroundStyle(Theme.textPrimary.color)
+                            .multilineTextAlignment(.trailing)
                     }
                 }
-                Spacer(minLength: 8)
-                Toggle("Run \(automation.name)", isOn: Binding(
-                    get: { automation.enabled },
-                    set: { on in Task { await store.setAutomation(automation.id, enabled: on) } }
-                ))
-                .labelsHidden()
-                .tint(Theme.accent.color)
+                Text(watched.detail)
+                    .type(.bodyCompact01)
+                    .foregroundStyle(Theme.textSecondary.color)
             }
-            ConfirmButton(title: "Delete", small: true) {
-                Task { await store.removeAutomation(automation.id) }
+            VStack(alignment: .leading, spacing: Theme.s06) {
+                PresenceBlock(store: store, room: watched.room)
+                    .id(watched.room.id)
             }
-            .accessibilityIdentifier("delete-\(automation.name)")
+            .padding(.top, Theme.s06)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.borderSubtle.color).frame(height: 1) }
         }
-        .block(text: true)
+        .padding(EdgeInsets(top: Theme.s05, leading: Theme.s05, bottom: Theme.s06, trailing: Theme.s05))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.layer.color)
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("presence-\(watched.room.name)")
+    }
+}
+
+/// One automation on a line: when (large), on which days, what it does, when next, and its toggle.
+private struct ScheduleRowView: View {
+    let store: LiveStore
+    var snapshot: Snapshot
+    var automation: Automation
+    var onOpen: () -> Void
+
+    var body: some View {
+        // Every 30 seconds: a timer's "In 9 min" and "today" move on.
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let row = AutomationsLayout.row(automation, in: snapshot, now: context.date)
+            HStack(alignment: .top, spacing: Theme.s03) {
+                Button(action: onOpen) {
+                    HStack(alignment: .top, spacing: Theme.s05) {
+                        VStack(alignment: .leading, spacing: Theme.s03) {
+                            Text(row.clock)
+                                .type(.heading04)
+                                .monospacedDigit()
+                                .foregroundStyle(row.enabled ? Theme.textPrimary.color : Theme.textSecondary.color)
+                            if let days = row.days {
+                                HStack(spacing: Theme.s02) {
+                                    ForEach(days) { day in
+                                        Text(day.letter)
+                                            .type(.label01)
+                                            .fontWeight(day.set ? .semibold : .regular)
+                                            .frame(width: 12)
+                                            .foregroundStyle(
+                                                day.set
+                                                    ? (row.enabled ? Theme.textPrimary.color : Theme.textSecondary.color)
+                                                    : Theme.textDisabled.color)
+                                    }
+                                }
+                            } else {
+                                Text("Once")
+                                    .type(.label01)
+                                    .foregroundStyle(Theme.textSecondary.color)
+                            }
+                        }
+                        .frame(width: 112, alignment: .leading)
+                        VStack(alignment: .leading, spacing: Theme.s02) {
+                            Text(row.name)
+                                .type(.headingCompact02)
+                                .foregroundStyle(row.enabled ? Theme.textPrimary.color : Theme.textSecondary.color)
+                                .lineLimit(2)
+                            Text(row.does)
+                                .type(.bodyCompact01)
+                                .foregroundStyle(Theme.textSecondary.color)
+                                .lineLimit(3)
+                            if let status = row.status {
+                                Text(status)
+                                    .type(.label01)
+                                    .foregroundStyle(Theme.textSecondary.color)
+                                    .padding(.top, Theme.s01)
+                            }
+                        }
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(EdgeInsets(top: Theme.s05, leading: Theme.s05, bottom: Theme.s05, trailing: 0))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RowButtonStyle())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(
+                    ([row.clock, row.days == nil ? "Once" : row.daysText, row.name, row.does] + [row.status].compactMap { $0 })
+                        .joined(separator: ", ")
+                )
+                .accessibilityIdentifier("automation-\(row.name)")
+                .accessibilityAddTraits(.isButton)
+                CarbonToggle(label: "Run \(row.name)", isOn: row.enabled, small: true) { on in
+                    Task { await store.setAutomation(automation.id, enabled: on) }
+                }
+                .padding(.top, Theme.s05)
+                .padding(.trailing, Theme.s05)
+                .accessibilityIdentifier("run-\(row.name)")
+            }
+        }
     }
 }

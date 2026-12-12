@@ -30,10 +30,10 @@ struct SensorPanel: View {
     private var sensor: Device { model.device }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            now.block(text: true)
-            lastHour.block(text: true)
-            reported.block(text: true)
+        PanelBody {
+            now
+            lastHour
+            reported
         }
         .task(id: sensor.id) {
             let id = sensor.id
@@ -47,43 +47,42 @@ struct SensorPanel: View {
     // ---- now ----
 
     private var now: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            SeenText(sensor: sensor, offAfterMs: model.offAfterMs)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(Theme.text.color)
-            if sensor.reachable, let since = sensor.since.flatMap(Moments.parse) {
-                Text("Since \(Moments.clock(since))")
-                    .font(Theme.small)
-                    .foregroundStyle(Theme.dimmed.color)
+        PanelSection {
+            VStack(alignment: .leading, spacing: Theme.s02) {
+                SeenText(sensor: sensor, offAfterMs: model.offAfterMs)
+                    .type(.heading04)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.textPrimary.color)
+                if sensor.reachable, let since = sensor.since.flatMap(Moments.parse) {
+                    Text("Since \(Moments.clock(since))")
+                        .type(.label01)
+                        .foregroundStyle(Theme.textSecondary.color)
+                }
             }
             let readings = sensor.reachable ? SensorLayout.listed(of: sensor) : []
             if !readings.isEmpty {
-                LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 10) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: Theme.s06, alignment: .leading)], alignment: .leading, spacing: Theme.s05) {
                     ForEach(readings) { reading in
-                        VStack(alignment: .leading, spacing: 0) {
+                        VStack(alignment: .leading, spacing: Theme.s02) {
                             Text(reading.label)
-                                .font(.caption)
-                                .foregroundStyle(Theme.dimmed.color)
+                                .type(.label01)
+                                .foregroundStyle(Theme.textSecondary.color)
                             Text(reading.value)
-                                .font(Theme.body.weight(.semibold))
-                                .foregroundStyle(Theme.text.color)
+                                .type(.heading03)
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.textPrimary.color)
                         }
                         .accessibilityElement(children: .combine)
                     }
                 }
-                .padding(.top, 8)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // ---- its last hour ----
 
     private var lastHour: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Last hour")
-                .font(Theme.blockTitle)
-                .foregroundStyle(Theme.text.color)
+        PanelSection(heading: "Last hour") {
             // The chart's own clock: the hour moves on as it is looked at.
             TimelineView(.periodic(from: .now, by: 10)) { context in
                 HourChart(
@@ -92,19 +91,14 @@ struct SensorPanel: View {
                     summary: SensorLayout.headline(sensor))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // ---- what it reported ----
 
     private var reported: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("What it reported")
-                .font(Theme.blockTitle)
-                .foregroundStyle(Theme.text.color)
+        PanelSection(heading: "What it reported") {
             Feed(rows: SensorLayout.feed(sensor, list))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -119,10 +113,10 @@ private struct HourChart: View {
     /// What it says now, for a sensor that only measures.
     var summary: String
 
-    private static let someone = "Someone here"
-    /// `amber.4` and `gray.6` of the page.
-    private static let amber = Color(hex: "#ffbc38") ?? .orange
-    private static let gray = Color(hex: "#868e96") ?? .gray
+    private static let someone = "Someone there"
+    /// The first two colours of Carbon's chart palette, which the page's chart takes in this order.
+    private static let purple = Color(hex: "#6929c4") ?? .purple
+    private static let cyan = Color(hex: "#1192e8") ?? .cyan
 
     var body: some View {
         // Swift Charts has one scale up the side: the reading is drawn as a share of its highest, and the
@@ -148,7 +142,7 @@ private struct HourChart: View {
             }
         }
         .chartForegroundStyleScale(
-            domain: presence ? [Self.someone, line] : [line], range: presence ? [Self.amber, Self.gray] : [Self.gray])
+            domain: presence ? [Self.someone, line] : [line], range: presence ? [Self.purple, Self.cyan] : [Self.purple])
         .chartXScale(domain: now.addingTimeInterval(-SensorLayout.hour)...now)
         .chartYScale(domain: 0...1)
         .chartXAxis {
@@ -156,7 +150,7 @@ private struct HourChart: View {
                 AxisValueLabel {
                     if let date = value.as(Date.self) { Text(Moments.clock(date)) }
                 }
-                .font(.caption2)
+                .font(TypeStyle.label01.font)
             }
         }
         .chartYAxis {
@@ -164,14 +158,14 @@ private struct HourChart: View {
                 AxisValueLabel {
                     if let share = value.as(Double.self) { Text(String(Int((share * top).rounded()))) }
                 }
-                .font(.caption2)
+                .font(TypeStyle.label01.font)
             }
         }
         .chartLegend(position: .bottom, alignment: .center, spacing: 8)
         .frame(height: 150)
         .accessibilityLabel("Last hour")
         .accessibilityValue(
-            presence ? points.last.map { $0.someone == 1 ? "Someone here" : "Empty" } ?? "No reports yet" : summary)
+            presence ? points.last.map { $0.someone == 1 ? "Someone there" : "No one there" } ?? "No reports yet" : summary)
     }
 }
 
@@ -181,30 +175,25 @@ private struct Feed: View {
     var rows: [SensorLayout.FeedRow]
 
     @State private var height: CGFloat = 0
-    private static let tallest: CGFloat = 220
+    private static let tallest: CGFloat = 240
 
     var body: some View {
         if rows.isEmpty {
             Text("Nothing yet.")
-                .font(Theme.small)
-                .foregroundStyle(Theme.dimmed.color)
+                .type(.bodyCompact01)
+                .foregroundStyle(Theme.textSecondary.color)
         } else {
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(rows.indices, id: \.self) { index in
-                        let row = rows[index]
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text(Moments.clock(row.at, seconds: true))
-                                .font(Theme.small.monospacedDigit())
-                                .foregroundStyle(Theme.dimmed.color)
-                                .frame(minWidth: 88, alignment: .leading)
-                            Text(row.words)
-                                .font(row.big ? Theme.small.weight(.semibold) : Theme.small)
-                                .foregroundStyle(Theme.text.color)
-                            Spacer(minLength: 0)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
+                StructuredRows(count: rows.count, secondTrailing: false) { index in
+                    Text(Moments.clock(rows[index].at, seconds: true))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.textSecondary.color)
+                        .frame(minWidth: 88, alignment: .leading)
+                } second: { index in
+                    Text(rows[index].words)
+                        .font(rows[index].big ? TypeStyle.headingCompact01.font : TypeStyle.bodyCompact01.font)
+                        .foregroundStyle(Theme.textPrimary.color)
+                        .multilineTextAlignment(.leading)
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }

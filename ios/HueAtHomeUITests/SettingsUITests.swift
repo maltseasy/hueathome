@@ -14,6 +14,7 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(app.text("Philips Hue").waitForExistence(timeout: DemoHome.patience))
         XCTAssertTrue(app.text("Govee").exists)
         XCTAssertTrue(app.text("Zigbee").exists)
+        XCTAssertTrue(app.text("Dreo").exists)
         XCTAssertTrue(app.text("Working").exists)
         XCTAssertTrue(app.buttons["Search for lights"].exists)
         XCTAssertTrue(app.buttons["Look for lamps"].exists)
@@ -26,28 +27,51 @@ final class SettingsUITests: XCTestCase {
     }
 
     @MainActor
-    func testARoomIsAddedOpenedAndDeleted() {
+    func testEachConnectionListsItsDevicesWithTheirStateAndOpensThem() {
+        let app = DemoHome.launch()
+        app.openTab("Settings")
+        let lamp = app.element(id: "device-Desk lamp")
+        XCTAssertTrue(lamp.waitForExistence(timeout: DemoHome.patience))
+        XCTAssertTrue(lamp.label.contains("Desk lamp, Office · Hue color lamp"), lamp.label)
+        XCTAssertNotNil(lamp.label.firstMatch(of: /On · \d+ %/), lamp.label)
+        let humidifier = app.element(id: "device-Bedroom humidifier")
+        app.reveal(humidifier)
+        XCTAssertTrue(humidifier.label.contains("44% · Auto to 50%"), humidifier.label)
+
+        humidifier.tap()
+        XCTAssertTrue(app.text("Humidity now", beginsWith: true).waitForExistence(timeout: DemoHome.patience))
+        app.closeSheet()
+    }
+
+    @MainActor
+    func testARoomIsAddedOpenedAndRemovedBehindASecondTap() {
         let app = DemoHome.launch()
         app.openTab("Settings")
         let field = app.element(id: "new-room")
         app.reveal(field)
         field.tap()
         field.typeText("Study")
-        app.buttons["Add"].tap()
+        app.element(id: "add-room").tap()
 
-        let study = app.buttons["Study"]
+        let study = app.element(id: "room-Study")
         XCTAssertTrue(study.waitForExistence(timeout: DemoHome.patience), "The new room never appeared")
         XCTAssertNotNil(DemoHome.room("Study"))
-        study.tap()
+        XCTAssertNotEqual(field.spokenValue, "Study", "The field kept what was typed")
 
-        let remove = app.element(id: "remove")
-        XCTAssertTrue(remove.waitForExistence(timeout: DemoHome.patience))
-        XCTAssertEqual(remove.label, "Delete this room")
+        // A row opens the room's sheet, where it can also be deleted.
+        study.tap()
+        let sheetRemove = app.element(id: "remove")
+        XCTAssertTrue(sheetRemove.waitForExistence(timeout: DemoHome.patience))
+        XCTAssertEqual(sheetRemove.label, "Delete this room")
+        app.closeSheet()
+
+        let remove = app.element(id: "remove-room-Study")
         app.reveal(remove)
+        // The first tap only arms it, for three seconds: the second comes at once.
         remove.tap()
+        XCTAssertNotNil(DemoHome.room("Study"), "One tap removed it")
         remove.tap()
-        XCTAssertTrue(remove.waitForNonExistence(timeout: DemoHome.patience), "The sheet stayed over a room that is gone")
-        XCTAssertTrue(app.buttons["Study"].waitForNonExistence(timeout: DemoHome.patience))
+        XCTAssertTrue(study.waitForNonExistence(timeout: DemoHome.patience))
         XCTAssertNil(DemoHome.room("Study"))
     }
 

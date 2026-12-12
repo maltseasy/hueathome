@@ -72,6 +72,8 @@ struct TargetsTests {
         let room = try #require(Targets.resolve(.group("g"), in: snapshot))
         #expect(!room.lit && room.state.on == false)
         #expect(room.capabilities["mist"] == nil && room.capabilities["mode"] == nil)
+        // Asked for itself, it is its own target, lit while it runs.
+        #expect(Targets.resolve(.device("h"), in: snapshot)?.lit == true)
     }
 
     @Test func anEmptyGroupIsOffWithNoBrightness() {

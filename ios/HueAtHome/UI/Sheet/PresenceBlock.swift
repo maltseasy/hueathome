@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// What a room does when its sensor sees someone come, and when it has seen no one for a while
-/// (`Presence` in web/LightSheet.jsx). The server runs it; this only sets it.
+/// (`Presence` in web/Sensor.jsx). The server runs it; this only sets it. In a room's panel, a sensor's,
+/// and in Automations.
 struct PresenceBlock: View {
     let store: LiveStore
     var room: LightGroup
@@ -17,23 +18,13 @@ struct PresenceBlock: View {
     private static let between = "Between two times"
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Text("Switch \(room.name) on when someone comes in")
-                    .font(Theme.blockTitle)
-                    .foregroundStyle(Theme.text.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Toggle("Switch \(room.name) on when someone comes in", isOn: Binding(get: { rule.on }, set: { on in save { $0.on = on } }))
-                    .labelsHidden()
-                    .tint(Theme.accent.color)
-            }
+        VStack(alignment: .leading, spacing: Theme.s06) {
+            CarbonToggle(label: "Switch on when someone comes in", isOn: rule.on) { on in save { $0.on = on } }
+                .accessibilityIdentifier("presence-on-\(room.name)")
             if rule.on {
-                Picker("Hours", selection: Binding(get: { hasHours ? Self.between : Self.anyHour }, set: hours)) {
-                    Text(Self.anyHour).tag(Self.anyHour)
-                    Text(Self.between).tag(Self.between)
-                }
-                .pickerStyle(.segmented)
+                ContentSwitcher(
+                    options: [Self.anyHour, Self.between].map { ChoiceOption(value: $0, label: $0) },
+                    value: hasHours ? Self.between : Self.anyHour, onPick: hours)
             }
             if rule.on && hasHours {
                 // One above the other: a wheel is as wide as iOS makes it, and two of them are wider than a phone.
@@ -42,7 +33,7 @@ struct PresenceBlock: View {
                 TimeWheel(label: "Until", time: rule.to) { time in if hasHours { save { $0.to = time } } }
             }
             Choice(
-                label: "Switch \(room.name) off after no one for",
+                label: "Switch off after no one for",
                 options: AutomationsLayout.waits.map { ChoiceOption(value: String($0 ?? 0), label: AutomationsLayout.waitLabel($0)) },
                 value: String(rule.offAfterMs ?? 0)
             ) { value in

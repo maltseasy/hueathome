@@ -6,10 +6,10 @@ import Testing
 struct AutomationsLayoutTests {
     // ---- the words ----
 
-    @Test func aFadeIsInstantOrInMinutesAndHours() {
-        #expect(AutomationsLayout.fadeLabel(0) == "Instant" && AutomationsLayout.fadeLabel(30) == "30 min")
+    @Test func aFadeIsAtOnceOrInMinutesAndHoursAndSoIsATimer() {
+        #expect(AutomationsLayout.fadeLabel(0) == "At once" && AutomationsLayout.fadeLabel(30) == "30 min")
         #expect(
-            AutomationsLayout.timers.map { Words.duration(ms: $0 * 60_000) }
+            AutomationsLayout.timers.map(AutomationsLayout.timerLabel)
                 == ["5 min", "10 min", "15 min", "30 min", "1 hour", "2 hours"])
     }
 
@@ -23,21 +23,100 @@ struct AutomationsLayoutTests {
         for minutes in [1, 2, 5, 10, 15, 30, 60] { #expect(AutomationsLayout.waits.contains(minutes * 60_000)) }
     }
 
-    @Test func aTimeSaysWhichDaysOnlyWhenItIsNotEveryDay() {
-        let every = Automation.When(time: "07:00", days: nil)
-        #expect(AutomationsLayout.whenText(every) == "07:00")
-        #expect(AutomationsLayout.whenText(Automation.When(time: "07:00", days: AutomationsLayout.days)) == "07:00")
-        #expect(AutomationsLayout.whenText(Automation.When(time: "07:00", days: ["mon", "tue"])) == "07:00 on mon, tue")
+    @Test func theDaysAreEveryDayWeekdaysWeekendsOrNamed() {
+        #expect(AutomationsLayout.daysText(nil) == "Every day")
+        #expect(AutomationsLayout.daysText(AutomationsLayout.days) == "Every day")
+        #expect(AutomationsLayout.daysText(["fri", "mon", "tue", "wed", "thu"]) == "Weekdays")
+        #expect(AutomationsLayout.daysText(["sun", "sat"]) == "Weekends")
+        #expect(AutomationsLayout.daysText(["thu", "mon"]) == "Mon, Thu")
+        #expect(AutomationsLayout.daysText([]) == "none")
     }
 
-    @Test func aOneOffSaysOnceAndOneForSomethingTheServerNoLongerDoesSaysSo() {
-        #expect(AutomationsLayout.whenText(Automation.When(at: "2026-12-14T07:00:00.000Z")).hasPrefix("Once at "))
-        #expect(AutomationsLayout.whenText(Automation.When()) == "No longer runs")
+    private var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
     }
 
-    @Test func theNextRunIsNamedOnlyWhileThereIsOne() {
-        #expect(AutomationsLayout.nextText("2026-12-14T07:00:00.000Z")?.hasPrefix("Next: ") == true)
-        #expect(AutomationsLayout.nextText(nil) == nil && AutomationsLayout.nextText("") == nil)
+    @Test func theNextRunIsNamedByDayAnd24HourTime() {
+        let now = Moments.parse("2026-12-14T10:00:00.000Z")!  // a Monday
+        let next = { AutomationsLayout.whenNext($0, now: now, calendar: utc, locale: Locale(identifier: "en_GB")) }
+        #expect(next("2026-12-14T23:30:00.000Z") == "today 23:30")
+        #expect(next("2026-12-15T07:05:00.000Z") == "tomorrow 07:05")
+        #expect(next("2026-12-17T19:00:00.000Z") == "Thu 19:00")
+    }
+
+    @Test func aRowSaysItsTimeItsDaysWhatItDoesAndWhenNext() {
+        let snapshot = Snapshot(devices: [.light("a", name: "Desk")], groups: [.room("r", "Bedroom", ["a"])])
+        let now = Moments.parse("2026-12-14T10:00:00.000Z")!
+        func row(_ automation: Automation) -> ScheduleRow {
+            AutomationsLayout.row(automation, in: snapshot, now: now, calendar: utc)
+        }
+        let set: JSONValue = .object(["on": false])
+        let nightly = Automation(
+            id: "n", name: "Bedroom off at night", enabled: true, when: .init(time: "23:30"),
+            actions: [.object(["group": "r", "set": set])], nextRunAt: "2026-12-14T23:30:00.000Z")
+        #expect(row(nightly).clock == "23:30" && row(nightly).does == "Bedroom off")
+        #expect(row(nightly).status == "Next today 23:30" && row(nightly).days?.count == 7)
+        var paused = nightly
+        paused.enabled = false
+        #expect(row(paused).status == "Paused")
+        var gone = nightly
+        gone.when = .init()
+        #expect(row(gone).status == "No longer runs")
+        // A timer counts down, never below a minute; it has no days.
+        let timer = Automation(
+            id: "t", name: "Later", enabled: true, when: .init(at: "2026-12-14T10:09:00.000Z"),
+            actions: [.object(["device": "a", "set": set])])
+        #expect(row(timer).status == "In 9 min" && row(timer).days == nil && row(timer).clock == "10:09")
+        var late = timer
+        late.when = .init(at: "2026-12-14T09:00:00.000Z")
+        #expect(row(late).status == "In 1 min")
+    }
+
+    @Test func whatAStepDoesIsPutInWords() {
+        let snapshot = Snapshot(
+            devices: [.light("a", name: "Desk"), .humidifier("h", name: "Humidifier")],
+            groups: [.room("r", "Office", ["a"])])
+        func does(_ target: [String: JSONValue], _ set: [String: JSONValue]) -> String {
+            AutomationsLayout.doesText(
+                AutomationStep(group: target["group"]?.stringValue, device: target["device"]?.stringValue, set: set),
+                in: snapshot)
+        }
+        #expect(does(["group": "r"], ["on": true, "brightness": 60, "transitionMs": 900_000]) == "Office on · 60 % · fades over 15 min")
+        #expect(does(["group": "all"], ["on": false]) == "All lights off")
+        #expect(does(["group": "gone"], ["on": true]) == "A removed light on")
+        #expect(does(["device": "h"], ["on": true, "mode": "auto", "targetHumidity": 55]) == "Humidifier on · Auto to 55%")
+        #expect(does(["device": "h"], ["on": true, "mode": "manual", "mist": 4]) == "Humidifier on · Manual · mist 4")
+        #expect(does(["device": "a"], ["on": true, "color": "#ff0000"]) == "Desk on · and more")
+    }
+
+    @Test func aFormCanShowOnlyOneStepWithKeysItKnows() {
+        let one: JSONValue = .array([.object(["group": "r", "set": .object(["on": true, "mode": "auto"])])])
+        func make(_ actions: JSONValue?, _ when: Automation.When = .init(time: "07:00")) -> Automation {
+            Automation(id: "x", name: "x", enabled: true, when: when, actions: actions)
+        }
+        #expect(AutomationsLayout.isSimple(make(one)))
+        #expect(AutomationsLayout.isSimple(make(one, .init(at: "2026-12-14T07:00:00.000Z"))))
+        #expect(!AutomationsLayout.isSimple(make(one, .init())))
+        #expect(!AutomationsLayout.isSimple(make([.object(["group": "r", "set": .object(["on": true, "color": "#fff"])])])))
+        #expect(!AutomationsLayout.isSimple(make(.array([.object(["group": "r", "set": .object([:])]), .object(["group": "r", "set": .object([:])])]))))
+        #expect(!AutomationsLayout.isSimple(make(nil)))
+    }
+
+    @Test func aRoomWithASensorIsWatchedAndItsOffTimeShowsOnlyWhileALightIsOn() {
+        func watched(lit: Bool) -> [WatchedRoom] {
+            AutomationsLayout.watched(
+                Snapshot(
+                    devices: [.light("a", name: "Bedside", on: lit), .sensor("s", name: "Sensor"), .humidifier("h")],
+                    groups: [
+                        .room("r", "Bedroom", ["a", "s", "h"], presence: Presence(on: true, offAfterMs: 300_000)),
+                        .room("o", "Office", ["a"]),
+                    ]))
+        }
+        #expect(watched(lit: true).map(\.room.name) == ["Bedroom"])
+        #expect(watched(lit: true).first?.detail == "Bedside · 1 on" && watched(lit: true).first?.offAfterMs == 300_000)
+        #expect(watched(lit: false).first?.detail == "Bedside · off" && watched(lit: false).first?.offAfterMs == nil)
     }
 
     @Test func aTimeOfDayRoundTripsThroughTheWheel() {
@@ -99,7 +178,7 @@ struct AutomationsLayoutTests {
         var form = AutomationForm()
         form.on = false
         form.target = "device:d"
-        form.fade = 5
+        form.fadeMs = 300_000
         form.brightness = 40
         let actions = try fields(form.body(places))["actions"]
         #expect(actions == .array([.object(["device": "d", "set": .object(["on": false, "transitionMs": 300_000])])]))
@@ -133,6 +212,55 @@ struct AutomationsLayoutTests {
         #expect(try fields(form.body(places))["name"] == .string(String(repeating: flag, count: 16)))
     }
 
+    @Test func aHumidifierSendsItsModeAndTheLevelThatModeTakes() throws {
+        let all = places + [AutomationForm.Place(value: "device:h", label: "Humidifier", humidifier: true)]
+        var form = AutomationForm()
+        form.target = "device:h"
+        #expect(form.isHumidifier(all) && form.suggestedName(all) == "Humidifier on at 07:00")
+        // Sleep, the default, keeps a humidity; no brightness or fade goes with it.
+        form.fadeMs = 300_000
+        #expect(
+            try fields(form.body(all))["actions"]
+                == .array([.object(["device": "h", "set": .object(["on": true, "mode": "sleep", "targetHumidity": 50])])]))
+        form.mode = "manual"
+        form.mist = 5
+        #expect(
+            try fields(form.body(all))["actions"]
+                == .array([.object(["device": "h", "set": .object(["on": true, "mode": "manual", "mist": 5])])]))
+        form.on = false
+        #expect(
+            try fields(form.body(all))["actions"] == .array([.object(["device": "h", "set": .object(["on": false])])]))
+    }
+
+    @Test func aSavedAutomationFillsTheFormAndASavedTimerKeepsItsTimeUntilALengthIsPicked() throws {
+        let saved = Automation(
+            id: "t", name: "Dim later", enabled: true, when: .init(at: "2026-12-14T10:09:00.000Z"),
+            actions: [.object(["group": "r", "set": .object(["on": true, "brightness": 30, "transitionMs": 60_000])])])
+        var form = AutomationForm(saved)
+        #expect(form.timer && form.minutes == nil && form.kept && form.rings == "2026-12-14T10:09:00.000Z")
+        #expect(form.target == "group:r" && form.on && form.brightness == 30 && form.fadeMs == 60_000)
+        #expect(form.suggestedName([]) == nil)
+        let rooms = places + [AutomationForm.Place(value: "group:r", label: "Bedroom")]
+        #expect(form.suggestedName(rooms) == "Bedroom on later" && form.canSave(rooms))
+        // Kept: no `when` is sent, so the server's time stays; a typed name is still sent.
+        form.name = "Dim later"
+        let body = try fields(form.body(rooms))
+        #expect(body["when"] == nil && body["name"] == "Dim later")
+        // A length picked sends the new timer.
+        form.minutes = 30
+        #expect(try fields(form.body(rooms))["when"] == .object(["inMs": 1_800_000]))
+        #expect(!form.kept)
+    }
+
+    @Test func aSavedTimeOfDayFillsTheFormWithItsDays() {
+        let saved = Automation(
+            id: "n", name: "Off", enabled: true, when: .init(time: "23:30", days: ["mon", "fri"]),
+            actions: [.object(["device": "d", "set": .object(["on": false])])])
+        let form = AutomationForm(saved)
+        #expect(!form.timer && form.time == "23:30" && form.days == ["mon", "fri"] && form.minutes == 30)
+        #expect(form.target == "device:d" && !form.on)
+    }
+
     @Test func nothingIsSavedWithoutADayOrForALightThatWasRemoved() {
         var form = AutomationForm()
         form.days = []
@@ -153,5 +281,13 @@ struct AutomationsLayoutTests {
         #expect(AutomationForm.places(snapshot).map(\.value) == ["group:all", "group:full", "group:other"])
         // A humidifier is no light: it would be sent a brightness.
         #expect(AutomationForm.lights(snapshot).map(\.label) == ["Bedside", "Desk"])
+    }
+
+    @Test func aHumidifierIsItsOwnChoiceAndNotOneOfTheLights() {
+        let snapshot = Snapshot(
+            devices: [.light("a", name: "Desk"), .humidifier("h", name: "Humidifier")],
+            groups: [.room("r", "Office", ["a", "h"])])
+        #expect(AutomationForm.lights(snapshot).map(\.label) == ["Desk"])
+        #expect(AutomationForm.humidifiers(snapshot) == [.init(value: "device:h", label: "Humidifier", humidifier: true)])
     }
 }
