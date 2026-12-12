@@ -35,7 +35,7 @@ leaves running. They meet on Mosquitto (`brew services start mosquitto`, on 127.
 src/main.js          buildApp: Fastify, the two lowdb files, the drivers; run directly, it listens
 src/home.js          everything the server owns: devices (ids, names), rooms, actions
 src/automations.js   automations: a time (croner) or a timer; and rooms that follow their presence sensor
-src/history.js       what happened to each device, in data/history.db (node:sqlite), 90 days: commands, by whom
+src/history.js       what happened to each device, in data/history.db (node:sqlite), kept for good: commands, by whom
 src/api.js           /api/v1: zod schemas, the routes, the event stream, the Host/Origin guard
 src/color.js         colour maths (chroma-js) and `fail`, the error a request answers with
 src/drivers/hue.js   the bridge's v2 API over verified TLS (undici), its event stream (eventsource)
