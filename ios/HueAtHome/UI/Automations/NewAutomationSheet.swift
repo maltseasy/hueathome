@@ -45,7 +45,7 @@ struct NewAutomationSheet: View {
                     if form.timer {
                         Choice(
                             options: AutomationsLayout.timers.map {
-                                ChoiceOption(value: String($0), label: AutomationsLayout.span(minutes: Double($0)))
+                                ChoiceOption(value: String($0), label: Words.duration(ms: $0 * 60_000))
                             },
                             value: String(form.minutes)
                         ) { form.minutes = Int($0) ?? form.minutes }

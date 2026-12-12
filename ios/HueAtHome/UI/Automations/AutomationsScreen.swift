@@ -27,7 +27,7 @@ struct AutomationsScreen: View {
                                 Text(room.name)
                                     .font(.title3.weight(.semibold))
                                     .foregroundStyle(Theme.text.color)
-                                Text(AutomationsLayout.presenceText(room.presence))
+                                Text(Words.presenceText(room.presence))
                                     .font(.subheadline)
                                     .foregroundStyle(Theme.dimmed.color)
                                     .multilineTextAlignment(.leading)

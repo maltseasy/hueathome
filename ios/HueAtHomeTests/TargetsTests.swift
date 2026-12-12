@@ -55,13 +55,23 @@ struct TargetsTests {
         #expect(try #require(Targets.resolve(.group("g"), in: snapshot)).state.effect == "candle")
     }
 
-    @Test func aSensorIsNeitherListedNorAMemberOfARoomOrAll() {
+    /// The server never switches a sensor or a humidifier with its room or with every light.
+    @Test func aSensorOrAHumidifierIsNeitherAMemberOfARoomNorOfAll() {
         let snapshot = Snapshot(
-            devices: [.light("a"), .sensor("s", occupied: true)],
-            groups: [LightGroup(id: "g", name: "Den", type: "room", deviceIds: ["a", "s"])])
+            devices: [.light("a"), .sensor("s", occupied: true), .humidifier("h")],
+            groups: [LightGroup(id: "g", name: "Den", type: "room", deviceIds: ["a", "s", "h"])])
         #expect(Targets.topDevices(snapshot).map(\.id) == ["a"])
         #expect(Targets.allLights(snapshot).map(\.id) == ["a"])
         #expect(Targets.resolve(.group("g"), in: snapshot)?.members.map(\.id) == ["a"])
+    }
+
+    @Test func aRoomLitOnlyByItsHumidifierIsOff() throws {
+        let snapshot = Snapshot(
+            devices: [.light("a", on: false), .humidifier("h")],
+            groups: [LightGroup(id: "g", name: "Den", type: "room", deviceIds: ["a", "h"])])
+        let room = try #require(Targets.resolve(.group("g"), in: snapshot))
+        #expect(!room.lit && room.state.on == false)
+        #expect(room.capabilities["mist"] == nil && room.capabilities["mode"] == nil)
     }
 
     @Test func anEmptyGroupIsOffWithNoBrightness() {

@@ -47,18 +47,19 @@ enum Targets {
         }
     }
 
-    /// Devices without a parent, in name order: what is listed. Parts are reached through their
-    /// lamp, and a sensor is left to the page.
+    /// The devices without a parent that a room's power reaches, in name order: no part of a lamp (it is
+    /// reached through its lamp), no sensor and no humidifier (`Device.isLight`).
     static func topDevices(_ snapshot: Snapshot) -> [Device] {
-        byName(snapshot.devices.filter { $0.parent == nil && !$0.isSensor }, name: \.name)
+        byName(snapshot.devices.filter { $0.parent == nil && $0.isLight }, name: \.name)
     }
 
-    /// The devices `all` reaches: every light without a parent.
+    /// The devices `all` reaches: every one of kind `light` without a parent, never a plug
+    /// (`members('all')` in src/home.js).
     static func allLights(_ snapshot: Snapshot) -> [Device] {
-        topDevices(snapshot).filter(\.isLight)
+        topDevices(snapshot).filter { $0.kind == "light" }
     }
 
-    /// A group's members that the snapshot has, in name order.
+    /// A room's members that the snapshot has, in name order: what its power reaches, and what makes it lit.
     static func members(of group: LightGroup, in snapshot: Snapshot) -> [Device] {
         topDevices(snapshot).filter { group.deviceIds.contains($0.id) }
     }

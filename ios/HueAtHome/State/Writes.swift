@@ -42,7 +42,7 @@ extension LiveStore {
     /// Forgets a device; a driver that still sees it reports it again.
     @discardableResult
     func remove(device id: String) async -> Bool {
-        await call("DELETE", "/devices/\(id)", timeout: APIClient.removal)
+        await call("DELETE", "/devices/\(id)", timeout: APIClient.slow)
     }
 
     // ---- rooms ----
@@ -83,13 +83,14 @@ extension LiveStore {
 
     // ---- integrations ----
 
-    /// Asks an integration to do something: pair a bridge, look for lamps. Only the fields the
-    /// action names are sent.
+    /// Asks an integration to do something: pair a bridge, look for lamps, sign in to Dreo. Only the fields
+    /// the action names are sent, a password among them; a body is never logged. Returns whether it worked,
+    /// so a form can clear what was typed.
     @discardableResult
     func run(_ action: IntegrationAction, of integration: String, fields: [String: String] = [:]) async -> Bool {
         var body: [String: JSONValue] = [:]
         for field in action.fields ?? [] { body[field.name] = .string(fields[field.name] ?? "") }
-        return await call("POST", "/integrations/\(integration)/\(action.name)", .object(body))
+        return await call("POST", "/integrations/\(integration)/\(action.name)", .object(body), timeout: APIClient.slow)
     }
 
     private func ids(_ list: [String]) -> JSONValue { .array(list.map(JSONValue.string)) }

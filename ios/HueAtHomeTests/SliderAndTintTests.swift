@@ -114,9 +114,39 @@ struct GlowTests {
         #expect(Glow([Device.light("a", color: "#ffd9a8", kelvin: 2700)]).colors == ["#ffd9a8"])
     }
 
-    @Test func inkIsDarkOnAPaleColourAndWhiteOnADeepOne() {
-        #expect(Glow([Device.light("a", color: "#ffc37a")]).inkIsDark)
-        #expect(!Glow([Device.light("a", color: "#5000ff")]).inkIsDark)
+    @Test func aWhiteAtFiveThousandKelvinKeepsItsColourAndAWarmerOneToo() {
+        #expect(Glow([Device.light("a", color: "#ffe4c4", kelvin: 5000)]).colors == ["#ffe4c4"])
+        #expect(Glow([Device.light("a", color: "#fff6ec", kelvin: 5001)]).colors == [Glow.cool])
+    }
+
+    @Test func aHumidifierThatIsOnGlowsAsMistAndOneOffOrAwayDoesNot() {
+        #expect(Glow([.humidifier("h")]).colors == [Glow.mist])
+        #expect(!Glow([.humidifier("h", on: false)]).isLit)
+        #expect(!Glow([.humidifier("h", reachable: false)]).isLit)
+        #expect(Glow([Device.light("a", color: "#ff0000"), .humidifier("h")]).colors == ["#ff0000", "#9fd9f5"])
+    }
+
+    /// The page writes on a colour in whichever of its two inks stands out more (chroma.js `contrast`).
+    @Test func inkIsChosenByContrastAsThePageChoosesIt() {
+        func ink(_ color: String) -> String? { Glow([Device.light("a", color: color)]).ink }
+        for color in ["#ffc37a", "#cbdcff", "#9fd9f5", "#7b7b7b", "#ff0000", "#0a84ff"] {
+            #expect(ink(color) == Glow.darkInk, "\(color)")
+        }
+        // #777777 and #787878 had dark ink by the luminance threshold this app used before; the page writes white.
+        for color in ["#5000ff", "#a437ff", "#777777", "#787878", "#7a7a7a"] {
+            #expect(ink(color) == Glow.lightInk, "\(color)")
+        }
+        #expect(Glow([Device.light("a", color: "#ffc37a")]).inkIsDark && !Glow([Device.light("a", color: "#5000ff")]).inkIsDark)
+        let none = Glow([Device.light("a", on: false)])
+        #expect(none.ink == nil && none.inkIsDark)
+        #expect(abs(RGBA(0x777777).contrast(with: RGBA(0xFFFFFF)) - 4.48) < 0.01)
+        #expect(abs(RGBA(0x000000).contrast(with: RGBA(0xFFFFFF)) - 21) < 0.001)
+    }
+
+    @Test func theGradientHoldsItsLastColourToTheFarEdge() {
+        #expect(Glow([Device.light("a", on: false)]).gradient == [])
+        #expect(Glow([Device.light("a", color: "#5000ff")]).gradient == ["#5000ff", "#5000ff"])
+        #expect(Glow([Device.light("a", color: "#ff0000"), .humidifier("h")]).gradient == ["#ff0000", "#9fd9f5", "#9fd9f5"])
     }
 
     @Test func aColourIsReadFromTheServersTextAndWrittenBack() {

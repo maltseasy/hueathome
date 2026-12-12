@@ -11,9 +11,9 @@ struct SnapshotTests {
 
     @Test func theDemoSnapshotDecodesWithEveryDeviceAndGroup() throws {
         let snapshot = try Fixtures.snapshot()
-        #expect(snapshot.devices.count == 11)
+        #expect(snapshot.devices.count == 12)
         #expect(snapshot.groups.map(\.name).sorted() == ["Bedroom", "Garage", "Hallway", "Kitchen", "Office"])
-        #expect(snapshot.integrations.map(\.status) == ["ok"])
+        #expect(snapshot.integrations.map(\.status) == ["ok", "ok"])
         #expect(snapshot.home.version == "0.1.0")
     }
 
@@ -53,7 +53,8 @@ struct SnapshotTests {
              "groups":[],"automations":[{"id":"x"}]}
             """)
         let fan = try #require(snapshot.devices.first)
-        #expect(fan.kind == "fan" && !fan.isLight)
+        // A kind this build does not know is switched with its room, as the page has it.
+        #expect(fan.kind == "fan" && fan.isLight)
         #expect(fan.capabilities["speed"]?.type == "dial")
         #expect(fan.capabilities["broken"] == nil)
         #expect(fan.state.on)
@@ -147,13 +148,34 @@ struct SnapshotTests {
         #expect(hue.actions.map(\.name) == ["pair", "unpair"])
         #expect(hue.actions[0].fields?.first?.name == "ip")
         #expect(hue.actions[1].confirm != nil && hue.actions[1].fields == nil)
+        #expect(hue.actions[0].fields?.first?.isSecret == false)
+    }
+
+    @Test func aSignInsPasswordFieldIsSecretAndItsEmailIsNot() throws {
+        let action: IntegrationAction = try decode(
+            #"{"name":"signIn","label":"Sign in","fields":[{"name":"email","label":"Dreo email"},{"name":"password","label":"Dreo password","secret":true}]}"#)
+        #expect(action.fields?.map(\.isSecret) == [false, true])
+        #expect(action == Integration.dreoSignIn.actions[0])
+    }
+
+    /// What a room's power and its count take, and what "All lights" takes, as the page and the server have it.
+    @Test func whatARoomSwitchesIsAnythingButASensorOrAHumidifier() {
+        let kinds: [(Device, light: Bool, humidifier: Bool)] = [
+            (.light("l"), true, false), (.plug("p"), true, false), (Device(id: "f", name: "Fan", kind: "fan"), true, false),
+            (.sensor("s"), false, false), (.humidifier("h"), false, true),
+        ]
+        for (device, light, humidifier) in kinds {
+            #expect(device.isLight == light && device.isHumidifier == humidifier, "\(device.kind)")
+        }
+        #expect(Device.humidifier("h").isLit && !Device.humidifier("h", on: false).isLit)
+        #expect(!Device.humidifier("h", reachable: false).isLit)
     }
 
     @Test func aSensorReportsWhetherSomeoneIsThereAndHowLightItIs() {
         let sensor = Device(
             id: "s", name: "S", kind: "sensor", state: ["occupied": true, "illuminance": .number(12.4)])
         #expect(sensor.state.occupied == true && sensor.state.illuminance == 12.4 && sensor.isSensor)
-        #expect(Words.sees(sensor) == "Someone here")
+        #expect(Words.sees(sensor) == "Someone there")
         #expect(Words.sees(Device(id: "s", name: "S", kind: "sensor")) == "No reading yet")
         #expect(Words.sees(Device(id: "s", name: "S", kind: "sensor", reachable: false)) == "Sensor not answering")
     }

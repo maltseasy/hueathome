@@ -44,16 +44,26 @@ struct RGBA: Equatable {
         return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
     }
 
-    /// Light enough that dark text reads on it (Mantine's `isLightColor`, which the page uses).
-    var isLight: Bool { luminance >= 0.179 }
+    /// How much one colour stands out against another, from 1 to 21 (WCAG; `chroma.contrast`, which the
+    /// page uses).
+    func contrast(with other: RGBA) -> Double {
+        let (one, two) = (luminance, other.luminance)
+        return (max(one, two) + 0.05) / (min(one, two) + 0.05)
+    }
 }
 
-/// What a tile, a power button or a panel shows of the lights that are on (web/look.jsx, `glow`).
+/// What a tile, a power button or a panel shows of the lights that are on, and of a humidifier that is
+/// (web/look.jsx, `glow`).
 struct Glow: Equatable {
     /// A light that has no colour of its own.
     static let warm = "#ffc37a"
     /// A cold white, which as it is would not show on a pale page.
     static let cool = "#cbdcff"
+    /// A humidifier that is on.
+    static let mist = "#9fd9f5"
+    /// The two inks a lit tile can write in: Carbon's darkest grey, or white.
+    static let darkInk = "#161616"
+    static let lightInk = "#ffffff"
     /// Whites above this show as `cool`.
     static let coolAbove = 5000
     /// At most this many colours, in the order of the lights.
@@ -65,7 +75,9 @@ struct Glow: Equatable {
     init(_ lights: [Device]) {
         var seen: [String] = []
         for light in lights where light.isLit {
-            let color = (light.state.kelvin ?? 0) > Self.coolAbove ? Self.cool : (light.state.color ?? Self.warm)
+            let color =
+                light.isHumidifier
+                ? Self.mist : (light.state.kelvin ?? 0) > Self.coolAbove ? Self.cool : (light.state.color ?? Self.warm)
             if !seen.contains(color) { seen.append(color) }
         }
         colors = Array(seen.prefix(Self.most))
@@ -74,25 +86,16 @@ struct Glow: Equatable {
     var isLit: Bool { !colors.isEmpty }
     /// The colour a lit power button and a slider fill take: the first light's.
     var solid: String? { colors.first }
-    /// Dark text and icons go on `solid` when it is light, white ones otherwise.
-    var inkIsDark: Bool { solid.flatMap(RGBA.init(hex:))?.isLight ?? true }
-}
-
-/// How the server's words and readings are put to a person.
-enum Words {
-    /// `candle` becomes "Candle", `slow_fade` becomes "Slow fade" (`titled` in web/LightSheet.jsx).
-    static func capitalised(_ word: String) -> String {
-        let spaced = word.replacingOccurrences(of: "_", with: " ")
-        return spaced.prefix(1).uppercased() + spaced.dropFirst()
+    /// What text and icons are written in on `solid`: whichever of the two inks stands out more against it
+    /// (`--ink`); nil while nothing is lit.
+    var ink: String? {
+        guard let solid else { return nil }
+        guard let color = RGBA(hex: solid) else { return Self.darkInk }
+        return color.contrast(with: RGBA(0x161616)) >= color.contrast(with: RGBA(0xFFFFFF)) ? Self.darkInk : Self.lightInk
     }
-
-    /// What a presence sensor sees (`sees` in web/api.js).
-    static func sees(_ sensor: Device) -> String { sees(reachable: sensor.reachable, state: sensor.state) }
-
-    /// The same from what it last said: a sensor, or one point of its last hour.
-    static func sees(reachable: Bool, state: Values) -> String {
-        if !reachable { return "Sensor not answering" }
-        guard let occupied = state.occupied else { return "No reading yet" }
-        return occupied ? "Someone here" : "Empty"
-    }
+    /// The ink is dark, as it is while nothing is lit.
+    var inkIsDark: Bool { ink != Self.lightInk }
+    /// The colours a lit tile's gradient runs through (`--glow`: 100°, mixed in OKLab), the last one twice so
+    /// that it holds to the far edge; none while nothing is lit.
+    var gradient: [String] { colors.last.map { colors + [$0] } ?? [] }
 }

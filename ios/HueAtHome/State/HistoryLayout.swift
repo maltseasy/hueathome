@@ -4,38 +4,39 @@ import Foundation
 enum HistoryLayout {
     private static let who = ["page": "from the page", "iPhone app": "from the iPhone app", "API": "by the API"]
 
-    /// What a step set, in a few words: "On, 80%", "Off", "2700 K", "colour".
-    static func said(_ set: Values?) -> String {
+    /// What a step set, in a few words and in this order: "On, 80%", "Off", "2,700 K", "colour", "Sleep, to 50%",
+    /// "Tank empty" (`said`).
+    static func said(_ set: Values?, locale: Locale = .current) -> String {
         guard let set else { return "Changed" }
         var words: [String] = []
-        if let on = set["on"]?.boolValue { words.append(on ? "On" : "Off") }
-        if let brightness = set["brightness"] { words.append("\(number(brightness))%") }
-        if let kelvin = set["kelvin"], kelvin.doubleValue != nil, kelvin.doubleValue != 0 {
-            words.append("\(number(kelvin)) K")
-        } else if let color = set["color"], color.stringValue?.isEmpty == false {
+        if let on = set["on"] { words.append(on == .bool(true) ? "On" : "Off") }
+        if let brightness = set["brightness"] { words.append("\(Words.plain(brightness))%") }
+        if let kelvin = set["kelvin"]?.doubleValue, kelvin != 0 {
+            words.append("\(Words.whole(Int(kelvin.rounded()), locale: locale)) K")
+        } else if let color = set.color, !color.isEmpty {
             words.append("colour")
         }
         if let effect = set.effect, !effect.isEmpty { words.append(effect == "none" ? "no effect" : Words.capitalised(effect)) }
         if set["segments"] != nil, set["segments"] != .null { words.append("segment colours") }
-        if let speed = set["speed"] { words.append("speed \(number(speed))") }
-        if let occupied = set["occupied"]?.boolValue { words.append(occupied ? "Someone here" : "Empty") }
+        if let speed = set["speed"] { words.append("speed \(Words.plain(speed))") }
+        if let occupied = set["occupied"] { words.append(occupied == .bool(true) ? "Someone there" : "No one there") }
+        // A humidifier's: a mode this app does not know is said as it is.
+        if let mode = set.mode, !mode.isEmpty { words.append(Humidifier.modes.first { $0.value == mode }?.label ?? mode) }
+        if let target = set["targetHumidity"] { words.append("to \(Words.plain(target))%") }
+        if let mist = set["mist"] { words.append("mist \(Words.plain(mist))") }
+        if let tank = set["tankEmpty"] { words.append(tank == .bool(true) ? "Tank empty" : "Tank filled") }
         return words.isEmpty ? "Changed" : words.joined(separator: ", ")
     }
 
-    private static func number(_ value: JSONValue) -> String {
-        if let whole = value.intValue { return String(whole) }
-        return value.doubleValue.map { String($0) } ?? ""
-    }
-
     /// One line of the history: "On, 80% from the page", "Stopped answering".
-    static func told(_ entry: HistoryEntry) -> String {
+    static func told(_ entry: HistoryEntry, locale: Locale = .current) -> String {
         switch entry.what {
         case "away": return "Stopped answering"
         case "back": return "Answering again"
-        case "changed": return "\(said(entry.set)), changed elsewhere"
+        case "changed": return "\(said(entry.set, locale: locale)), changed elsewhere"
         default:
             let by = entry.by.map { who[$0] ?? "by \($0)" } ?? "by nobody"
-            return "\(said(entry.set)) \(by)\(entry.error != nil ? ": failed" : "")"
+            return "\(said(entry.set, locale: locale)) \(by)\(entry.error != nil ? ": failed" : "")"
         }
     }
 

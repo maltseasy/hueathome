@@ -32,17 +32,17 @@ struct SensorLayoutTests {
     @Test func aSensorSaysWhatItSeesAndCountsDownOnlyWhileTheRoomWillSwitchOff() {
         let since = moment(60)
         let empty = sensor(occupied: false, since: since)
-        #expect(SensorLayout.seen(empty, offAfterMs: nil, now: now) == "Empty")
-        #expect(SensorLayout.seen(empty, offAfterMs: 0, now: now) == "Empty")
+        #expect(SensorLayout.seen(empty, offAfterMs: nil, now: now) == "No one there")
+        #expect(SensorLayout.seen(empty, offAfterMs: 0, now: now) == "No one there")
         // Seen no one for a minute of the five it waits: four left.
-        #expect(SensorLayout.seen(empty, offAfterMs: 300_000, now: now) == "Empty · off in 4:00")
-        #expect(SensorLayout.seen(empty, offAfterMs: 300_000, now: now.addingTimeInterval(1)) == "Empty · off in 3:59")
+        #expect(SensorLayout.seen(empty, offAfterMs: 300_000, now: now) == "No one there · off in 4:00")
+        #expect(SensorLayout.seen(empty, offAfterMs: 300_000, now: now.addingTimeInterval(1)) == "No one there · off in 3:59")
         // The wait is over: nothing left to count.
-        #expect(SensorLayout.seen(empty, offAfterMs: 60_000, now: now) == "Empty")
+        #expect(SensorLayout.seen(empty, offAfterMs: 60_000, now: now) == "No one there")
         // Someone is there, or the sensor does not answer, or it has no \u{201C}since\u{201D}: no countdown.
-        #expect(SensorLayout.seen(sensor(occupied: true, since: since), offAfterMs: 300_000, now: now) == "Someone here")
+        #expect(SensorLayout.seen(sensor(occupied: true, since: since), offAfterMs: 300_000, now: now) == "Someone there")
         #expect(SensorLayout.seen(sensor(occupied: false, reachable: false, since: since), offAfterMs: 300_000, now: now) == "Sensor not answering")
-        #expect(SensorLayout.seen(sensor(occupied: false, since: nil), offAfterMs: 300_000, now: now) == "Empty")
+        #expect(SensorLayout.seen(sensor(occupied: false, since: nil), offAfterMs: 300_000, now: now) == "No one there")
         #expect(SensorLayout.seen(sensor(occupied: nil), offAfterMs: 300_000, now: now) == "No reading yet")
     }
 
@@ -59,17 +59,44 @@ struct SensorLayoutTests {
 
     @Test func theReadingsAreWhatItOnlyMeasuresWithTheWordsItIsGiven() {
         let readings = SensorLayout.readings(of: sensor())
-        // Light first, then by name. The link quality has no value, and presence is no number.
-        #expect(readings.map(\.key) == ["illuminance", "total_volatile_organic_compounds", "temperature"])
-        #expect(readings.map(\.label) == ["Light", "Air (VOCs)", "Temperature"])
-        #expect(readings.map(\.value) == ["12 lx", "95 ppb", "20 °C"])
+        // Light first, then the temperature, then the rest by name. The link quality has no value, and
+        // presence is no number.
+        #expect(readings.map(\.key) == ["illuminance", "temperature", "total_volatile_organic_compounds"])
+        #expect(readings.map(\.label) == ["Light", "Temperature", "Air (VOCs)"])
+        #expect(readings.map(\.value) == ["12 lx", "20 °C", "95 ppb"])
+    }
+
+    /// An Aranet4 as the page lists it: in the order it reports, each rounded and grouped.
+    @Test func anAirSensorsReadingsGoInTheOrderItReportsThemAndAreGrouped() {
+        var aranet = Device.airSensor("m")
+        for (key, unit, label) in [("humidity", "%", "Humidity"), ("pressure", "hPa", "Pressure"), ("battery", "%", "Battery")] {
+            aranet.capabilities[key] = Capability(type: "number", unit: unit, access: "r", label: label)
+        }
+        aranet.state.merge(["humidity": 29, "pressure": 1004.2, "battery": 52]) { _, new in new }
+        let readings = SensorLayout.readings(of: aranet, locale: Locale(identifier: "en_GB"))
+        #expect(readings.map(\.key) == ["co2", "temperature", "humidity", "pressure", "battery"])
+        #expect(readings.map(\.value) == ["520 ppm", "22 °C", "29 %", "1,004 hPa", "52 %"])
+        #expect(SensorLayout.listed(of: aranet).map(\.key) == ["temperature", "humidity", "pressure", "battery"])
+        #expect(SensorLayout.headline(aranet) == "CO₂ 520 ppm")
+    }
+
+    @Test func withoutLightOrCO2ASensorLeadsWithTheFirstItMeasuresInThatOrder() {
+        let sensor = Device(
+            id: "t", name: "T", kind: "sensor",
+            capabilities: [
+                "battery": Capability(type: "number", unit: "%", access: "r", label: "Battery"),
+                "temperature": Capability(type: "number", unit: "°C", access: "r", label: "Temperature"),
+            ],
+            state: ["battery": 80, "temperature": 21])
+        #expect(SensorLayout.mainKey(of: sensor) == "temperature")
+        #expect(SensorLayout.headline(sensor) == "Temperature 21 °C")
     }
 
     @Test func aReadingIsRoundedAsThePageRoundsAndOneWithoutAValueIsLeftOut() {
         #expect(SensorLayout.readings(of: sensor(lux: 12.5)).first?.value == "13 lx")
         #expect(SensorLayout.readings(of: sensor(lux: 12.4)).first?.value == "12 lx")
-        #expect(SensorLayout.readings(of: sensor(temperature: -2.5)).last?.value == "-2 °C")
-        #expect(SensorLayout.readings(of: sensor(lux: nil)).map(\.label) == ["Air (VOCs)", "Temperature"])
+        #expect(SensorLayout.readings(of: sensor(temperature: -2.5)).first { $0.key == "temperature" }?.value == "-2 °C")
+        #expect(SensorLayout.readings(of: sensor(lux: nil)).map(\.label) == ["Temperature", "Air (VOCs)"])
     }
 
     @Test func aReadingThatIsNotWrittenInTheSensorsCapabilitiesOrCanBeSetIsNotOne() {
@@ -134,7 +161,7 @@ struct SensorLayoutTests {
         air.reachable = false
         #expect(SensorLayout.headline(air) == "Sensor not answering")
         // One that sees people leads with what it sees, also when it measures light.
-        #expect(SensorLayout.headline(sensor(occupied: true)) == "Someone here")
+        #expect(SensorLayout.headline(sensor(occupied: true)) == "Someone there")
     }
 
     @Test func theChartHasATickEveryQuarterOfAnHourEndingNow() {
@@ -157,7 +184,7 @@ struct SensorLayoutTests {
         ]
         let feed = SensorLayout.feed(sensor(), list)
         // The one that changed nothing is not a line. The first says everything, and who is there at once.
-        #expect(feed.map(\.words) == ["Someone here", "Light 11 lx", "Empty · Light 10 lx · Temperature 20 °C"])
+        #expect(feed.map(\.words) == ["Someone there", "Light 11 lx", "No one there · Light 10 lx · Temperature 20 °C"])
         #expect(feed.map(\.big) == [true, false, true])
         #expect(feed.map(\.at) == [100, 200, 300].map { now.addingTimeInterval(-$0) })
     }
@@ -171,7 +198,7 @@ struct SensorLayoutTests {
         ]
         let feed = SensorLayout.feed(sensor(), list)
         // Away is said once, not again while it stays away; back, it is as if it said it all for the first time.
-        #expect(feed.map(\.words) == ["Someone here · Light 10 lx", "Not answering", "Someone here · Light 10 lx"])
+        #expect(feed.map(\.words) == ["Someone there · Light 10 lx", "Not answering", "Someone there · Light 10 lx"])
         #expect(feed.map(\.big) == [true, true, true])
     }
 

@@ -15,7 +15,7 @@ const SIGN_IN = {
     { name: 'password', label: 'Dreo password', secret: true },
   ],
 };
-const CAPABILITIES = {
+export const CAPABILITIES = {
   on: { type: 'boolean' },
   mode: { type: 'enum', values: MODES },
   targetHumidity: { type: 'number', min: 30, max: 90, unit: '%' },

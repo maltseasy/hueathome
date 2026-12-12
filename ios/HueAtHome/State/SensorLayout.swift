@@ -32,14 +32,27 @@ enum SensorLayout {
     /// Short names for the readings a sensor here has; any other keeps the name its driver gives it.
     private static let short = ["illuminance": "Light", "total_volatile_organic_compounds": "Air (VOCs)"]
 
-    /// The readings a sensor is charted by, and named by when it sees no one, in this order: its light, its CO₂.
-    private static let main = ["illuminance", "co2"]
+    /// The order readings go in. The page keeps the server's, which is the order a sensor reports them in
+    /// (an Aranet4: CO₂, temperature, humidity, pressure, battery); a dictionary has none, so these come
+    /// first, in this order, and the rest by name. Light and CO₂ lead: a sensor is charted by the first.
+    private static let order = ["illuminance", "co2", "temperature", "humidity", "pressure", "battery"]
 
-    /// The reading a sensor is charted by. Without light or CO₂ the page takes the first the server lists;
-    /// a dictionary has no order, so here it is the first by key.
+    private static func label(_ key: String, _ capability: Capability) -> String {
+        short[key] ?? capability.label ?? Words.capitalised(key)
+    }
+
+    private static func precedes(_ a: (key: String, label: String), _ b: (key: String, label: String)) -> Bool {
+        func rank(_ key: String) -> Int { order.firstIndex(of: key) ?? order.count }
+        return (rank(a.key), a.label, a.key) < (rank(b.key), b.label, b.key)
+    }
+
+    /// The reading a sensor is charted by, and named by when it sees no one: its light, its CO₂, or else the
+    /// first it measures.
     static func mainKey(of sensor: Device) -> String? {
-        let keys = sensor.capabilities.filter { $0.value.type == "number" && $0.value.access == "r" }.keys.sorted()
-        return main.first(where: keys.contains) ?? keys.first
+        sensor.capabilities
+            .filter { $0.value.type == "number" && $0.value.access == "r" }
+            .map { (key: $0.key, label: label($0.key, $0.value)) }
+            .min(by: precedes)?.key
     }
 
     /// What a sensor says first: whether it sees someone, or else its main reading ("CO₂ 520 ppm").
@@ -59,7 +72,7 @@ enum SensorLayout {
     /// The main reading's name with its unit, as the chart's legend says it: "Light (lx)".
     static func chartLabel(of sensor: Device) -> String? {
         guard let key = mainKey(of: sensor), let capability = sensor.capabilities[key] else { return nil }
-        let name = short[key] ?? capability.label ?? Words.capitalised(key)
+        let name = label(key, capability)
         return capability.unit.map { "\(name) (\($0))" } ?? name
     }
 
@@ -74,7 +87,7 @@ enum SensorLayout {
         return since.addingTimeInterval(Double(wait) / 1000)
     }
 
-    /// "Someone here", "Empty · off in 4:32", "CO₂ 520 ppm".
+    /// "Someone there", "No one there · off in 4:32", "CO₂ 520 ppm".
     static func seen(_ sensor: Device, offAfterMs: Int?, now: Date) -> String {
         var text = headline(sensor)
         if let end = countdownEnd(sensor, offAfterMs: offAfterMs), end > now {
@@ -90,23 +103,18 @@ enum SensorLayout {
 
     // ---- what it measures ----
 
-    /// Every number the sensor only measures, with the words it is given. The page lists them in the order
-    /// the server wrote them; a dictionary has none, so the main ones come first and the rest by name.
-    static func readings(of sensor: Device, state: Values? = nil) -> [Reading] {
+    /// Every number the sensor only measures, with the words it is given, in `order`: "Pressure", "1,004 hPa".
+    static func readings(of sensor: Device, state: Values? = nil, locale: Locale = .current) -> [Reading] {
         let state = state ?? sensor.state
         return sensor.capabilities
             .compactMap { key, capability -> Reading? in
                 guard capability.type == "number", capability.access == "r", let number = state[key]?.doubleValue
                 else { return nil }
-                let label = short[key] ?? capability.label ?? Words.capitalised(key)
-                // Rounded as the page rounds: halves go up, also below zero.
-                let rounded = Int((number + 0.5).rounded(.down))
-                return Reading(key: key, label: label, value: capability.unit.map { "\(rounded) \($0)" } ?? "\(rounded)")
+                // Rounded as the page rounds, halves up also below zero; then grouped as the phone groups.
+                let value = Words.whole(Int((number + 0.5).rounded(.down)), locale: locale)
+                return Reading(key: key, label: label(key, capability), value: value + (capability.unit.map { " \($0)" } ?? ""))
             }
-            .sorted { (rank($0.key), $0.label) < (rank($1.key), $1.label) }
-    }
-
-    private static func rank(_ key: String) -> Int { main.firstIndex(of: key) ?? main.count
+            .sorted { precedes(($0.key, $0.label), ($1.key, $1.label)) }
     }
 
     // ---- its last hour ----

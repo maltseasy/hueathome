@@ -45,14 +45,14 @@ extension Device {
         return Device(id: id, name: name ?? id, reachable: reachable, capabilities: capabilities, state: state)
     }
 
-    /// A presence sensor: in a room's `deviceIds`, never a tile.
+    /// A presence sensor: in a room's `deviceIds`, never switched with it.
     static func sensor(_ id: String, name: String? = nil, occupied: Bool = false) -> Device {
         Device(
             id: id, name: name ?? id, kind: "sensor", capabilities: ["occupied": Capability(type: "boolean", access: "r")],
             state: ["occupied": .bool(occupied)])
     }
 
-    /// A sensor that only measures the air, as an Aranet4 does: a chip on its room, and no presence rule.
+    /// A sensor that only measures the air, as an Aranet4 does: a tile of its own, and no presence rule.
     static func airSensor(_ id: String, name: String? = nil, co2: Double = 520) -> Device {
         Device(
             id: id, name: name ?? id, kind: "sensor",
@@ -89,6 +89,29 @@ extension Device {
         return copy
     }
 
+    /// A Dreo humidifier as src/drivers/dreo.js reports one: no room's power switches it.
+    static func humidifier(
+        _ id: String, name: String? = nil, on: Bool = true, mode: String? = "auto", targetHumidity: Int = 50, mist: Int = 3,
+        humidity: Double? = 44, tankEmpty: Bool = false, reachable: Bool = true
+    ) -> Device {
+        var state: Values = [
+            "on": .bool(on), "mode": mode.map(JSONValue.string) ?? .null, "targetHumidity": .number(Double(targetHumidity)),
+            "mist": .number(Double(mist)), "tankEmpty": .bool(tankEmpty),
+        ]
+        if let humidity { state["humidity"] = .number(humidity) }
+        return Device(
+            id: id, name: name ?? id, kind: "humidifier", integration: "dreo", model: "Dreo DR-HHM001S", reachable: reachable,
+            capabilities: [
+                "on": Capability(type: "boolean"),
+                "mode": Capability(type: "enum", values: ["manual", "auto", "sleep"]),
+                "targetHumidity": Capability(type: "number", min: 30, max: 90, unit: "%"),
+                "mist": Capability(type: "number", min: 1, max: 6),
+                "humidity": Capability(type: "number", unit: "%", access: "r", label: "Humidity"),
+                "tankEmpty": Capability(type: "boolean", access: "r", label: "Tank empty"),
+            ],
+            state: state)
+    }
+
     static func plug(_ id: String, name: String? = nil, on: Bool = false) -> Device {
         Device(
             id: id, name: name ?? id, kind: "plug", capabilities: ["on": Capability(type: "boolean")],
@@ -102,6 +125,18 @@ extension Snapshot {
         self.devices = devices
         self.groups = groups
     }
+}
+
+extension Integration {
+    /// Dreo before anyone has signed in: its action asks for an email and a password.
+    static let dreoSignIn = Integration(
+        id: "dreo", name: "Dreo", status: "setup",
+        message: "Sign in with the email and password of the Dreo app to add its humidifiers.",
+        actions: [
+            IntegrationAction(
+                name: "signIn", label: "Sign in",
+                fields: [.init(name: "email", label: "Dreo email"), .init(name: "password", label: "Dreo password", secret: true)])
+        ])
 }
 
 extension LightGroup {

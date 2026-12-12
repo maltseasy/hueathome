@@ -44,9 +44,10 @@ struct PresenceBlock: View {
             Choice(
                 label: "Switch \(room.name) off after no one for",
                 options: AutomationsLayout.waits.map { ChoiceOption(value: String($0 ?? 0), label: AutomationsLayout.waitLabel($0)) },
-                value: String((rule.offAfterMs ?? 0) / 60000)
+                value: String(rule.offAfterMs ?? 0)
             ) { value in
-                save { $0.offAfterMs = (Int(value) ?? 0) == 0 ? nil : (Int(value) ?? 0) * 60000 }
+                // The waits are in milliseconds, as the rule keeps them; Never is 0 here and null on the server.
+                save { $0.offAfterMs = (Int(value) ?? 0) == 0 ? nil : Int(value) }
             }
         }
         .releasing($held)

@@ -15,7 +15,7 @@ final class AutomationsUITests: XCTestCase {
         let presence = app.element(id: "presence-Bedroom")
         XCTAssertTrue(presence.waitForExistence(timeout: DemoHome.patience))
         XCTAssertTrue(presence.label.contains("On when someone comes in"), presence.label)
-        XCTAssertTrue(presence.label.contains("off after no one for 5 min"), presence.label)
+        XCTAssertTrue(presence.label.contains("off after 5 min with no one"), presence.label)
         XCTAssertTrue(app.text("Bedroom off at night").exists)
         XCTAssertTrue(app.text("23:30").exists)
 

@@ -125,9 +125,9 @@ struct WritesTests {
     @Test func aRemovalIsGivenAsLongAsTheServerTakesAndOtherCallsTheUsualTime() async {
         let rig = await rig(devices: [.light("a")])
         await rig.store.remove(device: "a")
-        #expect(rig.server.requests.last?.timeoutInterval == APIClient.removal)
+        #expect(rig.server.requests.last?.timeoutInterval == APIClient.slow)
         // The server waits up to 15 s, and once more with force.
-        #expect(APIClient.removal >= 30)
+        #expect(APIClient.slow >= 30)
         await rig.store.rename(device: "a", to: "Desk")
         #expect(rig.server.requests.last?.timeoutInterval == APIClient.timeout)
     }
@@ -180,6 +180,17 @@ struct WritesTests {
         await rig.store.run(pair, of: "hue", fields: ["ip": "192.0.2.10", "other": "ignored"])
         #expect(rig.server.paths == ["POST /api/v1/integrations/hue/pair"])
         #expect(body(rig.server) == .object(["ip": "192.0.2.10"]))
+    }
+
+    /// Dreo's sign-in waits for Dreo's cloud, and its password goes like any other field.
+    @Test func aSignInIsGivenAsLongAsASlowCallAndSendsItsSecretFieldLikeAnyOther() async {
+        let rig = await rig(devices: [])
+        let signIn = Integration.dreoSignIn.actions[0]
+        let worked = await rig.store.run(signIn, of: "dreo", fields: ["email": "a@example.com", "password": "pw", "other": "x"])
+        #expect(worked)
+        #expect(rig.server.paths == ["POST /api/v1/integrations/dreo/signIn"])
+        #expect(body(rig.server) == .object(["email": "a@example.com", "password": "pw"]))
+        #expect(rig.server.requests.last?.timeoutInterval == APIClient.slow)
     }
 
     @Test func anActionWithNoFieldsSendsAnEmptyObject() async {

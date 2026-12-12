@@ -107,8 +107,9 @@ enum SheetLayout {
         let watched = room.map { room in
             snapshot.devices.contains { $0.isPresence && room.deviceIds.contains($0.id) }
         } ?? false
-        // Any device of the room that is on, not only its lights, as the page has it.
-        let lit = room.map { room in snapshot.devices.contains { room.deviceIds.contains($0.id) && $0.isLit } } ?? false
+        // A light of the room that is on, as the page has it: never a sensor's night light, nor a humidifier.
+        let lit =
+            room.map { room in snapshot.devices.contains { room.deviceIds.contains($0.id) && $0.isLight && $0.isLit } } ?? false
         let integration = snapshot.integrations.first { $0.id == device?.integration }
         let via = integration?.name
         let own = controls(for: target, name: sensor ? "Its night light" : nil)

@@ -1,7 +1,9 @@
-// The server on fakes, with rooms, on port 8788 (PORT): a Hue bridge, the Govee floor lamp and a Zigbee
-// presence sensor that sees someone (EMPTY=1: no one, so its room counts down to switching off). What the
-// iPhone app's UI tests run against, and a way to look at the page without touching a real light.
-import { hexToXy } from '../src/color.js';
+// The server on fakes, with rooms, on port 8788 (PORT): a Hue bridge, the Govee floor lamp, a Zigbee
+// presence sensor that sees someone (EMPTY=1: no one, so its room counts down to switching off) and a Dreo
+// humidifier. What the iPhone app's UI tests run against, and a way to look at the page without touching a
+// real light.
+import { fail, hexToXy } from '../src/color.js';
+import { CAPABILITIES as HUMIDIFIER } from '../src/drivers/dreo.js';
 import { goveeDriver } from '../src/drivers/govee.js';
 import { fakeLamp, startApp, stubDriver, until } from '../test/fakes.js';
 
@@ -27,7 +29,7 @@ const lights = [
 ];
 const rooms = {
   Office: ['Ceiling', 'Desk lamp', 'Shelf strip', 'Floor lamp'],
-  Bedroom: ['Bedside left', 'Bedside right', 'Reading light', 'Bedroom sensor'],
+  Bedroom: ['Bedside left', 'Bedside right', 'Reading light', 'Bedroom sensor', 'Bedroom humidifier'],
   Kitchen: ['Pendant'],
   Hallway: ['Hallway', 'Landing'],
   Garage: [],
@@ -69,6 +71,48 @@ zigbee.start = async (report) => {
   say();
 };
 
+// A Dreo humidifier as dreo.js reports one. Like the real one, Auto and Sleep keep a target each and it shows
+// the one of the mode it is in; it takes a mist only in Manual and a target only in Auto or Sleep.
+const humidifier = {
+  nativeId: 'DEMO000000000001',
+  address: 'dreo:DEMO000000000001',
+  name: 'Bedroom humidifier',
+  model: 'Dreo DR-HHM001S',
+  kind: 'humidifier',
+  parent: null,
+  reachable: true,
+  capabilities: HUMIDIFIER,
+  state: { on: true, mode: 'auto', targetHumidity: 50, mist: 3, humidity: 44, tankEmpty: false },
+};
+const targets = { auto: 50, sleep: 45 };
+const dreo = stubDriver('dreo');
+dreo.name = 'Dreo';
+const tell = () => dreo.report([{ ...humidifier, state: { ...humidifier.state } }]);
+dreo.set = async (nativeId, { on, mode, targetHumidity, mist }) => {
+  const state = humidifier.state;
+  try {
+    if (on !== undefined) state.on = on;
+    if (mode !== undefined) state.mode = mode;
+    const kept = state.mode === 'sleep' ? 'sleep' : 'auto';
+    if (targetHumidity !== undefined) {
+      if (state.mode === 'manual')
+        throw fail(409, 'conflict', 'A target humidity is for Auto or Sleep. Choose one first.');
+      targets[kept] = targetHumidity;
+    }
+    state.targetHumidity = targets[kept];
+    if (mist !== undefined) {
+      if (state.mode !== 'manual') throw fail(409, 'conflict', 'Mist is set in Manual. Choose Manual first.');
+      state.mist = mist;
+    }
+  } finally {
+    tell();
+  }
+};
+dreo.start = async (report) => {
+  dreo.report = report;
+  tell();
+};
+
 const lamp = await fakeLamp();
 const quiet = { info() {}, warn() {}, error() {} };
 const govee = goveeDriver({ config: {}, save() {}, log: quiet, net: lamp.net });
@@ -76,7 +120,7 @@ const govee = goveeDriver({ config: {}, save() {}, log: quiet, net: lamp.net });
 const cleanup = [() => lamp.close()];
 const { app, api, state } = await startApp(
   { after: (fn) => cleanup.unshift(fn) },
-  { lights, extraDrivers: [govee, zigbee] },
+  { lights, extraDrivers: [govee, zigbee, dreo] },
 );
 await api('POST', '/integrations/govee/scan', {});
 await until(async () => (await state()).devices.some((each) => each.name === 'Floor lamp'));

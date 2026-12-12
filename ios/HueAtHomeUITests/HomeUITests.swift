@@ -25,7 +25,7 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(app.tile("Ceiling").exists)
 
         // Further down: the Bedroom with its sensor, a room with one light, the light that is away.
-        let sensor = app.control("Bedroom sensor: Someone here")
+        let sensor = app.control("Bedroom sensor: Someone there")
         app.reveal(sensor)
         XCTAssertTrue(sensor.exists)
         // A room with one light is that light: one tile, which carries the room's name and the light's.

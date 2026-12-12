@@ -1,15 +1,17 @@
 import XCTest
 
-/// The app in the simulator against the demo server (`npm run demo`, port 8788), which never
-/// touches real lights. These tests are skipped when the demo server is not running.
+/// The app in the simulator against the demo server (`npm run demo`, port 8788, or the port in DEMO_PORT,
+/// which `xcodebuild` passes on as `TEST_RUNNER_DEMO_PORT=<port>`), which never touches real lights. These
+/// tests are skipped when the demo server is not running.
 ///
 /// The demo's rooms, in the order the server has them: Office (Ceiling, Desk lamp, Shelf strip and the
-/// Floor lamp with its parts), Bedroom (Bedside left, Bedside right, Reading light, and a sensor with a
-/// presence rule), Kitchen (Pendant), Hallway (Hallway, and Landing, which does not answer) and an
-/// empty Garage; and one automation, "Bedroom off at night". The tests leave it as they found it.
+/// Floor lamp with its parts), Bedroom (Bedside left, Bedside right, Reading light, a sensor with a
+/// presence rule, and the Bedroom humidifier), Kitchen (Pendant), Hallway (Hallway, and Landing, which does
+/// not answer) and an empty Garage; and one automation, "Bedroom off at night". The tests leave it as
+/// they found it.
 enum DemoHome {
-    static let address = "http://localhost:8788"
-    private static let port: UInt16 = 8788
+    private static let port = UInt16(ProcessInfo.processInfo.environment["DEMO_PORT"] ?? "") ?? 8788
+    static let address = "http://localhost:\(port)"
 
     /// How long to wait for something that needs the server to answer.
     static let patience: TimeInterval = 10

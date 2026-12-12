@@ -32,9 +32,10 @@ struct APIClient {
     /// How long a command may take before the person is told it did not arrive. The server
     /// answers a light that does not respond within a few seconds itself.
     static let timeout: TimeInterval = 10
-    /// Removing a Zigbee device waits for it to leave the network: up to 15 s, and once more with force
-    /// when it does not answer (src/drivers/zigbee.js), so a removal that works can outlast a command.
-    static let removal: TimeInterval = 40
+    /// For what the server answers only once something slow is done: removing a Zigbee device waits for it to
+    /// leave the network (up to 15 s, and once more with force, src/drivers/zigbee.js), and an integration's
+    /// action such as a Dreo sign-in signs in to Dreo's cloud and then asks it about each humidifier.
+    static let slow: TimeInterval = 40
 
     var address: ServerAddress
     var transport: Transport = APIClient.urlSession()

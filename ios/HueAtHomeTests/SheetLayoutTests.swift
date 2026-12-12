@@ -179,16 +179,18 @@ struct SheetLayoutTests {
         #expect(model.presence == nil)
     }
 
-    @Test func aSensorKnowsHowLongItsRoomWaitsOnlyWhileSomethingInTheRoomIsOn() throws {
+    @Test func aSensorKnowsHowLongItsRoomWaitsOnlyWhileALightInTheRoomIsOn() throws {
         let rule = Presence(on: true, offAfterMs: 300_000)
         let room = LightGroup.room("r", "Bedroom", ["a", "s"], presence: rule)
         #expect(try sheet(.device("s"), [.light("a"), .sensor("s")], [room]).sensor?.offAfterMs == 300_000)
         #expect(try sheet(.device("s"), [.light("a", on: false), .sensor("s")], [room]).sensor?.offAfterMs == nil)
 
-        // The page asks of every device in the room, a sensor's night light too.
+        // Only a light of the room counts: not the sensor's own night light, nor a humidifier.
         var nightLight = Device.sensor("s")
         nightLight.state["on"] = true
-        #expect(try sheet(.device("s"), [.light("a", on: false), nightLight], [room]).sensor?.offAfterMs == 300_000)
+        #expect(try sheet(.device("s"), [.light("a", on: false), nightLight], [room]).sensor?.offAfterMs == nil)
+        let damp = LightGroup.room("r", "Bedroom", ["a", "s", "h"], presence: rule)
+        #expect(try sheet(.device("s"), [.light("a", on: false), .sensor("s"), .humidifier("h")], [damp]).sensor?.offAfterMs == nil)
 
         // A room with no wait set counts down nothing.
         let none = LightGroup.room("r", "Bedroom", ["a", "s"], presence: Presence(on: true))

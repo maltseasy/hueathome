@@ -154,19 +154,11 @@ final class LiveStore {
 
     private func send(_ change: Change, to ref: TargetRef) async throws {
         let results = try await client.send(change, to: ref)
-        guard let failed = firstFailure(in: results, toGroup: ref.kind == .group) else { return }
+        // One that is not answering says so on its tile, nowhere else (`act` in web/api.js): the others still
+        // changed. When nothing took the change the server answers 502, and the client throws its error.
+        guard let failed = results.first(where: { !$0.ok && $0.error?.code != "device_unreachable" }) else { return }
         throw ServerError(
             code: failed.error?.code ?? "failed", message: failed.error?.message ?? "A light did not take the change.")
-    }
-
-    /// The first entry that failed in a way the person cannot already see. A light shown as
-    /// unreachable is expected not to answer a room's command: the others still changed.
-    private func firstFailure(in results: [ActionResult], toGroup: Bool) -> ActionResult? {
-        results.first { result in
-            guard !result.ok else { return false }
-            guard toGroup, result.error?.code == "device_unreachable", let id = result.device else { return true }
-            return snapshot?.devices.first { $0.id == id }?.reachable != false
-        }
     }
 
     /// After a failure the truth shows at once: nothing the person set is kept on screen.

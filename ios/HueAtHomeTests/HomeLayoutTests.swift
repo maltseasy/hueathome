@@ -25,6 +25,8 @@ struct HomeLayoutTests {
         #expect(model.allOn)
         let none = home([.light("a", on: false), .light("c", reachable: false)])
         #expect(none.summary == "All off" && !none.allOn)
+        let damp = home([.humidifier("h")])
+        #expect(damp.summary == "All off" && !damp.allOn)
     }
 
     // ---- a room ----
@@ -90,6 +92,46 @@ struct HomeLayoutTests {
         #expect(wait([.light("a", on: false)]) == nil)
         #expect(wait([.light("a"), .light("b", reachable: false)]) == 300_000)
         #expect(wait([.light("a", on: false), .light("b", reachable: false)]) == nil)
+        #expect(wait([.light("a", on: false), .humidifier("h")]) == nil)
+    }
+
+    /// A humidifier has a tile like a light's, saying what it is doing, but no room's power, count or
+    /// countdown takes it.
+    @Test func aHumidifierIsATileOfItsOwnAndNeverInTheRoomsCount() throws {
+        let bedroom = try #require(
+            home(
+                [.light("a", name: "Bedside"), .light("b", name: "Reading"), .humidifier("h", name: "Humidifier", humidity: 45)],
+                [.room("r", "Bedroom", ["a", "b", "h"])]
+            ).rooms.first)
+        #expect(bedroom.tile?.about == "All 2 on" && bedroom.tile?.lights.map(\.id) == ["a", "b"])
+        #expect(bedroom.tiles.map(\.name) == ["Bedside", "Reading", "Humidifier"])
+        let tile = try #require(bedroom.tiles.last)
+        #expect(tile.about == "45% · Auto to 50%" && !tile.dims && tile.levelText == "On")
+        #expect(tile.glow.colors == [Glow.mist])
+        #expect(HomeLayout.tile(.humidifier("h", on: false)).levelText == "Off")
+        // A room with one light is that light, and its humidifier still has its tile.
+        let kitchen = try #require(
+            home([.light("p", name: "Pendant"), .humidifier("h")], [.room("k", "Kitchen", ["p", "h"])]).rooms.first)
+        #expect(kitchen.tile?.about == "Pendant · On" && kitchen.tiles.map(\.ref) == [.device("h")])
+    }
+
+    @Test func aHumidifierThatDoesNotAnswerIsNamedWithTheLightsThatDoNot() throws {
+        let room = try #require(
+            home(
+                [
+                    .light("a", name: "Lamp"), .light("b", name: "Landing", reachable: false),
+                    .humidifier("h", name: "Dreo", reachable: false),
+                ],
+                [.room("r", "Hall", ["a", "b", "h"])]
+            ).rooms.first)
+        #expect(room.away.map(\.name) == ["Landing", "Dreo"])
+        #expect(room.tiles.map(\.name) == ["Lamp"])
+        let one = try #require(
+            home(
+                [.light("p", name: "Pendant", reachable: false), .humidifier("h", name: "Dreo", reachable: false)],
+                [.room("k", "Kitchen", ["p", "h"])]
+            ).rooms.first)
+        #expect(one.away.map(\.name) == ["Dreo"] && one.tile?.about == "Pendant · Not answering")
     }
 
     @Test func aRoomWithOnlyASensorHasNoLightsAndNoTilesButStillShows() throws {

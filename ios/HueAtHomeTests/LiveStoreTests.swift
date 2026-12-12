@@ -12,6 +12,7 @@ struct LiveStoreTests {
     private let hallway = TargetRef.device("6e6311281fe3")
     private let landing = TargetRef.device("6558f77cab47")
     private let fan = TargetRef.device("74b69d3e4b22")
+    private let humidifier = TargetRef.device("d5e0a1b2c3d4")
 
     private struct Rig {
         let store: LiveStore
@@ -52,7 +53,7 @@ struct LiveStoreTests {
 
         rig.stream.send("state", Fixtures.text("state", "json"))
         await until("the snapshot arrives") { rig.store.shown != nil }
-        #expect(rig.store.shown?.devices.count == 11)
+        #expect(rig.store.shown?.devices.count == 12)
         #expect(rig.server.requests.isEmpty)
     }
 
@@ -102,7 +103,7 @@ struct LiveStoreTests {
         let rig = await connected()
         rig.stream.drop()
         await until("the drop is noticed") { rig.store.offline }
-        #expect(rig.store.shown?.devices.count == 11)
+        #expect(rig.store.shown?.devices.count == 12)
 
         await until("the stream is opened again") { rig.stream.opened == 2 }
         #expect(rig.store.offline)
@@ -220,8 +221,24 @@ struct LiveStoreTests {
         let shown = try #require(rig.store.shown)
         #expect(Targets.allLights(shown).allSatisfy { !$0.isLit })
         #expect(rig.store.target(fan)?.lit == true)
+        #expect(rig.store.target(humidifier)?.lit == true)
         await until("it is sent") { rig.server.actions.count == 1 }
         #expect(rig.server.actions == [action(.all, ["on": false])])
+    }
+
+    /// The page's panel switches a humidifier that is off on with a new mode; one that is on is sent the mode alone.
+    @Test func aChangeToAHumidifierThatIsOffSwitchesItOn() async {
+        let rig = await connected()
+        rig.store.set(["mode": "sleep"], on: humidifier)
+        await until("it is sent") { rig.server.actions.count == 1 }
+        #expect(rig.server.actions.last == action(humidifier, ["mode": "sleep"]))
+
+        rig.store.set(["on": false], on: humidifier)
+        await until("it is switched off") { rig.server.actions.count == 2 }
+        try? await Task.sleep(for: .milliseconds(20))
+        rig.store.set(["mist": 2], on: humidifier)
+        await until("the mist is sent") { rig.server.actions.count == 3 }
+        #expect(rig.server.actions.last == action(humidifier, ["mist": 2, "on": true]))
     }
 
     // ---- when it goes wrong ----
@@ -266,16 +283,34 @@ struct LiveStoreTests {
         #expect(rig.store.target(landing)?.state.brightness == 20)
     }
 
-    @Test func aLightThoughtReachableNotAnsweringIsAnError() async {
+    /// A light that is not answering says so on its tile, nowhere else (`act` in web/api.js), also one the
+    /// app still thought was there: the others in the room took the change.
+    @Test func aRoomsLightNotAnsweringIsNoErrorWhileTheRequestWentThrough() async {
         let rig = await connected()
         rig.server.answer(
             """
-            {"results":[{"action":0,"device":"\(landing.id)","ok":false,
+            {"results":[{"action":0,"device":"\(hallway.id)","ok":true},
+              {"action":0,"device":"\(landing.id)","ok":false,
                "error":{"code":"device_unreachable","message":"Landing did not respond. Check that it has power."}}]}
             """)
-        rig.store.set(["brightness": 20], on: hallRoom)
+        rig.store.set(["on": true], on: hallRoom)
+        await until("it is answered") { rig.server.requests.count == 1 }
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(rig.store.toast == nil)
+    }
+
+    /// When nothing took the change the server answers 502, and why is said.
+    @Test func aCommandNothingTookSaysWhy() async {
+        let rig = await connected()
+        rig.server.answer(
+            """
+            {"error":{"code":"device_unreachable","message":"Landing did not answer"},
+             "results":[{"action":0,"device":"\(landing.id)","ok":false,
+               "error":{"code":"device_unreachable","message":"Landing did not answer"}}]}
+            """, status: 502)
+        rig.store.set(["on": true], on: landing)
         await until("the error shows") { rig.store.toast != nil }
-        #expect(rig.store.toast?.text == "Landing did not respond. Check that it has power.")
+        #expect(rig.store.toast?.text == "Landing did not answer")
     }
 
     @Test func noAnswerFromTheServerSaysToCheckThePhone() async {

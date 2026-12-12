@@ -14,19 +14,33 @@ struct HistoryLayoutTests {
         #expect(HistoryLayout.said(["on": true]) == "On")
         #expect(HistoryLayout.said(["on": false]) == "Off")
         #expect(HistoryLayout.said(["on": true, "brightness": 80]) == "On, 80%")
-        #expect(HistoryLayout.said(["kelvin": 2700]) == "2700 K")
+        #expect(HistoryLayout.said(["kelvin": 2700], locale: Locale(identifier: "en_GB")) == "2,700 K")
         #expect(HistoryLayout.said(["color": "#ff0000"]) == "colour")
         #expect(HistoryLayout.said(["effect": "none"]) == "no effect")
         #expect(HistoryLayout.said(["effect": "slow_fade"]) == "Slow fade")
         #expect(HistoryLayout.said(["segments": ["#ff0000", "#00ff00"]]) == "segment colours")
         #expect(HistoryLayout.said(["speed": 30]) == "speed 30")
-        #expect(HistoryLayout.said(["occupied": true]) == "Someone here")
-        #expect(HistoryLayout.said(["occupied": false]) == "Empty")
+        #expect(HistoryLayout.said(["occupied": true]) == "Someone there")
+        #expect(HistoryLayout.said(["occupied": false]) == "No one there")
+        #expect(HistoryLayout.said(["occupied": .null]) == "No one there")
         #expect(HistoryLayout.said(["on": true, "brightness": 40, "color": "#00ff00", "speed": 5]) == "On, 40%, colour, speed 5")
     }
 
     @Test func aWhiteSaysItsWarmthAndNotItsColour() {
-        #expect(HistoryLayout.said(["kelvin": 3000, "color": "#ffd9a8"]) == "3000 K")
+        #expect(HistoryLayout.said(["kelvin": 3000, "color": "#ffd9a8"], locale: Locale(identifier: "en_GB")) == "3,000 K")
+    }
+
+    @Test func aHumidifiersStepSaysItsModeLevelAndTank() {
+        #expect(HistoryLayout.said(["mode": "sleep"]) == "Sleep")
+        #expect(HistoryLayout.said(["mode": "turbo"]) == "turbo")
+        #expect(HistoryLayout.said(["targetHumidity": 50]) == "to 50%")
+        #expect(HistoryLayout.said(["mist": 3]) == "mist 3")
+        #expect(HistoryLayout.said(["tankEmpty": true]) == "Tank empty")
+        #expect(HistoryLayout.said(["tankEmpty": false]) == "Tank filled")
+        #expect(HistoryLayout.said(["on": true, "mode": "auto", "targetHumidity": 55]) == "On, Auto, to 55%")
+        #expect(HistoryLayout.said(["mode": "manual", "mist": 4]) == "Manual, mist 4")
+        #expect(HistoryLayout.told(entry("changed", ["tankEmpty": true])) == "Tank empty, changed elsewhere")
+        #expect(HistoryLayout.told(entry("command", by: "page", ["mist": 2])) == "mist 2 from the page")
     }
 
     @Test func aStepThatSetNothingSaidIsJustChanged() {

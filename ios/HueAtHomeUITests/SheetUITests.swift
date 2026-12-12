@@ -154,7 +154,7 @@ final class SheetUITests: XCTestCase {
     @MainActor
     func testASensorOpensFromItsChipAndShowsWhatItSeesMeasuresAndReported() {
         let app = DemoHome.launch()
-        let chip = app.control("Bedroom sensor: Someone here")
+        let chip = app.control("Bedroom sensor: Someone there")
         app.reveal(chip)
         chip.tap()
         XCTAssertTrue(app.element(id: "close-sheet").waitForExistence(timeout: DemoHome.patience))
@@ -168,7 +168,7 @@ final class SheetUITests: XCTestCase {
         // The last hour as a chart, and every change it reported, newest first.
         XCTAssertTrue(app.text("Last hour").exists)
         XCTAssertTrue(app.text("What it reported").exists)
-        let first = app.staticTexts.matching(NSPredicate(format: "label == %@", "Someone here")).count
+        let first = app.staticTexts.matching(NSPredicate(format: "label == %@", "Someone there")).count
         XCTAssertGreaterThanOrEqual(first, 1)
         XCTAssertTrue(app.text("Its night light").exists)
         XCTAssertEqual(app.element(id: "remove").label, "Remove this sensor")

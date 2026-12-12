@@ -87,6 +87,19 @@ struct ChangeRulesTests {
         #expect(ChangeRules.reaches(["brightness": 40], den))
     }
 
+    /// A brightness for a room whose humidifier alone is on switches its lights on, and only them.
+    @Test func aRoomLitOnlyByItsHumidifierTakesNoBrightnessAndIsSwitchedOn() throws {
+        let den = try room(.light("lamp", on: false), .humidifier("h"))
+        #expect(!den.lit && !ChangeRules.reaches(["brightness": 40], den))
+        #expect(ChangeRules.withPower(["brightness": 40], isOn: false) == ["brightness": 40, "on": true])
+    }
+
+    @Test func aChangeToAHumidifierThatIsOffSwitchesItOnAndOneThatSaysOnGoesAsItIs() {
+        #expect(ChangeRules.withPower(["mode": "sleep"], isOn: false) == ["mode": "sleep", "on": true])
+        #expect(ChangeRules.withPower(["on": false], isOn: true) == ["on": false])
+        #expect(ChangeRules.withPower(["mist": 2], isOn: true) == ["mist": 2])
+    }
+
     @Test func anUnreachableLightThatReportsOnDoesNotCount() throws {
         let den = try room(.light("gone", reachable: false), .light("off", on: false))
         #expect(!ChangeRules.reaches(["brightness": 40], den))

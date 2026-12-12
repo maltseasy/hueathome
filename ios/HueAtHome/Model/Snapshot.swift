@@ -69,7 +69,11 @@ struct IntegrationAction: Decodable, Equatable, Identifiable {
     struct Field: Decodable, Equatable, Identifiable {
         var name: String
         var label: String
+        /// Set on a password, such as Dreo's.
+        var secret: Bool?
         var id: String { name }
+        /// A password: typed out of sight, and never kept by this app.
+        var isSecret: Bool { secret == true }
     }
 
     var name: String

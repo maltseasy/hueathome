@@ -93,6 +93,15 @@ struct HoldsTests {
         #expect(holds[.device("a")] == ["on": false])
     }
 
+    /// Its tile would show it off for a moment, though the server never switches it with the room.
+    @Test func aRoomCommandOrAllOffNeverShowsOnTheRoomsHumidifier() {
+        var home = home()
+        home.devices.append(.humidifier("h"))
+        home.groups[0].deviceIds.append("h")
+        #expect(Display.holds(for: ["on": false], to: .group("g"), in: home)[.device("h")] == nil)
+        #expect(Display.holds(for: ["on": false], to: .all, in: home)[.device("h")] == nil)
+    }
+
     @Test func aColourForARoomIsHeldForTheRoomNotPaintedOnItsTiles() {
         let holds = Display.holds(for: ["color": "#ff0000"], to: .group("g"), in: home())
         #expect(holds == [.group("g"): ["color": "#ff0000"]])

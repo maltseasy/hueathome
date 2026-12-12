@@ -1,33 +1,25 @@
 import Foundation
 
 /// The words and the form of the Automations tab (web/Automations.jsx), and the presence rule's
-/// choices (web/LightSheet.jsx). Pure, so what is said and what is sent are tested.
+/// choices (web/Sensor.jsx). Pure, so what is said and what is sent are tested.
 enum AutomationsLayout {
     static let days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
     /// A timer's lengths, in minutes.
     static let timers = [5, 10, 15, 30, 60, 120]
     /// How long a lamp takes to get there, in minutes; none is instant.
     static let fades = [0, 1, 5, 15, 30]
-    /// How long a room waits with no one in it before switching off, in minutes; none is never.
-    static let waits: [Int?] = [nil, 1, 2, 5, 10, 15, 30, 60]
+    /// How long a room waits with no one in it before switching off, in milliseconds as a rule keeps
+    /// `offAfterMs`; none is never (`AFTER` in web/Sensor.jsx).
+    static let waits: [Int?] = [nil, 10_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000]
 
-    /// "5 min", "1 hour", "2 hours".
-    static func span(minutes: Double) -> String {
-        let whole = minutes.rounded() == minutes ? String(Int(minutes)) : String(minutes)
-        if minutes < 60 { return "\(whole) min" }
-        if minutes == 60 { return "1 hour" }
-        let hours = minutes / 60
-        return "\(hours.rounded() == hours ? String(Int(hours)) : String(hours)) hours"
-    }
-
-    /// The label of a wait: "Never", "5 min", "1 hour".
-    static func waitLabel(_ minutes: Int?) -> String {
-        minutes.map { span(minutes: Double($0)) } ?? "Never"
+    /// The label of a wait: "Never", "10 s", "5 min", "1 hour".
+    static func waitLabel(_ ms: Int?) -> String {
+        ms.map { Words.duration(ms: $0) } ?? "Never"
     }
 
     /// The label of a fade: "Instant", "5 min".
     static func fadeLabel(_ minutes: Int) -> String {
-        minutes == 0 ? "Instant" : span(minutes: Double(minutes))
+        minutes == 0 ? "Instant" : Words.duration(ms: minutes * 60_000)
     }
 
     /// "07:00 on mon, tue", "Once at …", or "No longer runs" for one saved for something the server no
@@ -53,20 +45,6 @@ enum AutomationsLayout {
         return "Next: \(style.string(from: date))"
     }
 
-    /// What a room does when its sensor sees someone come, or no one for a while.
-    static func presenceText(_ presence: Presence?) -> String {
-        guard let presence else { return "Nothing happens when someone comes or goes" }
-        var does: [String] = []
-        if presence.on {
-            let hours = presence.from != nil && presence.to != nil ? " between \(presence.from ?? "") and \(presence.to ?? "")" : ""
-            does.append("On when someone comes in\(hours)")
-        }
-        if let after = presence.offAfterMs, after > 0 {
-            does.append("off after no one for \(span(minutes: Double(after) / 60000))")
-        }
-        return does.joined(separator: ", ").nonEmpty ?? "Nothing happens when someone comes or goes"
-    }
-
     /// "07:00" from a time of day, and back.
     static func clock(_ date: Date, calendar: Calendar = .current) -> String {
         let parts = calendar.dateComponents([.hour, .minute], from: date)
@@ -79,10 +57,6 @@ enum AutomationsLayout {
         let minute = parts.count > 1 ? parts[1] : 0
         return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: Date(timeIntervalSince1970: 86400 * 365)) ?? Date()
     }
-}
-
-private extension String {
-    var nonEmpty: String? { isEmpty ? nil : self }
 }
 
 /// A new automation as the form holds it, with every choice in view: when, on or off, which lights,
@@ -114,16 +88,16 @@ struct AutomationForm: Equatable {
             + snapshot.groups.filter { !$0.deviceIds.isEmpty }.map { Place(value: "group:\($0.id)", label: $0.name) }
     }
 
-    /// The lights one at a time: no sensors, no parts of a lamp.
+    /// The lights one at a time: no sensor, no humidifier, no part of a lamp.
     static func lights(_ snapshot: Snapshot) -> [Place] {
-        snapshot.devices.filter { $0.parent == nil && !$0.isSensor }.map { Place(value: "device:\($0.id)", label: $0.name) }
+        snapshot.devices.filter { $0.parent == nil && $0.isLight }.map { Place(value: "device:\($0.id)", label: $0.name) }
     }
 
     /// Named after what it does, unless a name is typed: "Bedroom on at 07:00". Nil when the target
     /// was removed meanwhile.
     func suggestedName(_ places: [Place]) -> String? {
         guard let label = places.first(where: { $0.value == target })?.label else { return nil }
-        let when = timer ? "in \(AutomationsLayout.span(minutes: Double(minutes)))" : "at \(time)"
+        let when = timer ? "in \(Words.duration(ms: minutes * 60_000))" : "at \(time)"
         return "\(label) \(on ? "on" : "off") \(when)"
     }
 

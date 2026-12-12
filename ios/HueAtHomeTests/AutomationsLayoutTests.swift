@@ -6,13 +6,21 @@ import Testing
 struct AutomationsLayoutTests {
     // ---- the words ----
 
-    @Test func aSpanIsInMinutesAndThenHours() {
-        #expect(AutomationsLayout.span(minutes: 5) == "5 min")
-        #expect(AutomationsLayout.span(minutes: 60) == "1 hour")
-        #expect(AutomationsLayout.span(minutes: 120) == "2 hours")
-        #expect(AutomationsLayout.span(minutes: 90) == "1.5 hours")
-        #expect(AutomationsLayout.waitLabel(nil) == "Never" && AutomationsLayout.waitLabel(15) == "15 min")
+    @Test func aFadeIsInstantOrInMinutesAndHours() {
         #expect(AutomationsLayout.fadeLabel(0) == "Instant" && AutomationsLayout.fadeLabel(30) == "30 min")
+        #expect(
+            AutomationsLayout.timers.map { Words.duration(ms: $0 * 60_000) }
+                == ["5 min", "10 min", "15 min", "30 min", "1 hour", "2 hours"])
+    }
+
+    /// A wait is offered and saved in milliseconds, as the rule keeps it: 10 s must never go as 10 000 000.
+    @Test func thePresenceWaitsAreThePagesInMilliseconds() {
+        #expect(
+            AutomationsLayout.waits.map(AutomationsLayout.waitLabel)
+                == ["Never", "10 s", "30 s", "1 min", "2 min", "5 min", "10 min", "15 min", "30 min", "1 hour"])
+        #expect(AutomationsLayout.waits[5] == 300_000)
+        // Every wait a rule could have been given before is still a choice.
+        for minutes in [1, 2, 5, 10, 15, 30, 60] { #expect(AutomationsLayout.waits.contains(minutes * 60_000)) }
     }
 
     @Test func aTimeSaysWhichDaysOnlyWhenItIsNotEveryDay() {
@@ -30,18 +38,6 @@ struct AutomationsLayoutTests {
     @Test func theNextRunIsNamedOnlyWhileThereIsOne() {
         #expect(AutomationsLayout.nextText("2026-12-14T07:00:00.000Z")?.hasPrefix("Next: ") == true)
         #expect(AutomationsLayout.nextText(nil) == nil && AutomationsLayout.nextText("") == nil)
-    }
-
-    @Test func aRoomsPresenceRuleIsPutInWords() {
-        let none = "Nothing happens when someone comes or goes"
-        #expect(AutomationsLayout.presenceText(nil) == none)
-        #expect(AutomationsLayout.presenceText(Presence()) == none)
-        #expect(AutomationsLayout.presenceText(Presence(on: true)) == "On when someone comes in")
-        #expect(
-            AutomationsLayout.presenceText(Presence(on: true, from: "22:00", to: "06:00", offAfterMs: 300_000))
-                == "On when someone comes in between 22:00 and 06:00, off after no one for 5 min")
-        #expect(AutomationsLayout.presenceText(Presence(offAfterMs: 3_600_000)) == "off after no one for 1 hour")
-        #expect(AutomationsLayout.presenceText(Presence(on: true, from: "22:00")) == "On when someone comes in")
     }
 
     @Test func aTimeOfDayRoundTripsThroughTheWheel() {
@@ -148,10 +144,14 @@ struct AutomationsLayoutTests {
 
     @Test func theChoicesAreAllLightsTheRoomsWithSomethingInThemAndEachLightInTheServersOrder() {
         let snapshot = Snapshot(
-            devices: [.light("b", name: "Bedside"), .light("a", name: "Desk"), .sensor("s"), .part("p", of: "a", name: "Desk part")],
+            devices: [
+                .light("b", name: "Bedside"), .light("a", name: "Desk"), .sensor("s"), .part("p", of: "a", name: "Desk part"),
+                .humidifier("h"),
+            ],
             groups: [.room("full", "Office", ["a"]), .room("empty", "Garage", []), .room("other", "Bedroom", ["b"])])
         #expect(AutomationForm.places(snapshot).map(\.label) == ["All lights", "Office", "Bedroom"])
         #expect(AutomationForm.places(snapshot).map(\.value) == ["group:all", "group:full", "group:other"])
+        // A humidifier is no light: it would be sent a brightness.
         #expect(AutomationForm.lights(snapshot).map(\.label) == ["Bedside", "Desk"])
     }
 }

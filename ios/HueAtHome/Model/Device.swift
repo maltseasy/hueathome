@@ -41,13 +41,23 @@ extension Dictionary where Key == String, Value == JSONValue {
     /// What a presence sensor reports: nil before its first reading.
     var occupied: Bool? { self["occupied"]?.boolValue }
     var illuminance: Double? { self["illuminance"]?.doubleValue }
+    /// A humidifier's mode: `manual`, `auto` or `sleep`; nil when it says none.
+    var mode: String? { self["mode"]?.stringValue }
+    /// The humidity a humidifier keeps in the mode it is in (Auto or Sleep), in percent.
+    var targetHumidity: Int? { self["targetHumidity"]?.intValue }
+    /// How much mist a humidifier makes in Manual, 1 to 6.
+    var mist: Int? { self["mist"]?.intValue }
+    /// The room's humidity as a humidifier measures it, in percent.
+    var humidity: Double? { self["humidity"]?.doubleValue }
+    /// A humidifier whose tank is empty: it stops until it is filled.
+    var tankEmpty: Bool { self["tankEmpty"]?.boolValue ?? false }
 }
 
-/// A light, a presence sensor or part of a lamp (the API's `devices`).
+/// A light, a plug, a sensor, a humidifier or part of a lamp (the API's `devices`).
 struct Device: Decodable, Equatable, Identifiable {
     let id: String
     var name: String
-    /// `light` or `sensor`.
+    /// `light`, `plug`, `sensor` or `humidifier`; a kind this build does not know is taken as a light.
     var kind: String
     /// The lamp this is a part of. Parts are reached through their lamp, never listed alone.
     var parent: String?
@@ -100,16 +110,22 @@ struct Device: Decodable, Equatable, Identifiable {
         state = try container.decodeIfPresent(Values.self, forKey: .state) ?? [:]
     }
 
-    var isLight: Bool { kind == "light" }
+    /// What a room's power switches, and what its tile shows, counts and is lit by: anything but a sensor
+    /// or a humidifier, so a plug and a kind this build does not know count (`isLight` in web/api.js,
+    /// `switchedWithRoom` in src/home.js). "All lights" takes only kind `light` (`Targets.allLights`).
+    var isLight: Bool { kind != "sensor" && kind != "humidifier" }
 
-    /// A sensor: a chip on its room, never a tile, and skipped by a room's commands.
+    /// A sensor: a tile of its own in its room, never switched with it.
     var isSensor: Bool { kind == "sensor" }
+
+    /// A humidifier: a tile of its own in its room, which no room's power, "All lights" or presence switches.
+    var isHumidifier: Bool { kind == "humidifier" }
 
     /// A presence sensor: one that sees people, where another sensor only measures (the air, say). A room
     /// follows only this kind (`isPresence` in web/api.js).
     var isPresence: Bool { capabilities["occupied"] != nil }
 
-    /// A light counts as on only while it is reachable: an unreachable one may still report on.
+    /// A device counts as on only while it is reachable: an unreachable one may still report on.
     var isLit: Bool { reachable && state.on }
 }
 
