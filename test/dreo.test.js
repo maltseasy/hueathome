@@ -94,7 +94,7 @@ test('a wrong password reads as refused, with what Dreo said', async (t) => {
   });
 });
 
-test("the HM311S's second generation is a humidifier and takes the same commands", async () => {
+test("the HM311S's second generation is a humidifier and takes the same commands", async (t) => {
   const { sent, client } = fakeAccount('DR-HHM021S');
   const log = { info() {}, warn() {}, debug() {} };
   const driver = dreoDriver({
@@ -108,9 +108,9 @@ test("the HM311S's second generation is a humidifier and takes the same commands
     (devices) => (seen = devices),
     () => {},
   );
+  t.after(() => driver.stop()); // also when an assertion fails: its timer would keep the run from ending
   await until(() => seen.length === 1);
   assert.equal(seen[0].kind, 'humidifier');
   await driver.set('SN1', { on: true, mode: 'manual', mist: 3 });
   assert.deepEqual(sent, [{ poweron: true }, { mode: 0 }, { foglevel: 3 }]);
-  await driver.stop();
 });
