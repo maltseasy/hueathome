@@ -57,9 +57,15 @@ export function App() {
     opener.current = from;
     setSheet(target);
   };
-  // The panel takes room from the tiles, which then move: the one it is about stays in view.
+  // The panel takes room from the tiles, which then move: the one it is about stays in view. Beside the page
+  // it narrows the page over a moment, so look again once that is done.
   useEffect(() => {
-    document.querySelector('.picked')?.scrollIntoView({ block: 'nearest' });
+    const content = document.querySelector('#main-content');
+    const show = () => document.querySelector('.picked')?.scrollIntoView({ block: 'nearest' });
+    const narrowed = (event) => event.target === content && show(); // not a tile's own transition
+    show();
+    content?.addEventListener('transitionend', narrowed);
+    return () => content?.removeEventListener('transitionend', narrowed);
   }, [picked]);
   const place = hash.slice(1);
   const tab = TABS.some(([key]) => key === place) ? place : 'home';
