@@ -138,7 +138,8 @@ enum HomeLayout {
             empty = "No \(what) yet. Connect a bridge or a lamp in Settings."
         }
         return HomeModel(
-            summary: summary(all),
+            // A timer for all lights has no tile: it is said here, where their panel opens.
+            summary: [summary(all), until(["all"])].compactMap { $0 }.joined(separator: " · "),
             allOn: all.contains(where: \.isLit),
             rooms: rooms,
             hasLights: !every.isEmpty,

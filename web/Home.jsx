@@ -137,7 +137,8 @@ export function Home({ snap, open, picked }) {
               className={cx(picked === 'all' && 'picked')}
               onClick={() => open({ group: 'all' })}
             >
-              {summary(all)}
+              {/* A timer for all lights has no tile: it is said here, where their panel opens. */}
+              {[summary(all), offAt(snap.automations, 'all')].filter(Boolean).join(' · ')}
             </Button>
             {any ? (
               <Button kind="secondary" renderIcon={Power} onClick={() => every(false)}>
