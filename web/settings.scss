@@ -64,7 +64,7 @@
 .settings .go {
   fill: $icon-secondary;
 }
-// A room: on a phone its state goes under its lights, to leave the text room beside Remove.
+// A room: on a phone its state goes under its lights, to leave the text room beside Delete room.
 .settings .room .row {
   grid-template-columns: minmax(0, 1fr);
   row-gap: $spacing-03;
@@ -81,6 +81,12 @@
 .settings .cds--contained-list-item--with-action .cds--contained-list-item__action {
   align-self: center;
   padding-inline-end: $spacing-05;
+}
+// Armed, that button says what else goes, in many words: on a phone they wrap, and the room keeps its width.
+.settings .room .cds--contained-list-item__action .cds--btn {
+  @include breakpoint-down(md) {
+    max-inline-size: 11rem;
+  }
 }
 
 // A connection's message, the width of its block.
