@@ -110,12 +110,12 @@ something off and came due while the server was not running is still done, if it
 A device says which one it is: `model`, its make and model (`null` if unknown), and `address`, its hardware
 address.
 
-The history (`data/history.db`, kept for good) holds each command with who sent it (`by`: `page`, `iPhone
-app`, `API`, an automation or a room's presence) and what it set, a change a device reported that no command
-here made (`changed`), and each time a device stopped or started answering (`away`, `back`). Steps from the
-same place within 3 seconds are one entry. Each entry is `{at, device, what, by, set, error}`; `error` says why
-a command did not work, also where it was sent to a device that was not answering and was taken all the same. Asked for a lamp
-with parts, it gives its parts' entries too (each says which), less their `away` and `back`: those are the lamp's.
+The history (`data/history.db`, kept for good) holds each command with who sent it (`by`: `page`, `iPhone app`,
+`API`, an automation or a room's presence) and what it set, a change a device reported that no command here made
+(`changed`), and each time a device stopped or started answering (`away`, `back`). Steps from the same place within
+3 seconds are one entry. Each entry is `{at, device, what, by, set, error}`; `error` says why a command did not
+work, also where it was sent to a device that was not answering and was taken all the same. Asked for a lamp with
+parts, it gives its parts' entries too (each says which), less their `away` and `back`: those are the lamp's.
 
 A room may carry `presence: {on, from, to, offAfterMs, darkBelowLx}`: `on` switches the room on when its presence
 sensor (a device of `kind: "sensor"` with `occupied`, among its `deviceIds`) sees someone, between `from` and `to`
@@ -124,13 +124,14 @@ never). `darkBelowLx` may be left out; with it, the room is not switched on whil
 much or more (a sensor that gives none holds nothing back, and nor does a level it has not sent anew in the five
 minutes since a light in the room went off). Switching off does not look at the light. A `PATCH` writes the rule
 whole, but one without `darkBelowLx` keeps the room's: `null` takes it away.
-A sensor also has `since`: when it last began or stopped seeing someone (`null` until it has, after a
-start), and `offAt`: when the server will switch its room off for having seen no one (`null` while nothing
-counts down). The count begins when the sensor sees no one, and also from a start or from a light going on in
-a room that is empty already, so it is not always `since` plus the wait. Besides `occupied` and `illuminance` it reports any other number it measures (air quality, say) as
-a read-only capability with a `label`, under Zigbee2MQTT's name. A sensor that only measures (an Aranet4:
-`co2`, `temperature`, `humidity`, `pressure`, `battery`) is a `kind: "sensor"` too. A sensor's hour is kept in
-memory, readings included (the history leaves them out), and starts with the last change from before it.
+A sensor also has `since`: when it last began or stopped seeing someone (`null` until it has, after a start), and
+`offAt`: when the server will switch its room off for having seen no one (`null` while nothing counts down). The
+count begins when the sensor sees no one, and also from a start or from a light going on in a room that is empty
+already, so it is not always `since` plus the wait. Besides `occupied` and `illuminance` it reports any other number
+it measures (air quality, say) as a read-only capability with a `label`, under Zigbee2MQTT's name. A sensor that
+only measures (an Aranet4: `co2`, `temperature`, `humidity`, `pressure`, `battery`) is a `kind: "sensor"` too. A
+sensor's hour is kept in memory, readings included (the history leaves them out), and starts with the last change
+from before it.
 
 ## iPhone app
 
