@@ -101,9 +101,10 @@ nothing isolated, because SwiftUI draws off the main thread while something anim
   its readings, its last hour as a chart and what it reported, and, like its room's, holds the room's presence
   rule. Automations shows each room that follows its sensor, with its rule to change right there, then what
   runs at a time as rows (the time large, its days, what it does, when next, a switch), in order of the time
-  of day, that open to edit. Settings lists each connection with every device it has and what that device is
-  doing, the rooms (each with its lights, its rule and Delete room), and the server. Removing sits behind a
-  second tap, which says how many automations go too. British spelling.
+  of day (a timer for a later day after all of today's), that open to edit. Settings lists each connection
+  with every device it has and what that device is doing, the rooms (each with its lights, its rule and Delete
+  room), and the server. Removing sits behind a second tap, which says how many automations go too. British
+  spelling.
 - **One way of saying things**, here and in the app: a count is `count` in `api.js` ("All 3 on", "2 of 3 on",
   "Off"), a time of day is written as the device writes it (`clock`), and a control shows what was set until
   the request for it has returned (`useHeld`). While the server is lost the page says so and nothing on it

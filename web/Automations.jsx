@@ -47,10 +47,14 @@ function daysText(days = DAYS) {
   return set.split(',').map(titled).join(', ');
 }
 
+/** How many days from today a moment is: 0 today, 1 tomorrow. */
+const daysAway = (at) =>
+  Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
+
 /** "today 23:30", "tomorrow 07:00", "Mon 07:00", with the time as this device writes it. */
 function whenNext(iso) {
   const at = new Date(iso);
-  const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
+  const days = daysAway(at);
   const time = clock(at);
   if (days === 0) return `today ${time}`;
   if (days === 1) return `tomorrow ${time}`;
@@ -310,14 +314,18 @@ function Editor({ snap, automation, ...panel }) {
   );
 }
 
-/** The time of day a row shows, to put the rows in order by; one that no longer runs comes last. */
-const timeOfDay = ({ when }) =>
-  when.at ? new Date(when.at).toTimeString().slice(0, 5) : (when.time ?? '99');
+/** What the rows are put in order by: the time of day each shows. A timer that rings on a later day comes
+ *  after all of today's, by when it rings, and one that no longer runs comes last. */
+function order({ when }) {
+  if (!when.at) return when.time ? `0 ${when.time}` : '2';
+  const at = new Date(when.at);
+  return daysAway(at) > 0 ? `1 ${at.toISOString()}` : `0 ${at.toTimeString().slice(0, 5)}`;
+}
 
 /** One automation on a line: when (large), on which days, what it does, when next, and its toggle. */
 function Row({ snap, automation, onOpen }) {
   const { when, enabled, nextRunAt, actions } = automation;
-  const now = useNow(Boolean(when.at), 30_000);
+  const now = useNow(Boolean(when.at)); // by the second: once a timer's time has passed, its row says so
   const due = when.at && Date.parse(when.at) - now;
   const [run, hold, sent] = useHeld(enabled);
   const toggle = (checked) => {
@@ -436,7 +444,7 @@ export function Automations({ snap }) {
         {snap.automations.length > 0 ? (
           <ContainedList className="timed-list" kind="on-page">
             {snap.automations
-              .toSorted((a, b) => timeOfDay(a).localeCompare(timeOfDay(b)))
+              .toSorted((a, b) => order(a).localeCompare(order(b)))
               .map((each) => (
                 <Row key={each.id} snap={snap} automation={each} onOpen={() => edit(each.id)} />
               ))}
