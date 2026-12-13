@@ -65,7 +65,9 @@ struct SettingsScreen: View {
             ListBlock {
                 ForEach(snapshot?.groups ?? []) { room in
                     if let snapshot {
-                        RoomRowView(store: store, line: SettingsLayout.roomLine(room, in: snapshot), open: open)
+                        RoomRowView(
+                            store: store, line: SettingsLayout.roomLine(room, in: snapshot),
+                            cost: SheetLayout.removalCost(removing: .group(room.id), in: snapshot), open: open)
                     }
                 }
             }
@@ -244,14 +246,16 @@ private struct ConnectionList: View {
     }
 }
 
-/// A room on one line: its lights and how many are on, its presence rule; open it, or remove it (`RoomItem`).
+/// A room: its lights and how many are on, its presence rule; open it, or delete it (`RoomItem`). The button is
+/// on a line of its own, where armed it has room to say what else goes.
 private struct RoomRowView: View {
     let store: LiveStore
     var line: RoomLine
+    var cost: String?
     var open: OpenSheet
 
     var body: some View {
-        HStack(alignment: .center, spacing: Theme.s05) {
+        VStack(alignment: .leading, spacing: Theme.s03) {
             Button {
                 open(.group(line.room.id))
             } label: {
@@ -280,13 +284,14 @@ private struct RoomRowView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("room-\(line.room.name)")
-            ConfirmButton(title: "Remove", kind: .dangerGhost, size: .small) {
+            ConfirmButton(title: "Delete room", armedTitle: cost, kind: .dangerGhost, size: .small) {
                 Task { await store.removeRoom(line.room.id) }
             }
-            .fixedSize()
             .accessibilityIdentifier("remove-room-\(line.room.name)")
+            // The text of a ghost button stands in from its edge: line it up with the room's.
+            .padding(.leading, -Theme.s05)
         }
-        .padding(EdgeInsets(top: Theme.s03, leading: Theme.s05, bottom: Theme.s03, trailing: Theme.s05))
-        .frame(maxWidth: .infinity, minHeight: Theme.large, alignment: .leading)
+        .padding(EdgeInsets(top: Theme.s05, leading: Theme.s05, bottom: Theme.s03, trailing: Theme.s05))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

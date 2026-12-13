@@ -94,6 +94,8 @@ extension ButtonStyle where Self == CarbonButtonStyle {
 /// three seconds, and only a second tap acts. For anything that removes or undoes.
 struct ConfirmButton: View {
     var title: String
+    /// What the armed button says where there is more to tell than that it asks again: what else goes.
+    var armedTitle: String?
     var kind = ButtonKind.dangerTertiary
     var size = ButtonSize.medium
     /// Across the whole width it is given.
@@ -111,7 +113,7 @@ struct ConfirmButton: View {
                 armed = true
             }
         } label: {
-            Text(armed ? "Tap again to confirm" : title)
+            Text(armed ? armedTitle ?? "Tap again to confirm" : title)
         }
         .buttonStyle(.carbon(armed ? .danger : kind, size: size, fill: fill))
         .task(id: armed) {

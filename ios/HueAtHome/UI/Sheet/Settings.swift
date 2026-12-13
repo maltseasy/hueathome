@@ -4,20 +4,29 @@ import SwiftUI
 struct RoomSettings: View {
     let store: LiveStore
     var room: LightGroup
-    /// Every light and sensor a room can hold.
-    var devices: [Device]
+    var shown: Snapshot
 
     @State private var held: [String]?
+    /// The order of the choices as the panel opened.
+    @State private var order: [String]
+
+    init(store: LiveStore, room: LightGroup, shown: Snapshot) {
+        self.store = store
+        self.room = room
+        self.shown = shown
+        _order = State(initialValue: SheetLayout.roomOrder(room, in: shown))
+    }
 
     var body: some View {
+        let chosen = Set(held ?? room.deviceIds)
         PanelSection(heading: "Details") {
             NameField(name: room.name) { name in
                 Task { await store.updateRoom(room.id, ["name": .string(name)]) }
             }
             Choice(
                 label: "In this room", wide: true,
-                options: devices.map { ChoiceOption(value: $0.id, label: $0.name) },
-                values: Set(held ?? room.deviceIds)
+                options: SheetLayout.roomChoices(room, chosen: chosen, order: order, in: shown),
+                values: chosen
             ) { ids in
                 held = ids
                 Task { await store.updateRoom(room.id, ["deviceIds": .array(ids.map(JSONValue.string))]) }

@@ -79,7 +79,8 @@ struct SheetModel: Equatable {
     var inRoom: String?
     var aboutRows: [AboutRow]
     var removal: String?
-
+    /// What the armed button says where removing takes automations with it.
+    var removalCost: String?
 }
 
 /// A sensor, and how long its room waits before switching off while a light in it is on.
@@ -139,13 +140,55 @@ enum SheetLayout {
             device: device,
             inRoom: device.flatMap { device in snapshot.groups.first { $0.deviceIds.contains(device.id) }?.id },
             aboutRows: device.map { about($0, via: via) } ?? [],
-            removal: removal(for: target))
+            removal: removal(for: target),
+            removalCost: removalCost(removing: target.ref, in: snapshot))
+    }
+
+    /// What removing costs besides: the server takes along every automation with a step for what goes, and a
+    /// lamp goes with its parts.
+    static func removalCost(removing ref: TargetRef, in snapshot: Snapshot) -> String? {
+        let parts = ref.kind == .device ? snapshot.devices.filter { $0.parent == ref.id }.map(\.id) : []
+        let gone = Set([ref.id] + parts)
+        let lost = snapshot.automations.count { automation in
+            AutomationsLayout.steps(automation).contains {
+                gone.contains((ref.kind == .device ? $0.device : $0.group) ?? "")
+            }
+        }
+        return lost == 0 ? nil : "Tap again: also deletes \(Words.plural(lost, "automation"))"
+    }
+
+    // ---- what a room holds ----
+
+    /// The order the choices of what is in a room are shown in: what is in it, what is in no room, what is in
+    /// another. Taken once, as the panel opens, so a tap moves no choice from under the finger.
+    static func roomOrder(_ room: LightGroup, in snapshot: Snapshot) -> [String] {
+        let elsewhere = Set(snapshot.groups.filter { $0.id != room.id }.flatMap(\.deviceIds))
+        func rank(_ device: Device) -> Int {
+            room.deviceIds.contains(device.id) ? 0 : elsewhere.contains(device.id) ? 2 : 1
+        }
+        return snapshot.devices.filter { $0.parent == nil }
+            .sorted { rank($0) != rank($1) ? rank($0) < rank($1) : HomeLayout.byName($0, $1) }
+            .map(\.id)
+    }
+
+    /// Every light and sensor a room can hold, in `order` (anything new after it), one in another room saying
+    /// which: a tap takes it out of there.
+    static func roomChoices(_ room: LightGroup, chosen: Set<String>, order: [String], in snapshot: Snapshot) -> [ChoiceOption] {
+        let devices = snapshot.devices.filter { $0.parent == nil }
+        let listed =
+            order.compactMap { id in devices.first { $0.id == id } }
+            + devices.filter { !order.contains($0.id) }.sorted(by: HomeLayout.byName)
+        return listed.map { device in
+            let other = snapshot.groups.first { $0.id != room.id && $0.deviceIds.contains(device.id) }
+            let label = chosen.contains(device.id) ? device.name : [device.name, other?.name].compactMap { $0 }.joined(separator: " · ")
+            return ChoiceOption(value: device.id, label: label)
+        }
     }
 
     /// A humidifier has none: it comes back with the next word from Dreo, and leaves by leaving the account.
     private static func removal(for target: ResolvedTarget) -> String? {
         if let device = target.device { return device.isHumidifier ? nil : "Remove this \(device.isSensor ? "sensor" : "light")" }
-        return target.group != nil ? "Delete this room" : nil
+        return target.group != nil ? "Delete room" : nil
     }
 
     /// A part counts as lit only while its lamp is too (`Targets.resolve` does the same).

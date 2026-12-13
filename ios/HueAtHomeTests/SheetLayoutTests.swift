@@ -211,7 +211,7 @@ struct SheetLayoutTests {
         #expect(withSensor.presence?.id == "r" && withSensor.room?.id == "r")
         let without = try sheet(.group("r"), [.light("a")], [.room("r", "Office", ["a"])])
         #expect(without.presence == nil && without.room?.id == "r")
-        #expect(without.removal == "Delete this room" && without.device == nil)
+        #expect(without.removal == "Delete room" && without.device == nil)
     }
 
     @Test func aSensorThatOnlyMeasuresHoldsNoPresenceRuleAndMakesNoRoomFollowIt() throws {
@@ -240,6 +240,36 @@ struct SheetLayoutTests {
     @Test func aRoomWhoseLightsAllAreAwayIsOfferedNothing() throws {
         let model = try sheet(.group("r"), [.light("a", reachable: false)], [.room("r", "Office", ["a"])])
         #expect(model.about == "Not answering" && !model.reachable && model.controls.isEmpty)
+    }
+
+    /// Deleting takes automations along, which is said before it happens.
+    @Test func removingSaysHowManyAutomationsGoWithIt() {
+        func runs(_ id: String, _ key: String) -> Automation {
+            Automation(
+                id: id + key, name: id, enabled: true, when: .init(time: "07:00"),
+                actions: .array([.object([key: .string(id), "set": .object(["on": true])])]))
+        }
+        var snapshot = Snapshot(
+            devices: [.light("a"), .part("p", of: "a", name: "Ring"), .light("b")], groups: [.room("r", "Office", ["a"])])
+        snapshot.automations = [runs("a", "device"), runs("p", "device"), runs("r", "group")]
+        #expect(SheetLayout.removalCost(removing: .device("a"), in: snapshot) == "Tap again: also deletes 2 automations")
+        #expect(SheetLayout.removalCost(removing: .group("r"), in: snapshot) == "Tap again: also deletes 1 automation")
+        #expect(SheetLayout.removalCost(removing: .device("b"), in: snapshot) == nil)
+    }
+
+    /// Every one must be there: what a tap sends is the whole list of what is in the room.
+    @Test func aRoomsChoicesAreWhatIsInItThenWhatIsLooseThenWhatIsElsewhereAndSayWhere() {
+        let office = LightGroup.room("o", "Office", ["c"])
+        let snapshot = Snapshot(
+            devices: [.light("a", name: "Ann"), .light("b", name: "Bo"), .light("c", name: "Cy"), .part("p", of: "c", name: "Ring")],
+            groups: [office, .room("k", "Kitchen", ["a"])])
+        let order = SheetLayout.roomOrder(office, in: snapshot)
+        #expect(order == ["c", "b", "a"])
+        let choices = SheetLayout.roomChoices(office, chosen: ["c"], order: order, in: snapshot)
+        #expect(choices.map(\.label) == ["Cy", "Bo", "Ann · Kitchen"])
+        // Chosen, it is in this room now; one that turned up since the panel opened is still offered.
+        let taken = SheetLayout.roomChoices(office, chosen: ["c", "a"], order: ["c"], in: snapshot)
+        #expect(taken.map(\.label) == ["Cy", "Ann", "Bo"])
     }
 
     @Test func everyLightHasNoRoomSettingsNoPresenceAndNothingToRemove() throws {

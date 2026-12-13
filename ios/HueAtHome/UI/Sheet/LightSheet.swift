@@ -117,7 +117,7 @@ struct LightSheet: View {
                     }
                 }
                 if let room = model.room {
-                    RoomSettings(store: store, room: room, devices: roomDevices(shown))
+                    RoomSettings(store: store, room: room, shown: shown)
                 }
                 if let device = model.device {
                     DeviceSettings(store: store, device: device, rooms: shown.groups, inRoom: model.inRoom)
@@ -126,7 +126,7 @@ struct LightSheet: View {
                 }
                 if let removal = model.removal {
                     PanelSection {
-                        ConfirmButton(title: removal, fill: true) { remove(model) }
+                        ConfirmButton(title: removal, armedTitle: model.removalCost, fill: true) { remove(model) }
                             .accessibilityIdentifier("remove")
                     }
                 }
@@ -135,11 +135,6 @@ struct LightSheet: View {
         .padding(.horizontal, Theme.s05)
         .padding(.top, Theme.s03)
         .padding(.bottom, Theme.s09)
-    }
-
-    /// What a room can hold: every light and sensor that is not part of a lamp.
-    private func roomDevices(_ shown: Snapshot) -> [Device] {
-        shown.devices.filter { $0.parent == nil }.sorted(by: HomeLayout.byName)
     }
 
     private func remove(_ model: SheetModel) {
