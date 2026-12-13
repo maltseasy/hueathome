@@ -175,13 +175,13 @@ enum SheetLayout {
 
     // ---- a device that does not answer ----
 
-    /// What the notice says of a device that does not answer. For a light: since when, if the history says,
-    /// and what to look at: what its connection says is wrong, else where the trouble with a light usually is.
+    /// What the notice says of a device that does not answer (`Silent` in web/LightSheet.jsx): since when, if the
+    /// history says, and what to look at: what its connection says is wrong, else where the trouble with a light
+    /// or humidifier usually is. A sensor gets no such hint.
     static func awayText(
         _ device: Device, trouble: String?, past: [HistoryEntry], now: Date = .now, calendar: Calendar = .current,
         locale: Locale = .current
     ) -> String? {
-        guard device.isLight else { return trouble }
         // The latest word on whether it answers: an `away` before a `back` was another absence.
         let last = past.first { $0.device == device.id && ($0.what == "away" || $0.what == "back") }
         var since: String?
@@ -191,8 +191,9 @@ enum SheetLayout {
             since = "Since \(when)."
         }
         let wired = ["hue", "zigbee"].contains(device.integration)
-        let hint = trouble ?? (wired ? "Check its wall switch is on." : "Check it has power and is on the Wi-Fi.")
-        return [since, hint].compactMap { $0 }.joined(separator: " ")
+        let check = wired ? "Check its wall switch is on." : "Check it has power and is on the Wi-Fi."
+        let words = [since, trouble ?? (device.isSensor ? nil : check)].compactMap { $0 }.joined(separator: " ")
+        return words.isEmpty ? nil : words
     }
 
     // ---- what a room holds ----
