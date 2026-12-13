@@ -178,9 +178,14 @@ final class LiveStore {
 
     private func send(_ change: Change, to ref: TargetRef) async throws {
         let results = try await client.send(change, to: ref)
-        // One that is not answering says so on its tile, nowhere else (`act` in web/api.js): the others still
-        // changed. When nothing took the change the server answers 502, and the client throws its error.
-        guard let failed = results.first(where: { !$0.ok && $0.error?.code != "device_unreachable" }) else { return }
+        // One that already reads as not answering says so where it is, nowhere else (`act` in web/api.js): the
+        // others still changed. When nothing took the change the server answers 502, and the client throws.
+        let away = Set((snapshot?.devices ?? []).filter { !$0.reachable }.map(\.id))
+        guard
+            let failed = results.first(where: {
+                !$0.ok && !($0.error?.code == "device_unreachable" && away.contains($0.device ?? ""))
+            })
+        else { return }
         throw ServerError(
             code: failed.error?.code ?? "failed", message: failed.error?.message ?? "A light did not take the change.")
     }

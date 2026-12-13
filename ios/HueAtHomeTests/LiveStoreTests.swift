@@ -363,9 +363,8 @@ struct LiveStoreTests {
         #expect(rig.store.target(landing)?.state.brightness == 20)
     }
 
-    /// A light that is not answering says so on its tile, nowhere else (`act` in web/api.js), also one the
-    /// app still thought was there: the others in the room took the change.
-    @Test func aRoomsLightNotAnsweringIsNoErrorWhileTheRequestWentThrough() async {
+    /// One the app still shows as there is said, though the others took the change: nothing on screen says it yet.
+    @Test func aRoomsLightThatJustStoppedAnsweringSaysSo() async {
         let rig = await connected()
         rig.server.answer(
             """
@@ -374,9 +373,8 @@ struct LiveStoreTests {
                "error":{"code":"device_unreachable","message":"Landing did not respond. Check that it has power."}}]}
             """)
         rig.store.set(["on": true], on: hallRoom)
-        await until("it is answered") { rig.server.requests.count == 1 }
-        try? await Task.sleep(for: .milliseconds(30))
-        #expect(rig.store.toast == nil)
+        await until("the error shows") { rig.store.toast != nil }
+        #expect(rig.store.toast?.text == "Landing did not respond. Check that it has power.")
     }
 
     /// When nothing took the change the server answers 502, and why is said.
