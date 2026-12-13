@@ -94,6 +94,13 @@ enum HomeLayout {
         return here.isEmpty ? "Not answering" : count(here)
     }
 
+    /// The light a room's tile stands for, if it is one: its one light that answers, or its one light at all
+    /// (`onlyLight` in web/api.js).
+    static func onlyLight(_ lights: [Device]) -> Device? {
+        let here = lights.filter(\.reachable)
+        return here.count == 1 ? here[0] : lights.count == 1 ? lights[0] : nil
+    }
+
     /// The whole home in a few words (`summary` in web/Home.jsx).
     static func summary(_ lights: [Device]) -> String {
         let on = lights.filter(\.isLit).count
@@ -144,7 +151,7 @@ enum HomeLayout {
         let lights = devices.filter(\.isLight).sorted(by: byName)
         let humidifiers = devices.filter(\.isHumidifier).sorted(by: byName)
         let here = lights.filter(\.reachable)
-        let only = group == nil ? nil : here.count == 1 ? here[0] : lights.count == 1 ? lights[0] : nil
+        let only = group == nil ? nil : onlyLight(lights)
         let away = (lights + humidifiers).filter { !$0.reachable && $0.id != only?.id }
         var tile: TileModel?
         if let group, !lights.isEmpty {

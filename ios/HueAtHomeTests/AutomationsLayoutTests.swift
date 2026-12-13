@@ -178,6 +178,20 @@ struct AutomationsLayoutTests {
         #expect(AutomationsLayout.offTimers([sooner], of: ["r"]).isEmpty)
     }
 
+    /// Else a timer on a room's tile could not be cancelled in the panel that tile opens.
+    @Test func aRoomShownAsItsOneLightAndThatLightShareTheirTimers() {
+        let snapshot = Snapshot(
+            devices: [.light("a"), .light("b", reachable: false), .light("c"), .light("d")],
+            groups: [.room("h", "Hall", ["a", "b"]), .room("o", "Office", ["c", "d"])])
+        #expect(AutomationsLayout.timedIds(.group("h"), in: snapshot) == ["h", "a"])
+        #expect(AutomationsLayout.timedIds(.device("a"), in: snapshot) == ["h", "a"])
+        // The other light of that room, a room of two and every light have only their own.
+        #expect(AutomationsLayout.timedIds(.device("b"), in: snapshot) == ["b"])
+        #expect(AutomationsLayout.timedIds(.group("o"), in: snapshot) == ["o"])
+        #expect(AutomationsLayout.timedIds(.device("c"), in: snapshot) == ["c"])
+        #expect(AutomationsLayout.timedIds(.all, in: snapshot) == ["all"])
+    }
+
     @Test func anOffTimerIsOneStepInMilliseconds() {
         #expect(AutomationsLayout.offIn == [15, 30, 60, 120])
         #expect(

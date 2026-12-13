@@ -166,7 +166,8 @@ enum SheetLayout {
             switchOff: target.reachable && target.state.on && !sensor && device?.isHumidifier != true
                 ? SwitchOffModel(
                     name: NameField.limited("\(target.name) off"),
-                    timers: AutomationsLayout.offTimers(snapshot.automations, of: [target.ref.id]))
+                    timers: AutomationsLayout.offTimers(
+                        snapshot.automations, of: AutomationsLayout.timedIds(target.ref, in: snapshot)))
                 : nil,
             notAnswering: device != nil && !target.reachable,
             // Only what a connection that is not working says: else its note is about something else.

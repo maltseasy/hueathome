@@ -190,6 +190,16 @@ enum AutomationsLayout {
             .sorted { ($0.when.at ?? "") < ($1.when.at ?? "") }
     }
 
+    /// Whose timers a panel is about (`timedIds` in web/api.js): a room shown as its one light and that light share
+    /// theirs, as the room's tile does.
+    static func timedIds(_ ref: TargetRef, in snapshot: Snapshot) -> [String] {
+        let room = snapshot.groups.first { ref.kind == .device ? $0.deviceIds.contains(ref.id) : $0.id == ref.id }
+        guard let room, let only = HomeLayout.onlyLight(Targets.members(of: room, in: snapshot)),
+            ref.kind == .group || ref.id == only.id
+        else { return [ref.id] }
+        return [room.id, only.id]
+    }
+
     /// The timer that switches `ref` off in so many minutes, as `POST` and `PATCH /automations` take it.
     static func offTimer(_ ref: TargetRef, named name: String, minutes: Int) -> JSONValue {
         .object([
