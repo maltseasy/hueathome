@@ -27,10 +27,13 @@ export function createHistory({ dir }) {
         update.run(at, JSON.stringify(merged), before.id);
       } else insert.run(at, device, what, by, JSON.stringify({ set, error }));
     },
-    /** The latest first: of one device, or of all of them. */
-    list({ device, limit = 50 }) {
-      const rows = device
-        ? db.prepare('SELECT * FROM events WHERE device = ? ORDER BY id DESC LIMIT ?').all(device, limit)
+    /** The latest first: of these devices, or of all of them. */
+    list({ devices, limit = 50 }) {
+      const theirs = 'WHERE device IN (SELECT value FROM json_each(?))';
+      const rows = devices
+        ? db
+            .prepare(`SELECT * FROM events ${theirs} ORDER BY id DESC LIMIT ?`)
+            .all(JSON.stringify(devices), limit)
         : db.prepare('SELECT * FROM events ORDER BY id DESC LIMIT ?').all(limit);
       return rows.map(({ at, device: id, what, by, detail }) => ({
         at: new Date(at).toISOString(),

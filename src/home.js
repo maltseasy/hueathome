@@ -160,6 +160,13 @@ export function createHome({ db, drivers, log, version, history }) {
     return fitted;
   }
 
+  /** A command to a lamp or to one of its parts changes what both show for a moment. */
+  function settle(device) {
+    const whole = device.parent ?? device.id;
+    for (const each of data.devices)
+      if (each.id === whole || each.parent === whole) commanded.set(each.id, Date.now());
+  }
+
   /** Keeps in the history what a device reports that changed by itself: no command from here made it. */
   function remember(device, before, seen) {
     const known = answered.has(device.id);
@@ -183,10 +190,10 @@ export function createHome({ db, drivers, log, version, history }) {
   /** Sends one fitted Change to one device, shows it at once, keeps it in the history, and answers how it went. */
   async function apply(device, change, action, by) {
     const { transitionMs: _transitionMs, ...set } = change;
-    commanded.set(device.id, Date.now());
+    settle(device);
     try {
       await send(device, change);
-      commanded.set(device.id, Date.now());
+      settle(device);
       history?.record(device.id, 'command', by, { set });
       const values = { ...set };
       const entry = live.get(device.id) ?? { state: {}, reachable: false };
@@ -306,7 +313,11 @@ export function createHome({ db, drivers, log, version, history }) {
 
   const removeGroup = (id) => drop('groups', id);
   const documents = { saveGroup, removeGroup, renameDevice, removeDevice };
-  const past = (query) => history?.list(query) ?? [];
+  /** The history of one device (a lamp: with its parts), or of all of them. */
+  function past({ device, limit }) {
+    const parts = data.devices.filter((each) => each.parent === device).map((each) => each.id);
+    return history?.list({ devices: device && [device, ...parts], limit }) ?? [];
+  }
   /** What a sensor said over the last hour, oldest first. */
   const hour = (id) => (find('devices', id), hours.get(id) ?? []);
   return {
