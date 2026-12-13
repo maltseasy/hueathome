@@ -20,7 +20,7 @@ struct RoomSettings: View {
     var body: some View {
         let chosen = Set(held ?? room.deviceIds)
         PanelSection(heading: "Details") {
-            NameField(name: room.name) { name in
+            NameField(name: room.name, ready: store.canSend) { name in
                 Task { await store.updateRoom(room.id, ["name": .string(name)]) }
             }
             Choice(
@@ -47,7 +47,7 @@ struct DeviceSettings: View {
 
     var body: some View {
         PanelSection(heading: "Details") {
-            NameField(name: device.name) { name in
+            NameField(name: device.name, ready: store.canSend) { name in
                 Task { await store.rename(device: device.id, to: name) }
             }
             Choice(

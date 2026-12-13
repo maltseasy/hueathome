@@ -217,7 +217,7 @@ struct AutomationSheet: View {
     private func footer(_ all: [AutomationForm.Place], _ saved: Automation?) -> some View {
         Button(saved == nil ? "Add automation" : "Save changes") { save(all, saved) }
             .buttonStyle(.carbon(.primary, size: .large, fill: true))
-            .disabled(!form.canSave(all) || saving)
+            .disabled(!form.canSave(all) || saving || !store.canSend)
             .accessibilityIdentifier("save-automation")
             .padding(Theme.s05)
             .background(Theme.layer.color)

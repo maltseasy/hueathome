@@ -185,10 +185,12 @@ struct CarbonTextField: View {
 }
 
 /// A name that is saved when the field is left or Return is pressed (`NameField` in
-/// web/controls.jsx). An empty name is never saved: the old one comes back.
+/// web/controls.jsx). An empty name is never saved: the old one comes back. One left while nothing can be sent
+/// (`ready` false) stays in the field, and is saved once something can.
 struct NameField: View {
     var label = "Name"
     var name: String
+    var ready = true
     var onSave: (String) -> Void
 
     /// The server's limit, counted in code points as its schema counts (a flag is two, a family four or more),
@@ -210,9 +212,10 @@ struct NameField: View {
     @State private var typed: String
     @State private var focused = false
 
-    init(label: String = "Name", name: String, onSave: @escaping (String) -> Void) {
+    init(label: String = "Name", name: String, ready: Bool = true, onSave: @escaping (String) -> Void) {
         self.label = label
         self.name = name
+        self.ready = ready
         self.onSave = onSave
         _typed = State(initialValue: name)
     }
@@ -233,13 +236,16 @@ struct NameField: View {
             // Renamed elsewhere: show it, unless a name is being typed here.
             if !focused { typed = now }
         }
+        .onChange(of: ready) { _, now in
+            if now && !focused { save() }
+        }
     }
 
     private func save() {
         let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             typed = name
-        } else if trimmed != name {
+        } else if trimmed != name && ready {
             onSave(trimmed)
         }
     }

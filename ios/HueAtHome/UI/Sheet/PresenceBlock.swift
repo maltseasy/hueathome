@@ -29,8 +29,9 @@ struct PresenceBlock: View {
             if rule.on && hasHours {
                 // One above the other: a wheel is as wide as iOS makes it, and two of them are wider than a phone.
                 // Wheels that go away because the hours were cleared must not bring them back.
-                TimeWheel(label: "From", time: rule.from) { time in if hasHours { save { $0.from = time } } }
-                TimeWheel(label: "Until", time: rule.to) { time in if hasHours { save { $0.to = time } } }
+                let ready = store.canSend
+                TimeWheel(label: "From", time: rule.from, ready: ready) { time in if hasHours { save { $0.from = time } } }
+                TimeWheel(label: "Until", time: rule.to, ready: ready) { time in if hasHours { save { $0.to = time } } }
             }
             Choice(
                 label: "Switch off after no one for",
@@ -41,6 +42,8 @@ struct PresenceBlock: View {
                 save { $0.offAfterMs = (Int(value) ?? 0) == 0 ? nil : Int(value) }
             }
         }
+        // None while nothing can be sent: it would move and move back.
+        .allowsHitTesting(store.canSend)
         .releasing($held)
     }
 
