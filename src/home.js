@@ -206,11 +206,13 @@ export function createHome({ db, drivers, log, version, history }) {
   /** Sends one fitted Change to one device, shows it at once, keeps it in the history, and answers how it went. */
   async function apply(device, change, action, by) {
     const { transitionMs: _transitionMs, ...set } = change;
+    // A bridge takes a command for a light that is not answering as if it had worked: the history must not.
+    const away = serve(device).reachable ? undefined : `${device.name} was not answering`;
     settle(device);
     try {
       await send(device, change);
       settle(device);
-      history?.record(device.id, 'command', by, { set });
+      history?.record(device.id, 'command', by, { set, error: away });
       const values = { ...set };
       const entry = live.get(device.id) ?? { state: {}, reachable: false };
       if (values.kelvin) values.color = kelvinToHex(values.kelvin);

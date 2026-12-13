@@ -113,7 +113,8 @@ address.
 The history (`data/history.db`, kept for good) holds each command with who sent it (`by`: `page`, `iPhone
 app`, `API`, an automation or a room's presence) and what it set, a change a device reported that no command
 here made (`changed`), and each time a device stopped or started answering (`away`, `back`). Steps from the
-same place within 3 seconds are one entry. Each entry is `{at, device, what, by, set, error}`. Asked for a lamp
+same place within 3 seconds are one entry. Each entry is `{at, device, what, by, set, error}`; `error` says why
+a command did not work, also where it was sent to a device that was not answering and was taken all the same. Asked for a lamp
 with parts, it gives its parts' entries too (each says which), less their `away` and `back`: those are the lamp's.
 
 A room may carry `presence: {on, from, to, offAfterMs, darkBelowLx}`: `on` switches the room on when its presence

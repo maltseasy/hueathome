@@ -618,6 +618,13 @@ test('the history keeps each command with who sent it, a drag as one, and a chan
       [lamp.id, 'command', 'API', { brightness: 50 }],
     ],
   );
+  // A bridge takes a command for a light that is not answering as if it had worked: the history does not.
+  bridge.push({ id: 'zigbee-light-3', type: 'zigbee_connectivity', status: 'connectivity_issue' });
+  await until(async () => !(await device('Shelf')).reachable);
+  const shelf = (await device('Shelf')).id;
+  const { results } = (await act({ device: shelf, set: { on: true } })).body;
+  assert.equal(results[0].ok, true);
+  assert.equal((await of(shelf))[0].error, 'Shelf was not answering');
 });
 
 test('a timer whose time has passed can be switched off, but not on or saved again', async (t) => {
