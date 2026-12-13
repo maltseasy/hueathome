@@ -49,7 +49,7 @@ export function readings({ capabilities }, state) {
     .map(([key, { label, unit }]) => ({
       key,
       label: SHORT[key] ?? label,
-      value: `${Math.round(state[key]).toLocaleString()}${unit ? ` ${unit}` : ''}`,
+      value: `${Math.round(state[key]).toLocaleString()}${unit === '%' ? '%' : unit ? ` ${unit}` : ''}`,
     }));
 }
 

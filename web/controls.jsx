@@ -258,7 +258,8 @@ export function NameField({ name, onSave }) {
   const [typed, setTyped] = useState(null); // what is in the field while that is not the saved name
   const save = async () => {
     const next = typed?.trim();
-    if (next && next !== name) await onSave(next);
+    // A name the server refuses stays in the field, to be put right.
+    if (next && next !== name && !(await onSave(next))) return;
     setTyped((now) => (now === typed ? null : now)); // unless typing went on meanwhile
   };
   return (
