@@ -19,6 +19,8 @@ final class TouchRecognizer: UIGestureRecognizer {
     var onPress: (Bool) -> Void = { _ in }
     private var landed: CGPoint?
     private var landedAt: TimeInterval = 0
+    /// Moved off where it landed before it had been down long enough to rest there.
+    private var strayed = false
     /// Whether this touch travelled far enough to be a drag, rather than a tap.
     private(set) var dragged = false
 
@@ -46,7 +48,9 @@ final class TouchRecognizer: UIGestureRecognizer {
         }
         let now = touch.location(in: nil)
         let (dx, dy) = (now.x - landed.x, now.y - landed.y)
-        let rested = touch.timestamp - landedAt >= SliderMath.rest
+        let after = touch.timestamp - landedAt
+        if SliderMath.strays(dx: dx, dy: dy, after: after) { strayed = true }
+        let rested = after >= SliderMath.rest && !strayed
         switch mode == .bar ? SliderMath.barIntent(dx: dx, dy: dy) : SliderMath.fieldIntent(dx: dx, dy: dy, rested: rested) {
         case .drag:
             dragged = true
@@ -73,6 +77,7 @@ final class TouchRecognizer: UIGestureRecognizer {
         super.reset()
         if landed != nil { onPress(false) }
         landed = nil
+        strayed = false
         dragged = false
     }
 

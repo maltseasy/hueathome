@@ -79,6 +79,14 @@ struct SliderMathTests {
         #expect(SliderMath.fieldIntent(dx: 9, dy: 3, rested: false) == .drag)
     }
 
+    /// A slow scroll that starts on the field is under way before the finger could have rested there.
+    @Test func aFingerThatMovesWhileItShouldBeStillHasNotRested() {
+        #expect(SliderMath.strays(dx: 1, dy: -6, after: 0.1))
+        #expect(!SliderMath.strays(dx: 2, dy: 2, after: 0.1))
+        // Later it is a drag or a scroll by where it heads, not a finger that failed to rest.
+        #expect(!SliderMath.strays(dx: 0, dy: -30, after: 0.2))
+    }
+
     // ---- a touch that stops a moving page ----
 
     private final class GlidingPage: UIScrollView {

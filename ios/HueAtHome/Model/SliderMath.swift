@@ -47,8 +47,16 @@ enum SliderMath {
         return .undecided
     }
 
-    /// How long a finger stays put on the colour field before it is taken to mean the field.
+    /// How long a finger stays put on the colour field before it is taken to mean the field, and how far it
+    /// may shift meanwhile: a finger is never quite still.
     static let rest: TimeInterval = 0.15
+    static let shift: CGFloat = 4
+
+    /// Whether a move shows that the finger did not stay put: further than a resting one goes, before the time
+    /// it takes to rest.
+    static func strays(dx: CGFloat, dy: CGFloat, after: TimeInterval) -> Bool {
+        after < rest && hypot(dx, dy) > shift
+    }
 
     /// The colour field is dragged in any direction once the finger has rested on it; before that it is a
     /// bar, so a finger that heads up or down at once scrolls the panel rather than changing the colour.
