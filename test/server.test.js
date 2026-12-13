@@ -326,9 +326,12 @@ test('a room that waits for the dark is switched on only in the dark, or where i
   sees(false, 200);
   await until(() => bridge.puts.length === 4); // light or dark, it goes off
   assert.deepEqual(switched(), [true, false, true, false]);
-  // Without a limit the light makes no difference.
+  // A rule written without the limit, as by an app that does not know of it, keeps it. `null` takes it away,
+  // and without a limit the light makes no difference.
   const { darkBelowLx: _darkBelowLx, ...any } = presence;
-  assert.deepEqual((await api('PATCH', `/groups/${room.id}`, { presence: any })).body.presence, any);
+  const patch = async (rule) => (await api('PATCH', `/groups/${room.id}`, { presence: rule })).body.presence;
+  assert.deepEqual(await patch(any), presence);
+  assert.deepEqual(await patch({ ...any, darkBelowLx: null }), any);
   sees(true, 5000);
   await until(() => bridge.puts.length === 5);
 });

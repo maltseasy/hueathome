@@ -116,7 +116,8 @@ A room may carry `presence: {on, from, to, offAfterMs, darkBelowLx}`: `on` switc
 sensor (a device of `kind: "sensor"` with `occupied`, among its `deviceIds`) sees someone, between `from` and `to`
 (`"HH:MM"`, or both `null` for always); `offAfterMs` switches it off after that long without anyone (`null` for
 never). `darkBelowLx` may be left out; with it, the room is not switched on while the sensor's `illuminance` is that
-much or more (a sensor that gives none holds nothing back). Switching off does not look at the light.
+much or more (a sensor that gives none holds nothing back). Switching off does not look at the light. A `PATCH`
+writes the rule whole, but one without `darkBelowLx` keeps the room's: `null` takes it away.
 A sensor also has `since`: when it last began or stopped seeing someone (`null` until it has, after a
 start). Besides `occupied` and `illuminance` it reports any other number it measures (air quality, say) as
 a read-only capability with a `label`, under Zigbee2MQTT's name. A sensor that only measures (an Aranet4:

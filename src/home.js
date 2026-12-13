@@ -244,7 +244,11 @@ export function createHome({ db, drivers, log, version, history }) {
     const name = patch.name !== group.name && patch.name?.toLowerCase();
     const twin = name && data.groups.find((each) => each !== group && each.name.toLowerCase() === name);
     if (twin) throw fail(409, 'conflict', `There is already a room called ${twin.name}.`);
+    // A presence rule is written whole. `darkBelowLx` came after the rest of it: a client that does not know
+    // of it leaves it as it is, and `null` takes it away.
+    const { darkBelowLx = group.presence?.darkBelowLx, ...rule } = patch.presence ?? {};
     Object.assign(group, patch);
+    if (patch.presence) group.presence = darkBelowLx ? { ...rule, darkBelowLx } : rule;
     const known = (deviceId) => data.devices.some((d) => d.id === deviceId && !d.parent);
     group.deviceIds = [...new Set(group.deviceIds)].filter(known);
     if (!id) data.groups.push(group);

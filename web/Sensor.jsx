@@ -333,8 +333,8 @@ export function Presence({ room, devices }) {
           label="When the room is"
           data={DARK}
           value={String(rule.darkBelowLx ?? 'any')}
-          // Any brightness is a rule without the limit: a key left undefined is not sent.
-          onChange={(value) => save({ darkBelowLx: value === 'any' ? undefined : Number(value) })}
+          // Any brightness is `null`, which takes the limit away: a rule sent without the key keeps it.
+          onChange={(value) => save({ darkBelowLx: value === 'any' ? null : Number(value) })}
         />
       )}
       <Choice
