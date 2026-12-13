@@ -259,15 +259,17 @@ private struct ConnectionList: View {
                     .disabled(running != nil || !store.canSend)
                 }
             }
-            // How it went, here by the button: what the connection now says of itself, or that it is done.
-            if ran {
-                let outcome = integration.message.flatMap(\.nonEmpty) ?? "Done"
-                Text(outcome)
+            // How it went, here by the button: done, unless the connection has a message, which stands above.
+            if ran && integration.message.flatMap(\.nonEmpty) == nil {
+                Text("Done")
                     .type(.bodyCompact01)
                     .foregroundStyle(Theme.textSecondary.color)
-                    .onAppear { AccessibilityNotification.Announcement(outcome).post() }
                     .accessibilityIdentifier("outcome-\(integration.id)")
             }
+        }
+        // VoiceOver is told either way.
+        .onChange(of: ran, initial: true) {
+            if ran { AccessibilityNotification.Announcement(integration.message.flatMap(\.nonEmpty) ?? "Done").post() }
         }
         .padding(Theme.s05)
         .frame(maxWidth: .infinity, alignment: .leading)
