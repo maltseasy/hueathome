@@ -233,6 +233,10 @@ export function createHome({ db, drivers, log, version, history }) {
 
   function saveGroup(id, patch) {
     const group = id ? find('groups', id) : { id: newId(), type: 'room', deviceIds: [] };
+    // Two rooms of one name cannot be told apart. Only a name being set or changed is looked at.
+    const name = patch.name !== group.name && patch.name?.toLowerCase();
+    const twin = name && data.groups.find((each) => each !== group && each.name.toLowerCase() === name);
+    if (twin) throw fail(409, 'conflict', `There is already a room called ${twin.name}.`);
     Object.assign(group, patch);
     const known = (deviceId) => data.devices.some((d) => d.id === deviceId && !d.parent);
     group.deviceIds = [...new Set(group.deviceIds)].filter(known);

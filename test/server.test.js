@@ -408,3 +408,51 @@ test('the history keeps each command with who sent it, a drag as one, and a chan
     ],
   );
 });
+
+test('a timer whose time has passed can be switched off, but not on or saved again', async (t) => {
+  const { api } = await startApp(t);
+  const actions = [{ group: 'all', set: { on: false } }];
+  const when = { at: new Date(Date.now() + 200).toISOString() };
+  const timer = (await api('POST', '/automations', { name: 'Later', enabled: false, when, actions })).body;
+  await wait(300);
+  const passed = { code: 'conflict', message: 'That timer’s time has passed. Set a new time.' };
+  for (const patch of [{ enabled: true }, { name: 'Soon' }]) {
+    const { status, body } = await api('PATCH', `/automations/${timer.id}`, patch);
+    assert.deepEqual([status, body.error], [409, passed]);
+  }
+  const off = await api('PATCH', `/automations/${timer.id}`, { enabled: false });
+  assert.deepEqual([off.status, off.body.name], [200, 'Later']);
+  // With a new time it is a timer again.
+  const again = await api('PATCH', `/automations/${timer.id}`, { enabled: true, when: { inMs: 60_000 } });
+  assert.ok(again.body.nextRunAt);
+});
+
+test('two rooms cannot have the same name, whatever the case', async (t) => {
+  const twins = ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'].map((id) => ({
+    id,
+    name: 'Twin',
+    type: 'room',
+    deviceIds: [],
+  }));
+  const { api } = await startApp(t, { home: { groups: twins } });
+  const study = (await api('POST', '/groups', { name: 'Study' })).body;
+  const taken = await api('POST', '/groups', { name: ' study ' });
+  const error = { code: 'conflict', message: 'There is already a room called Study.' };
+  assert.deepEqual([taken.status, taken.body.error], [409, error]);
+  assert.equal((await api('PATCH', `/groups/${twins[0].id}`, { name: 'STUDY' })).status, 409);
+  assert.equal((await api('PATCH', `/groups/${study.id}`, { name: 'study' })).status, 200);
+  // Two that were saved alike before this rule still load, and take every other change.
+  const kept = await api('PATCH', `/groups/${twins[0].id}`, { name: 'Twin', deviceIds: [] });
+  assert.equal(kept.status, 200);
+});
+
+test('a time that is not one is refused in a sentence a person can act on', async (t) => {
+  const { api } = await startApp(t);
+  const error = ['bad_request', 'That is not a time. Use 07:30, for example.'];
+  const said = ({ status, body }) => [status, body.error.code, body.error.message];
+  const actions = [{ group: 'all', set: { on: true } }];
+  const timed = await api('POST', '/automations', { name: 'Wake', when: { time: '' }, actions });
+  assert.deepEqual(said(timed), [400, ...error]);
+  const presence = { on: true, from: '25:00', to: '07:00', offAfterMs: null };
+  assert.deepEqual(said(await api('POST', '/groups', { name: 'Hall', presence })), [400, ...error]);
+});
