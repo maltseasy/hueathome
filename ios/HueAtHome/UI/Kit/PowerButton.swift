@@ -4,7 +4,7 @@ import SwiftUI
 /// its own taps, so one on it never also opens the tile it sits on. Off, it is Carbon's accent layer; on, the
 /// colour of its light with the ink that reads on it, or the primary button's blue where it has no light.
 struct PowerButton: View {
-    /// Spoken: "Office", "Desk lamp", "All lights".
+    /// Whose it is, spoken as "Office power".
     var name: String
     var isOn: Bool
     /// The colours of what it switches; while lit it takes the first.
@@ -32,7 +32,7 @@ struct PowerButton: View {
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.5)
         .animation(.easeInOut(duration: 0.11), value: isOn)
-        .accessibilityLabel(name)
+        .accessibilityLabel("\(name) power")
         .accessibilityIdentifier("power-\(name)")
         .accessibilityValue(isOn ? "On" : "Off")
         .accessibilityAddTraits(.isToggle)

@@ -112,6 +112,7 @@ struct ConfirmButton: View {
                 action()
             } else {
                 armed = true
+                AccessibilityNotification.Announcement(armedTitle ?? "Tap again to confirm").post()
             }
         } label: {
             Text(armed ? armedTitle ?? "Tap again to confirm" : title)

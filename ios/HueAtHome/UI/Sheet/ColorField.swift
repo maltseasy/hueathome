@@ -17,7 +17,8 @@ struct ColorField: View {
         VStack(spacing: Theme.s06) {
             // No gap between the buttons: each swatch stands in from its own edges, so all the row answers.
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: SheetLayout.swatches.count), spacing: 0) {
-                ForEach(SheetLayout.swatches, id: \.self) { hex in
+                ForEach(SheetLayout.swatches, id: \.hex) { name, hex in
+                    let chosen = hex.lowercased() == color.lowercased()
                     Button {
                         onPick(hex)
                     } label: {
@@ -26,7 +27,7 @@ struct ColorField: View {
                             .overlay(Rectangle().strokeBorder(Theme.borderSubtle.color))
                             .frame(height: Theme.medium)
                             .overlay {
-                                if hex.lowercased() == color.lowercased() {
+                                if chosen {
                                     Rectangle().strokeBorder(Theme.borderInverse.color, lineWidth: 2).padding(-4)
                                 }
                             }
@@ -36,7 +37,8 @@ struct ColorField: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Colour \(hex)")
+                    .accessibilityLabel(name)
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
                 }
             }
             field

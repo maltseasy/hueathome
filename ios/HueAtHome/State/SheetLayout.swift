@@ -100,7 +100,11 @@ struct AboutRow: Equatable, Identifiable {
 enum SheetLayout {
     /// A white is picked in steps a finger can hit (`step` in web/LightSheet.jsx).
     static let kelvinStep = 50
-    static let swatches = ["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#0a84ff", "#5e5ce6", "#ff2d92"]
+    /// The page's swatches, by name (`SWATCHES` in web/LightSheet.jsx).
+    static let swatches: [(name: String, hex: String)] = [
+        ("Red", "#ff3b30"), ("Orange", "#ff9500"), ("Yellow", "#ffcc00"), ("Green", "#34c759"),
+        ("Teal", "#00c7be"), ("Blue", "#0a84ff"), ("Indigo", "#5e5ce6"), ("Pink", "#ff2d92"),
+    ]
 
     static func sheet(for target: ResolvedTarget, in snapshot: Snapshot) -> SheetModel {
         let device = target.device

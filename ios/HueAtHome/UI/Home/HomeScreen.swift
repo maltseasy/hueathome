@@ -94,7 +94,7 @@ struct HomeScreen: View {
                 }
                 .buttonStyle(.carbon(model.allOn ? .secondary : .primary, icon: .power))
                 .disabled(!store.canSend)
-                .accessibilityLabel("All lights")
+                .accessibilityLabel("All lights power")
                 .accessibilityValue(model.allOn ? "On" : "Off")
                 .accessibilityIdentifier("power-All lights")
             }

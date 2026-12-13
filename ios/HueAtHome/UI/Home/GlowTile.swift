@@ -68,10 +68,11 @@ struct GlowTile: View {
                 .monospacedDigit()
                 .foregroundStyle(ink)
                 .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 
-    /// Words only: a touch on them is the tile's, which is behind.
+    /// Words only: a touch on them is the tile's, which is behind, and so is what is spoken of them.
     private func words(_ glow: Glow, ink: Color) -> some View {
         VStack(alignment: .leading, spacing: Theme.s01) {
             Text(tile.name)
@@ -79,7 +80,6 @@ struct GlowTile: View {
                 .foregroundStyle(ink)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
-                .accessibilityAddTraits(.isHeader)
             if !tile.about.isEmpty {
                 Text(tile.about)
                     .type(tile.big ? .bodyCompact01 : .label01)
@@ -89,6 +89,7 @@ struct GlowTile: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     /// How bright it is: a track under the name, filled up to the level.
@@ -119,7 +120,8 @@ struct GlowTile: View {
             .accessibilityLabel("\(tile.name), \(tile.about)")
             .accessibilityValue(tile.levelText)
             .accessibilityHint("Opens it")
-            .accessibilityAddTraits(.isButton)
+            // A room's tile is its heading, to jump from room to room by.
+            .accessibilityAddTraits(tile.big ? [.isButton, .isHeader] : .isButton)
             .accessibilityAction { onOpen(tile.opens) }
             .adjustable(tile.dims) { direction in
                 // Lower on a light that is off leaves it off.
