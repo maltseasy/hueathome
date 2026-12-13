@@ -214,6 +214,58 @@ test('a timer runs its actions once and is gone', async (t) => {
   await until(async () => (await state()).automations.length === 0);
 });
 
+test('a timer to switch something off is dropped once that is off some other way', async (t) => {
+  const { api, device, act, state, bridge } = await startApp(t);
+  const [desk, ceiling, shelf] = (await state()).devices.map((each) => each.id);
+  const room = (await api('POST', '/groups', { name: 'Office', deviceIds: [desk, ceiling, shelf] })).body;
+  const offIn = (target) => {
+    const actions = [{ ...target, set: { on: false } }];
+    return api('POST', '/automations', { name: 'Later', when: { inMs: 60_000 }, actions });
+  };
+  const waiting = async () =>
+    (await state()).automations.map(({ actions: [step] }) => step.device ?? step.group);
+  await offIn({ group: room.id });
+  await offIn({ device: ceiling }); // off already: it is for when it is next on
+  await offIn({ group: 'all' });
+  await act({ device: desk, set: { on: false } });
+  assert.deepEqual(await waiting(), [room.id, ceiling, 'all'], 'the shelf is still on');
+  const link = (status) => bridge.push({ id: 'zigbee-light-3', type: 'zigbee_connectivity', status });
+  link('connectivity_issue');
+  await until(async () => !(await device('Shelf')).reachable);
+  assert.deepEqual(await waiting(), [room.id, ceiling, 'all'], 'a light that is away is not off');
+  link('connected');
+  await until(async () => (await device('Shelf')).reachable);
+  await act({ device: shelf, set: { on: false } });
+  assert.deepEqual(await waiting(), [ceiling]);
+});
+
+test('a switch-off that came due while the server was not running is done at start, unless long ago', async (t) => {
+  const saved = (id, nativeId) => ({
+    ...{ id, name: id, kind: 'light', integration: 'hue', nativeId, parent: null },
+    capabilities: {},
+  });
+  const due = (id, minutesAgo, device) => ({
+    id,
+    name: id,
+    enabled: true,
+    when: { at: new Date(Date.now() - minutesAgo * 60_000).toISOString() },
+    actions: [{ device, set: { on: false } }],
+  });
+  const home = {
+    devices: [saved('desk', 'light-1'), saved('ceiling', 'light-2'), saved('shelf', 'light-3')],
+    automations: [due('a', 10, 'desk'), due('b', 10, 'ceiling'), due('c', 180, 'shelf')],
+  };
+  const { bridge, state } = await startApp(t, { home });
+  await until(() => bridge.puts.length > 0);
+  await wait(100);
+  // The ceiling is off already, and the shelf's time was hours ago.
+  assert.deepEqual(
+    bridge.puts.map((put) => [put.id, put.body.on]),
+    [['light-1', { on: false }]],
+  );
+  assert.deepEqual((await state()).automations, []);
+});
+
 test('a daily automation is due at its time on its days, and not while it is switched off', async (t) => {
   const { api } = await startApp(t);
   const body = {
@@ -334,6 +386,50 @@ test('a room that waits for the dark is switched on only in the dark, or where i
   assert.deepEqual(await patch({ ...any, darkBelowLx: null }), any);
   sees(true, 5000);
   await until(() => bridge.puts.length === 5);
+});
+
+test("a level read before a room's lights went off does not keep them off", async (t) => {
+  const stick = stubDriver();
+  const { api, device, bridge } = await startApp(t, { extraDrivers: [stick] });
+  const capabilities = {
+    occupied: { type: 'boolean', access: 'r' },
+    illuminance: { type: 'number', unit: 'lx', access: 'r' },
+  };
+  // As Zigbee2MQTT does it: every report carries the level the sensor last sent, however old.
+  const sees = (occupied, illuminance) =>
+    stick.report([
+      {
+        nativeId: 's1',
+        name: 'Hall sensor',
+        kind: 'sensor',
+        parent: null,
+        reachable: true,
+        capabilities,
+        state: { occupied, illuminance },
+      },
+    ]);
+  const lampIs = (on) => until(async () => (await device('Ceiling')).state.on === on);
+  sees(false, 10);
+  const [sensor, lamp] = [(await device('Hall sensor')).id, (await device('Ceiling')).id];
+  const presence = { on: true, from: null, to: null, offAfterMs: 300, darkBelowLx: 50 };
+  await api('POST', '/groups', { name: 'Hall', deviceIds: [sensor, lamp], presence });
+  sees(true, 10); // dark: on
+  await lampIs(true);
+  sees(true, 150); // the lamp's own light
+  sees(false, 150);
+  await lampIs(false); // off after the wait
+  sees(true, 150); // back before the sensor has told of the dark
+  await lampIs(true);
+  sees(false, 150);
+  await lampIs(false);
+  // A level it sends after the lights went off is the room's own again: this one is daylight.
+  sees(false, 120);
+  sees(true, 120);
+  await wait(100);
+  assert.deepEqual(
+    bridge.puts.map((put) => put.body.on.on),
+    [true, false, true, false],
+  );
 });
 
 test("a light switched on where the sensor sees no one goes off after the room's wait all the same", async (t) => {

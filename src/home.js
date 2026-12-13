@@ -329,6 +329,7 @@ export function createHome({ db, drivers, log, version, history }) {
     events,
     newId,
     find,
+    members,
     emit,
     save,
     drop,

@@ -103,6 +103,10 @@ off answers 409 unless the change says `on`; in a group such lights are left alo
 whose time has passed, or giving a room a name another room has, answers 409 too. Errors are
 `{error: {code, message, field?}}`.
 
+A timer whose one action switches a light, a room or `all` off is removed once that has been switched off some
+other way (every one of its lights), so it cannot switch off what is switched on later. A timer that only switches
+something off and came due while the server was not running is still done, if it starts no more than an hour late.
+
 A device says which one it is: `model`, its make and model (`null` if unknown), and `address`, its hardware
 address.
 
@@ -116,8 +120,9 @@ A room may carry `presence: {on, from, to, offAfterMs, darkBelowLx}`: `on` switc
 sensor (a device of `kind: "sensor"` with `occupied`, among its `deviceIds`) sees someone, between `from` and `to`
 (`"HH:MM"`, or both `null` for always); `offAfterMs` switches it off after that long without anyone (`null` for
 never). `darkBelowLx` may be left out; with it, the room is not switched on while the sensor's `illuminance` is that
-much or more (a sensor that gives none holds nothing back). Switching off does not look at the light. A `PATCH`
-writes the rule whole, but one without `darkBelowLx` keeps the room's: `null` takes it away.
+much or more (a sensor that gives none holds nothing back, and nor does a level it has not sent anew in the five
+minutes since a light in the room went off). Switching off does not look at the light. A `PATCH` writes the rule
+whole, but one without `darkBelowLx` keeps the room's: `null` takes it away.
 A sensor also has `since`: when it last began or stopped seeing someone (`null` until it has, after a
 start). Besides `occupied` and `illuminance` it reports any other number it measures (air quality, say) as
 a read-only capability with a `label`, under Zigbee2MQTT's name. A sensor that only measures (an Aranet4:
