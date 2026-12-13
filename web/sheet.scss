@@ -217,16 +217,6 @@
       overflow-wrap: anywhere;
     }
   }
-  // A small square of the colour a step set.
-  .dot {
-    display: inline-block;
-    inline-size: 0.75rem;
-    block-size: 0.75rem;
-    margin-inline-end: $spacing-03;
-    vertical-align: -0.0625rem;
-    background: var(--swatch);
-    box-shadow: inset 0 0 0 1px $border-subtle-01;
-  }
 }
 
 // A room's presence rule, in the panel and on Automations: one field under another.

@@ -346,7 +346,8 @@ function said(set = {}) {
   return words.join(', ') || 'Changed';
 }
 
-function told({ what, by, set, error }, capabilities) {
+/** What happened in one entry of the history, and who did it. */
+export function told({ what, by, set, error }, capabilities) {
   if (what === 'away') return 'Stopped answering';
   if (what === 'back') return 'Answering again';
   if (what !== 'changed') return `${said(set)} ${WHO[by] ?? `by ${by}`}${error ? ': failed' : ''}`;
@@ -355,7 +356,8 @@ function told({ what, by, set, error }, capabilities) {
   return own ? said(set) : `${said(set)}, changed elsewhere`;
 }
 
-function when(at, yesterday = 'Yesterday') {
+/** When that was: the time, after "Yesterday" or the date for an earlier day. */
+export function when(at, yesterday = 'Yesterday') {
   const date = new Date(at);
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5);
   if (days === 0) return clock(date);

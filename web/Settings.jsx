@@ -12,6 +12,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { alsoDeletes, call, count, isLight, isLit, isPresence } from './api.js';
 import { Confirm } from './controls.jsx';
 import { doing as humidifierDoing } from './Humidifier.jsx';
+import { told, when } from './LightSheet.jsx';
 import { cx, glow } from './look.jsx';
 import { headline, presenceText } from './Sensor.jsx';
 import './settings.scss';
@@ -222,7 +223,61 @@ function RoomItem({ snap, room, open }) {
   );
 }
 
-/** The connections with what each has and its state, the rooms, and what this server is. */
+/** The latest ten things that happened anywhere at home, asked for on opening Settings; "Show more": fifty. */
+function Recent({ snap }) {
+  const [past, setPast] = useState(); // { rows, history }
+  // A lamp that stops answering is an entry for it and one for each part, which are not shown: ask for enough
+  // to have `rows` without those.
+  const ask = (rows) =>
+    call('GET', `/history?limit=${rows * 4}`).then((answer) => answer && setPast({ rows, ...answer }));
+  useEffect(() => {
+    ask(10);
+  }, []);
+  const devices = new Map(snap.devices.map((device) => [device.id, device]));
+  // A lamp's parts stop and start answering only with it: that is said once, as in its own History.
+  const entries = past?.history.filter(
+    ({ device, what }) => !((what === 'away' || what === 'back') && devices.get(device)?.parent),
+  );
+  return (
+    <Layer withBackground className="block recent">
+      <ContainedList aria-label="Recent activity">
+        {entries?.slice(0, past.rows).map((entry, n) => {
+          const device = devices.get(entry.device);
+          return (
+            <ContainedListItem key={`${entry.at}-${n}`}>
+              <span className="row">
+                <span className="what">
+                  <span className="name">{device?.name ?? 'A removed device'}</span>
+                  <span className="about">
+                    {entry.set?.color && !entry.set.kelvin && (
+                      <span className="dot" style={{ '--swatch': entry.set.color }} />
+                    )}
+                    {told(entry, device?.capabilities ?? {})}
+                  </span>
+                </span>
+                <span className="doing quiet num">{when(entry.at)}</span>
+              </span>
+            </ContainedListItem>
+          );
+        })}
+        {entries?.length === 0 && (
+          <ContainedListItem>
+            <span className="quiet">Nothing yet</span>
+          </ContainedListItem>
+        )}
+      </ContainedList>
+      {past?.rows === 10 && entries.length > 10 && (
+        <div className="actions">
+          <Button kind="tertiary" size="md" onClick={() => ask(50)}>
+            Show more
+          </Button>
+        </div>
+      )}
+    </Layer>
+  );
+}
+
+/** The connections with what each has and its state, the rooms, this server, and what happened lately. */
 export function Settings({ snap, open }) {
   const id = useId();
   const [name, setName] = useState('');
@@ -301,6 +356,11 @@ export function Settings({ snap, open }) {
           ))}
         </ContainedList>
       </Layer>
+
+      <div className="section-head">
+        <h2>Recent activity</h2>
+      </div>
+      <Recent snap={snap} />
     </div>
   );
 }

@@ -101,6 +101,17 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+// A small square of the colour a step in the history set.
+.dot {
+  display: inline-block;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  margin-inline-end: $spacing-03;
+  vertical-align: -0.0625rem;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 1px $border-subtle-01;
+}
+
 // What something is doing, as a small square and a word: working, needs setting up, not answering.
 .status {
   display: inline-flex;
