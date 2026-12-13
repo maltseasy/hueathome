@@ -74,8 +74,11 @@ export function App() {
     setHash(key);
     setMenu(false);
   };
-  // Another page, another subject: the panel closes.
-  useEffect(() => setSheet(null), [tab]);
+  // Another page, another subject: the panel closes, and the page starts at its top.
+  useEffect(() => {
+    setSheet(null);
+    window.scrollTo(0, 0);
+  }, [tab]);
   return (
     <>
       <Header aria-label="Lights">
