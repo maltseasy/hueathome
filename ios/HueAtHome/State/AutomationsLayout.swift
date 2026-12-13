@@ -179,18 +179,23 @@ enum AutomationsLayout {
         }
     }
 
-    /// The automations in the order they are listed: by the time of day each row shows (a timer's is when it
-    /// rings), then by name. One that no longer runs has none, and comes last.
-    static func ordered(_ automations: [Automation], calendar: Calendar = .current) -> [Automation] {
-        func time(_ automation: Automation) -> String {
-            if let at = automation.when.at.flatMap(Moments.parse) { return clock(at, calendar: calendar) }
-            return automation.when.time ?? "~"
+    /// The automations in the order they are listed (`order` in web/Automations.jsx): by the time of day each
+    /// row shows (a timer's is when it rings), a timer for a later day after all of today's, and one that no
+    /// longer runs last. Those alike stay in the server's order.
+    static func ordered(_ automations: [Automation], now: Date = .now, calendar: Calendar = .current) -> [Automation] {
+        func place(_ automation: Automation) -> (Int, String) {
+            if let at = automation.when.at.flatMap(Moments.parse) {
+                let later = calendar.startOfDay(for: at) > calendar.startOfDay(for: now)
+                return later ? (1, Moments.text(at)) : (0, clock(at, calendar: calendar))
+            }
+            return automation.when.time.map { (0, $0) } ?? (2, "")
         }
-        return automations.sorted { a, b in
-            let (one, other) = (time(a), time(b))
-            if one != other { return one < other }
-            return a.name.localizedStandardCompare(b.name) == .orderedAscending
-        }
+        return automations.enumerated()
+            .sorted { a, b in
+                let (one, other) = (place(a.element), place(b.element))
+                return one == other ? a.offset < b.offset : one < other
+            }
+            .map(\.element)
     }
 
     /// One automation as a row.

@@ -81,16 +81,16 @@ struct AutomationsLayoutTests {
         #expect(row(late).status == "Time passed")
     }
 
-    @Test func rowsAreInTheOrderOfTheirTimesAndThenTheirNames() {
+    @Test func rowsAreInTheOrderOfTheirTimesWithALaterDaysTimerAfterTodays() {
         func at(_ name: String, _ when: Automation.When) -> Automation {
             Automation(id: name, name: name, enabled: true, when: when)
         }
         let listed = AutomationsLayout.ordered(
             [
-                at("Gone", .init()), at("Night", .init(time: "23:30")), at("Timer", .init(at: "2026-12-14T10:09:00.000Z")),
-                at("Wake", .init(time: "07:00")), at("Alarm", .init(time: "07:00")),
-            ], calendar: utc)
-        #expect(listed.map(\.name) == ["Alarm", "Wake", "Timer", "Night", "Gone"])
+                at("Gone", .init()), at("Night", .init(time: "23:30")), at("Tomorrow", .init(at: "2026-12-15T06:00:00.000Z")),
+                at("Timer", .init(at: "2026-12-14T10:09:00.000Z")), at("Wake", .init(time: "07:00")), at("Alarm", .init(time: "07:00")),
+            ], now: Moments.parse("2026-12-14T09:00:00.000Z")!, calendar: utc)
+        #expect(listed.map(\.name) == ["Wake", "Alarm", "Timer", "Night", "Tomorrow", "Gone"])
     }
 
     @Test func whatAStepDoesIsPutInWords() {

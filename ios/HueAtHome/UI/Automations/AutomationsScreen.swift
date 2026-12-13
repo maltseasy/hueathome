@@ -146,11 +146,19 @@ private struct ScheduleRowView: View {
     @ScaledMetric(relativeTo: .title2) private var timeWidth: CGFloat = 112
     @ScaledMetric private var dayWidth: CGFloat = 12
 
+    /// The automation with what the switch was just put to, which its words follow too.
+    private var held: Automation {
+        var held = automation
+        if let asked { held.enabled = asked }
+        return held
+    }
+
     var body: some View {
-        // Every 30 seconds: a timer's "In 9 min" and "today" move on.
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            let row = AutomationsLayout.row(automation, in: snapshot, now: context.date)
-            let enabled = asked ?? row.enabled
+        // "today" moves on every 30 seconds; a timer counts by the second, so that its row says at once that its
+        // time has passed.
+        TimelineView(.periodic(from: .now, by: automation.when.at == nil ? 30 : 1)) { context in
+            let row = AutomationsLayout.row(held, in: snapshot, now: context.date)
+            let enabled = row.enabled
             // At the largest sizes the time stands over the words, which would else have no width left.
             let large = textSize.isAccessibilitySize
             let sides =
