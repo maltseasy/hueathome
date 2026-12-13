@@ -108,7 +108,7 @@ struct HomeScreen: View {
                     .type(.bodyCompact02)
                     .foregroundStyle(Theme.textSecondary.color)
                     .multilineTextAlignment(.center)
-                Button("Go to Settings", action: onSettings)
+                Button("Open Settings", action: onSettings)
                     .buttonStyle(.carbon(.tertiary))
             }
             .frame(maxWidth: .infinity)
