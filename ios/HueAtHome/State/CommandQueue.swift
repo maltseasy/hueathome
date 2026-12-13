@@ -19,22 +19,26 @@ final class CommandQueue {
     private let send: (TargetRef, Change) async throws -> Void
     private let gaps: Gaps
     private let sleep: (Duration) async -> Void
-    private let onError: (Error) -> Void
+    private let onError: (Error, TargetRef) -> Void
+    private let onIdle: (TargetRef) -> Void
 
     /// - Parameters:
     ///   - send: sends one Change to one target; throws an error whose description is fit to show.
     ///   - sleep: waits between requests (tests pass their own).
-    ///   - onError: told about each request that failed.
+    ///   - onError: told about each request that failed, and whose it was.
+    ///   - onIdle: told when a request has returned and nothing waits behind it, also after a failure.
     init(
         send: @escaping (TargetRef, Change) async throws -> Void,
         gaps: Gaps = Gaps(),
         sleep: @escaping (Duration) async -> Void = { try? await Task.sleep(for: $0) },
-        onError: @escaping (Error) -> Void
+        onError: @escaping (Error, TargetRef) -> Void,
+        onIdle: @escaping (TargetRef) -> Void = { _ in }
     ) {
         self.send = send
         self.gaps = gaps
         self.sleep = sleep
         self.onError = onError
+        self.onIdle = onIdle
     }
 
     func push(_ change: Change, to target: TargetRef) {
@@ -57,8 +61,9 @@ final class CommandQueue {
                 if change["on"] == true, let waiting = lines[target]?.pending {
                     lines[target]?.pending = ChangeRules.withPower(waiting, isOn: false)
                 }
-                onError(error)
+                onError(error, target)
             }
+            if lines[target]?.pending == nil { onIdle(target) }
             await sleep(target.kind == .device ? gaps.device : gaps.group)
         }
         lines[target] = nil

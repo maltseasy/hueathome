@@ -241,6 +241,37 @@ struct LiveStoreTests {
         #expect(rig.server.actions.last == action(humidifier, ["mist": 2, "on": true]))
     }
 
+    /// A slow light can take longer than any timer: what was set stays until its request has returned.
+    @Test func whatWasSetStaysUntilItsRequestReturnsAndThenTheServersWordShows() async {
+        let rig = await connected()
+        rig.server.holding = true
+        rig.store.set(["brightness": 30], on: ceiling)
+        await until("it is on its way") { rig.server.requests.count == 1 }
+        rig.stream.send("change", Fixtures.events()[1].data)
+        await until("the echo arrives") { rig.store.snapshot?.devices.first { $0.id == ceiling.id }?.state.brightness == 42 }
+        #expect(rig.store.target(ceiling)?.state.brightness == 30)
+
+        rig.server.release()
+        await until("the server's word shows") { rig.store.target(ceiling)?.state.brightness == 42 }
+    }
+
+    @Test func oneFailedCommandLetsGoOnlyOfWhatItsOwnTargetWasSent() async {
+        let rig = await connected()
+        rig.server.holding = true
+        rig.store.set(["brightness": 30], on: ceiling)
+        rig.store.set(["on": false], on: desk)
+        await until("both are on their way") { rig.server.requests.count == 2 }
+        #expect(rig.server.actions.first == action(ceiling, ["on": true, "brightness": 30]))
+        rig.server.answer(#"{"error":{"code":"device_refused","message":"Refused."}}"#, status: 502)
+        rig.server.releaseFirst()
+        await until("the ceiling's failure shows") { rig.store.toast != nil }
+        #expect(rig.store.target(ceiling)?.lit == false)
+        #expect(rig.store.target(desk)?.lit == false, "The desk lamp's own request is still out")
+
+        rig.server.release()
+        await until("the desk lamp shows the server's word") { rig.store.target(desk)?.lit == true }
+    }
+
     // ---- when it goes wrong ----
 
     @Test func aRefusedChangeSaysWhyAndShowsTheTruthAgain() async {

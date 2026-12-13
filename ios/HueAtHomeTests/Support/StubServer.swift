@@ -44,6 +44,12 @@ final class StubServer {
         answers.append(Answer(status: status, body: body))
     }
 
+    /// Lets the oldest request that is waiting finish, and keeps the rest.
+    func releaseFirst() {
+        guard !waiting.isEmpty else { return }
+        waiting.removeFirst().resume()
+    }
+
     /// Lets every request that is waiting finish.
     func release() {
         holding = false

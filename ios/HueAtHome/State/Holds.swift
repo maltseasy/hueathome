@@ -1,25 +1,31 @@
 import Foundation
 
-/// Values a person has just set, shown in place of what the server reports until the server has
-/// had time to catch up. Without this a slow echo of the old state would snap a slider back under
-/// the finger (the page's `HeldInput` does the same for its controls).
+/// Values a person has just set, shown in place of what the server reports until the request that carries
+/// them has returned (the server's echo comes first), so that a slow or older echo never snaps a slider back
+/// under the finger (the page's `HeldInput` does the same for its controls). A value whose request never
+/// returns runs out after `duration`.
 struct HoldBook: Equatable {
-    /// How long a control ignores live values after being touched (`HOLD_MS` in public/js/app.js).
-    static let duration: TimeInterval = 3
+    /// The longest a value is shown against the server's word, should its request never return.
+    static let duration: TimeInterval = 30
+    /// The echo is on its way when a request returns, but on another connection: this much is left for it.
+    static let echo: TimeInterval = 0.5
 
     private struct Held: Equatable {
         var value: JSONValue
         var until: Date
+        /// The target whose request carries it.
+        var line: TargetRef
     }
 
     private var entries: [TargetRef: [String: Held]] = [:]
 
     var isEmpty: Bool { entries.isEmpty }
 
-    /// Holds every value of a Change for a target. `transitionMs` is how to get there, not a value.
-    mutating func hold(_ change: Change, for target: TargetRef, until: Date) {
+    /// Holds every value of a Change for a target, carried by the requests of `line` (the target's own
+    /// unless a room's command shows on its lights). `transitionMs` is how to get there, not a value.
+    mutating func hold(_ change: Change, for target: TargetRef, until: Date, line: TargetRef? = nil) {
         for (name, value) in change where name != "transitionMs" {
-            entries[target, default: [:]][name] = Held(value: value, until: until)
+            entries[target, default: [:]][name] = Held(value: value, until: until, line: line ?? target)
         }
     }
 
@@ -28,9 +34,14 @@ struct HoldBook: Equatable {
         (entries[target] ?? [:]).filter { $0.value.until > now }.mapValues(\.value)
     }
 
-    /// Stops protecting recent changes, as after a command failed, so the truth shows.
-    mutating func releaseAll() {
-        entries.removeAll()
+    /// The server has answered what `line` sent: nothing it carried stays longer than until `end`. What
+    /// another target's requests carry stays as it is.
+    mutating func end(_ line: TargetRef, at end: Date) {
+        for (target, held) in entries {
+            for (name, value) in held where value.line == line && value.until > end {
+                entries[target]?[name]?.until = end
+            }
+        }
     }
 
     /// Drops what has run out. Returns whether anything was dropped.

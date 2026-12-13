@@ -11,6 +11,7 @@ struct CommandQueueTests {
         var sent: [(target: TargetRef, change: Change)] = []
         var slept: [Duration] = []
         var errors: [String] = []
+        var idle: [TargetRef] = []
         var failing = false
         private var gates: [CheckedContinuation<Void, Never>] = []
 
@@ -26,7 +27,8 @@ struct CommandQueueTests {
                     if failing { throw Failed() }
                 },
                 sleep: { [self] gap in slept.append(gap) },
-                onError: { [self] error in errors.append(error.localizedDescription) })
+                onError: { [self] error, _ in errors.append(error.localizedDescription) },
+                onIdle: { [self] target in idle.append(target) })
         }
 
         /// Lets the oldest request that is waiting finish.
@@ -107,6 +109,24 @@ struct CommandQueueTests {
         await settle()
         #expect(wire.errors == ["send failed", "send failed"])
         #expect(wire.changes == [["on": true], ["on": false]])
+    }
+
+    /// What a target was sent stays on screen until it is idle: after the last request, not between two.
+    @Test func aTargetIsIdleOnceItsRequestHasReturnedAndNothingWaits() async {
+        let wire = Wire()
+        let queue = wire.queue(holdRequests: true)
+        queue.push(["brightness": 10], to: lamp)
+        await settle()
+        queue.push(["brightness": 20], to: lamp)
+        await settle()
+        #expect(wire.idle.isEmpty)
+
+        wire.finishRequest()
+        await settle()
+        #expect(wire.idle.isEmpty)
+        wire.finishRequest()
+        await settle()
+        #expect(wire.idle == [lamp])
     }
 
     /// A drag on a light that is off: the first step switches it on, the rest only dim.

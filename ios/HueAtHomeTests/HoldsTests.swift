@@ -38,12 +38,26 @@ struct HoldsTests {
         #expect(holds.values(for: .device("a"), at: start.addingTimeInterval(2)) == ["brightness": 70])
     }
 
-    @Test func releasingShowsTheTruthAtOnce() {
+    @Test func endingWhatATargetSentShowsTheTruthAtOnce() {
         var holds = HoldBook()
         holds.hold(["on": false], for: .device("a"), until: later)
-        holds.releaseAll()
+        holds.end(.device("a"), at: start)
         #expect(Display.snapshot(home(), holds: holds, at: start) == home())
+        holds.prune(at: start)
         #expect(holds.isEmpty)
+    }
+
+    /// A room's command holds its lights: one of them may have a command of its own out meanwhile.
+    @Test func endingOneRequestLetsGoOnlyOfWhatItCarried() {
+        var holds = HoldBook()
+        holds.hold(["on": true], for: .group("g"), until: later, line: .group("g"))
+        holds.hold(["on": true], for: .device("a"), until: later, line: .group("g"))
+        holds.hold(["on": true], for: .device("b"), until: later, line: .group("g"))
+        holds.hold(["brightness": 70], for: .device("a"), until: later)
+        holds.end(.group("g"), at: start)
+        #expect(holds.values(for: .group("g"), at: start) == [:])
+        #expect(holds.values(for: .device("a"), at: start) == ["brightness": 70])
+        #expect(holds.values(for: .device("b"), at: start) == [:])
     }
 
     @Test func pruningDropsOnlyWhatHasRunOutAndSaysWhenTheNextOneDoes() {

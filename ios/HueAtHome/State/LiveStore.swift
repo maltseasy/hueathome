@@ -44,7 +44,8 @@ final class LiveStore {
     @ObservationIgnored private lazy var queue = CommandQueue(
         send: { [weak self] target, change in try await self?.send(change, to: target) },
         gaps: gaps,
-        onError: { [weak self] error in self?.fail(error) })
+        onError: { [weak self] error, target in self?.fail(error, of: target) },
+        onIdle: { [weak self] target in self?.release(target, after: HoldBook.echo) })
 
     init(
         address: ServerAddress, client: APIClient? = nil, source: EventSource? = nil,
@@ -144,7 +145,7 @@ final class LiveStore {
     func set(_ change: Change, on ref: TargetRef) {
         guard let shown, let target = Display.target(ref, in: shown, holds: holds, at: Date()) else { return }
         let full = ChangeRules.withPower(change, isOn: ChangeRules.reaches(change, target))
-        hold(Display.holds(for: full, to: ref, in: shown))
+        hold(Display.holds(for: full, to: ref, in: shown), sentTo: ref)
         queue.push(full, to: ref)
     }
 
@@ -161,12 +162,12 @@ final class LiveStore {
             code: failed.error?.code ?? "failed", message: failed.error?.message ?? "A light did not take the change.")
     }
 
-    /// After a failure the truth shows at once: nothing the person set is kept on screen.
-    private func fail(_ error: Error) {
+    /// After a failure the truth shows at once: nothing that target was sent is kept on screen. What the
+    /// others were sent stays, as their requests are still out.
+    private func fail(_ error: Error, of target: TargetRef) {
         if error is CancellationError { return }
         log.warning("Command failed: \(error.localizedDescription, privacy: .public)")
-        holds.releaseAll()
-        expiry?.cancel()
+        release(target)
         show(error.localizedDescription)
     }
 
@@ -197,9 +198,15 @@ final class LiveStore {
 
     // ---- holds ----
 
-    private func hold(_ changes: [TargetRef: Change]) {
+    private func hold(_ changes: [TargetRef: Change], sentTo line: TargetRef) {
         let until = Date().addingTimeInterval(HoldBook.duration)
-        for (target, change) in changes { holds.hold(change, for: target, until: until) }
+        for (target, change) in changes { holds.hold(change, for: target, until: until, line: line) }
+        scheduleExpiry()
+    }
+
+    /// Lets go of what a target's requests carried, once its echo has had `delay` to arrive.
+    private func release(_ line: TargetRef, after delay: TimeInterval = 0) {
+        holds.end(line, at: Date().addingTimeInterval(delay))
         scheduleExpiry()
     }
 
