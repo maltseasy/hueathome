@@ -18,8 +18,10 @@ struct AutomationSheet: View {
         self.store = store
         self.automation = automation
         self.onDone = onDone
-        let saved = automation.flatMap { id in store.shown?.automations.first { $0.id == id } }
-        let form = saved.map(AutomationForm.init) ?? AutomationForm()
+        let shown = store.shown
+        let saved = automation.flatMap { id in shown?.automations.first { $0.id == id } }
+        let places = shown.map { AutomationForm.places($0) + AutomationForm.lights($0) + AutomationForm.humidifiers($0) } ?? []
+        let form = saved.map { AutomationForm($0, places: places) } ?? AutomationForm()
         _form = State(initialValue: form)
         _opened = State(initialValue: form)
     }

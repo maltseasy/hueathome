@@ -251,8 +251,9 @@ struct AutomationForm: Equatable {
 
     init() {}
 
-    /// A saved automation as the form holds it (`formOf`): a timer keeps its time unless a length is picked.
-    init(_ automation: Automation) {
+    /// A saved automation as the form holds it (`formOf`): a timer keeps its time unless a length is picked,
+    /// and a name it would have been given anyway was never typed, so it goes on following what is chosen.
+    init(_ automation: Automation, places: [Place] = [], locale: Locale = .current, calendar: Calendar = .current) {
         let step = AutomationsLayout.steps(automation).first
         let set = step?.set ?? [:]
         name = automation.name
@@ -268,6 +269,11 @@ struct AutomationForm: Equatable {
         mode = set.mode ?? mode
         targetHumidity = set.targetHumidity ?? targetHumidity
         mist = set.mist ?? mist
+        guard let does = does(places) else { return }
+        // The time in such a name is as this phone writes one, or as the server does.
+        let saved = automation.when.time
+        let written = saved.map { AutomationsLayout.time($0, locale: locale, calendar: calendar) }
+        if [nil, written, saved].map({ Self.defaultName(does, at: $0) }).contains(name) { name = "" }
     }
 
     /// A timer whose time stays: saved, and no new length picked.
@@ -312,10 +318,20 @@ struct AutomationForm: Equatable {
     /// "Bedroom on", as a countdown in a name is soon wrong. Nil when the target was removed meanwhile, or a
     /// timer has neither a length nor a time to keep.
     func suggestedName(_ places: [Place], locale: Locale = .current, calendar: Calendar = .current) -> String? {
-        guard let label = places.first(where: { $0.value == target })?.label else { return nil }
-        let does = "\(label) \(on ? "on" : "off")"
-        if !timer { return "\(does) at \(AutomationsLayout.time(time, locale: locale, calendar: calendar))" }
-        return minutes != nil || kept ? does : nil
+        guard let does = does(places) else { return nil }
+        if !timer { return Self.defaultName(does, at: AutomationsLayout.time(time, locale: locale, calendar: calendar)) }
+        return minutes != nil || kept ? Self.defaultName(does) : nil
+    }
+
+    /// "Bedroom on"; nil when the target is not among these places.
+    private func does(_ places: [Place]) -> String? {
+        places.first { $0.value == target }.map { "\($0.label) \(on ? "on" : "off")" }
+    }
+
+    /// The time is left out where it would not fit in a name: the row shows it anyway (`nameFor`).
+    private static func defaultName(_ does: String, at time: String? = nil) -> String {
+        let full = time.map { "\(does) at \($0)" } ?? does
+        return NameField.limited(full.unicodeScalars.count > NameField.longest ? does : full)
     }
 
     /// Whether Save does anything.
