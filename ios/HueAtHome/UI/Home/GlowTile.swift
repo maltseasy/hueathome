@@ -13,6 +13,8 @@ struct GlowTile: View {
     @State private var dragFrom: Int?
     @State private var anchor: CGFloat?
     @State private var tileWidth: CGFloat = 0
+    /// A finger is down on it, and may yet open it.
+    @State private var pressed = false
 
     var body: some View {
         let glow = tile.glow
@@ -28,6 +30,7 @@ struct GlowTile: View {
                 if tile.dims { bar(glow, level: level, ink: ink) }
             }
             .padding(Theme.s05)
+            if pressed { Theme.backgroundSelected.color.allowsHitTesting(false).accessibilityHidden(true) }
         }
         .frame(maxWidth: .infinity, minHeight: tile.big ? Theme.bigTileHeight : Theme.tileHeight, alignment: .topLeading)
         .background(GeometryReader { geometry in Color.clear.onChange(of: geometry.size.width, initial: true) { _, width in tileWidth = width } })
@@ -111,7 +114,7 @@ struct GlowTile: View {
     private var touchArea: some View {
         Color.clear
             .contentShape(Rectangle())
-            .gesture(TouchGesture(mode: .bar) { point, phase in touched(point, phase) })
+            .gesture(TouchGesture(mode: .bar, onPress: { pressed = $0 }) { point, phase in touched(point, phase) })
             .accessibilityElement()
             .accessibilityLabel("\(tile.name), \(tile.about)")
             .accessibilityValue(tile.levelText)

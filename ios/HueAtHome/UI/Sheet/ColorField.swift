@@ -15,7 +15,8 @@ struct ColorField: View {
 
     var body: some View {
         VStack(spacing: Theme.s06) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.s03), count: SheetLayout.swatches.count), spacing: 0) {
+            // No gap between the buttons: each swatch stands in from its own edges, so all the row answers.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: SheetLayout.swatches.count), spacing: 0) {
                 ForEach(SheetLayout.swatches, id: \.self) { hex in
                     Button {
                         onPick(hex)
@@ -30,6 +31,7 @@ struct ColorField: View {
                                 }
                             }
                             .padding(.vertical, 2)
+                            .padding(.horizontal, Theme.s02)
                             .frame(minHeight: Theme.touchTarget)
                             .contentShape(Rectangle())
                     }
@@ -130,6 +132,7 @@ struct SegmentRing: View {
                                 }
                             }
                             .frame(width: Self.dot, height: Self.dot)
+                            .frame(width: Theme.hit, height: Theme.hit)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

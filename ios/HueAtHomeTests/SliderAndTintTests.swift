@@ -66,10 +66,17 @@ struct SliderMathTests {
         #expect(SliderMath.barIntent(dx: 5, dy: 5) == .undecided)
     }
 
-    @Test func theColourFieldIsDraggedInAnyDirectionAndNeverScrolls() {
-        #expect(SliderMath.fieldIntent(dx: 0, dy: 8) == .drag)
-        #expect(SliderMath.fieldIntent(dx: -6, dy: 6) == .drag)
-        #expect(SliderMath.fieldIntent(dx: 5, dy: 5) == .undecided)
+    @Test func aFingerRestedOnTheColourFieldDragsItInAnyDirection() {
+        #expect(SliderMath.fieldIntent(dx: 0, dy: 8, rested: true) == .drag)
+        #expect(SliderMath.fieldIntent(dx: -6, dy: 6, rested: true) == .drag)
+        #expect(SliderMath.fieldIntent(dx: 5, dy: 5, rested: true) == .undecided)
+    }
+
+    /// Else scrolling the panel past the field would change the light's colour.
+    @Test func aFingerThatHeadsOffAtOnceUpOrDownScrollsPastTheColourField() {
+        #expect(SliderMath.fieldIntent(dx: 0, dy: 8, rested: false) == .scroll)
+        #expect(SliderMath.fieldIntent(dx: -6, dy: 9, rested: false) == .scroll)
+        #expect(SliderMath.fieldIntent(dx: 9, dy: 3, rested: false) == .drag)
     }
 
     // ---- a touch that stops a moving page ----

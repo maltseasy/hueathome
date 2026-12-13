@@ -6,7 +6,8 @@ import UIKit.UIGestureRecognizerSubclass
 /// - nothing happens on touch-down, because that is also how a scroll starts;
 /// - a bar is dragged once the finger has gone sideways, and a touch that goes up or down
 ///   instead is given to the page to scroll;
-/// - the colour field is dragged in any direction;
+/// - the colour field is dragged in any direction once the finger has rested on it, and before
+///   that as a bar is;
 /// - a touch that lifts without travelling is a tap, reported where it lifted.
 final class TouchRecognizer: UIGestureRecognizer {
     enum Mode {
@@ -14,7 +15,10 @@ final class TouchRecognizer: UIGestureRecognizer {
     }
 
     var mode = Mode.bar
+    /// Told when a finger is down and may yet tap, and when it no longer is: what a press looks like.
+    var onPress: (Bool) -> Void = { _ in }
     private var landed: CGPoint?
+    private var landedAt: TimeInterval = 0
     /// Whether this touch travelled far enough to be a drag, rather than a tap.
     private(set) var dragged = false
 
@@ -30,6 +34,8 @@ final class TouchRecognizer: UIGestureRecognizer {
             return
         }
         landed = touch.location(in: nil)
+        landedAt = touch.timestamp
+        onPress(true)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -40,11 +46,15 @@ final class TouchRecognizer: UIGestureRecognizer {
         }
         let now = touch.location(in: nil)
         let (dx, dy) = (now.x - landed.x, now.y - landed.y)
-        switch mode == .bar ? SliderMath.barIntent(dx: dx, dy: dy) : SliderMath.fieldIntent(dx: dx, dy: dy) {
+        let rested = touch.timestamp - landedAt >= SliderMath.rest
+        switch mode == .bar ? SliderMath.barIntent(dx: dx, dy: dy) : SliderMath.fieldIntent(dx: dx, dy: dy, rested: rested) {
         case .drag:
             dragged = true
+            onPress(false)
             state = .began
-        case .scroll: state = .failed
+        case .scroll:
+            onPress(false)
+            state = .failed
         case .undecided: break
         }
     }
@@ -61,6 +71,7 @@ final class TouchRecognizer: UIGestureRecognizer {
 
     override func reset() {
         super.reset()
+        if landed != nil { onPress(false) }
         landed = nil
         dragged = false
     }
@@ -98,6 +109,8 @@ struct TouchGesture: UIGestureRecognizerRepresentable {
     /// Where the finger is, in the view's own coordinates: on every move of a drag, and where
     /// it lifts. Never on touch-down, and never for a touch that became a scroll.
     var onTouch: (CGPoint, TouchPhase) -> Void
+    /// Only for how it looks: nothing is set or opened by a finger coming down.
+    var onPress: (Bool) -> Void = { _ in }
 
     /// For a control that treats a tap and a drag alike, as a slider does: only where the finger is.
     init(mode: TouchRecognizer.Mode, onTouch: @escaping (CGPoint) -> Void) {
@@ -106,19 +119,22 @@ struct TouchGesture: UIGestureRecognizerRepresentable {
     }
 
     /// For a control that tells a tap from a drag.
-    init(mode: TouchRecognizer.Mode, onPhase: @escaping (CGPoint, TouchPhase) -> Void) {
+    init(mode: TouchRecognizer.Mode, onPress: @escaping (Bool) -> Void = { _ in }, onPhase: @escaping (CGPoint, TouchPhase) -> Void) {
         self.mode = mode
+        self.onPress = onPress
         onTouch = onPhase
     }
 
     func makeUIGestureRecognizer(context: Context) -> TouchRecognizer {
         let recognizer = TouchRecognizer()
         recognizer.mode = mode
+        recognizer.onPress = onPress
         return recognizer
     }
 
     func updateUIGestureRecognizer(_ recognizer: TouchRecognizer, context: Context) {
         recognizer.mode = mode
+        recognizer.onPress = onPress
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: TouchRecognizer, context: Context) {

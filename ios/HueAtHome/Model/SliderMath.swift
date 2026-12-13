@@ -47,8 +47,13 @@ enum SliderMath {
         return .undecided
     }
 
-    /// The colour field is dragged in any direction, so it never gives a touch up to a scroll.
-    static func fieldIntent(dx: CGFloat, dy: CGFloat) -> Intent {
-        hypot(dx, dy) >= dragStart ? .drag : .undecided
+    /// How long a finger stays put on the colour field before it is taken to mean the field.
+    static let rest: TimeInterval = 0.15
+
+    /// The colour field is dragged in any direction once the finger has rested on it; before that it is a
+    /// bar, so a finger that heads up or down at once scrolls the panel rather than changing the colour.
+    static func fieldIntent(dx: CGFloat, dy: CGFloat, rested: Bool) -> Intent {
+        guard rested else { return barIntent(dx: dx, dy: dy) }
+        return hypot(dx, dy) >= dragStart ? .drag : .undecided
     }
 }

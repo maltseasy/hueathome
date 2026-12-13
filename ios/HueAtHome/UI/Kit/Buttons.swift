@@ -45,6 +45,7 @@ struct CarbonButtonStyle: ButtonStyle {
             .foregroundStyle(foreground(pressed))
             .background(background(pressed))
             .overlay(Rectangle().strokeBorder(border, lineWidth: 1))
+            .frame(minHeight: Theme.hit)
             .contentShape(Rectangle())
     }
 
@@ -168,6 +169,7 @@ struct CarbonTextField: View {
                     Rectangle().strokeBorder(Theme.focus.color, lineWidth: 2)
                 }
             }
+            .frame(minHeight: Theme.hit)
             .contentShape(Rectangle())
             .onTapGesture { focused = true }
             .accessibilityLabel(label)

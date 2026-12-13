@@ -107,6 +107,8 @@ enum Theme {
     static let touchTarget = s09
     static let medium = s08
     static let small: CGFloat = 32
+    /// The least a finger needs: what looks smaller still answers over this.
+    static let hit: CGFloat = 44
 }
 
 /// Carbon's type styles, in IBM Plex Sans (`type-style` in the page's styles). They follow the system text
