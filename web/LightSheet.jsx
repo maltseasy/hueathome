@@ -490,7 +490,7 @@ function Body({ snap, target, it }) {
   const presence = (isPresence(it) || target.group) && inside.some(isPresence) && (
     <section>
       <h3 className="label">When someone comes in</h3>
-      <Presence key={room.id} room={room} />
+      <Presence key={room.id} room={room} devices={inside} />
     </section>
   );
   const history = target.device && <History device={it} past={past} />;

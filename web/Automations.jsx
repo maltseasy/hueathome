@@ -410,7 +410,7 @@ function Watched({ snap, room }) {
         <p>{[lights.map((light) => light.name).join(', '), count(lights)].filter(Boolean).join(' · ')}</p>
       </div>
       <Layer className="rule">
-        <Presence key={room.id} room={room} />
+        <Presence key={room.id} room={room} devices={snap.devices} />
       </Layer>
     </Tile>
   );

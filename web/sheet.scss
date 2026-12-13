@@ -233,6 +233,10 @@
 .presence {
   display: grid;
   gap: $spacing-06;
+  // How dark: its names are long, so they go one to a line where two would break them.
+  .choice.wide .cds--tile-group > div {
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  }
   .times {
     display: grid;
     grid-template-columns: 1fr 1fr;
