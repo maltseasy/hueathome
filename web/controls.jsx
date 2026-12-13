@@ -12,6 +12,7 @@ import {
 } from '@carbon/react';
 import { useMediaQuery, useThrottledCallback } from '@mantine/hooks';
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
+import { refocus } from './api.js';
 import { cx } from './look.jsx';
 
 /** A held value is let go after this long, should its request never return. */
@@ -112,6 +113,8 @@ export function Sheet({ opened, onClose, title, subtitle, actions, children, bes
     document.addEventListener('keydown', key, true); // first: a slider under focus keeps Escape to itself
     return () => document.removeEventListener('keydown', key, true);
   }, [opened, slide, onClose]);
+  // Carbon hands the keyboard back with a bare `focus()`, which also scrolls: it is given this to call instead.
+  const opener = { current: { focus: () => refocus(from?.current) } };
   return (
     <SidePanel
       open={opened}
@@ -124,7 +127,7 @@ export function Sheet({ opened, onClose, title, subtitle, actions, children, bes
       includeOverlay={!slide}
       preventCloseOnClickOutside={slide}
       actions={actions?.map((action) => ({ ...action, disabled: offline || action.disabled }))}
-      launcherButtonRef={from}
+      launcherButtonRef={opener}
       closeIconDescription="Close"
       selectorPrimaryFocus=".panel-start"
     >

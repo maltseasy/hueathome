@@ -24,7 +24,15 @@ export function useTold() {
 }
 
 let lost = false; // the event stream is down, which the page says itself, once
+let keyboard = null; // what is to have the keyboard when the server is back: what is inert cannot keep it
 let devices = []; // as last heard
+
+/** Gives `element` the keyboard, without scrolling a page that stayed in use back to it. While the server is
+ *  lost, what is under its notice cannot take it: it gets it when the server is back. */
+export function refocus(element) {
+  if (lost) keyboard = element;
+  element?.focus({ preventScroll: true });
+}
 
 /** One request to the server. A failure is shown to the person, and the answer is then undefined. */
 export async function call(method, path, body) {
@@ -123,6 +131,7 @@ export function useLive() {
     let stream;
     let again;
     const mark = (now) => {
+      if (now && !lost) keyboard = document.activeElement; // before the page turns inert under it
       lost = now;
       setOffline(now);
     };
@@ -156,5 +165,9 @@ export function useLive() {
   useEffect(() => {
     devices = snap?.devices ?? [];
   }, [snap]);
+  // Back: the keyboard returns to where it was, unless it has been put somewhere else meanwhile.
+  useEffect(() => {
+    if (!offline && document.activeElement === document.body) keyboard?.focus({ preventScroll: true });
+  }, [offline]);
   return { snap, offline };
 }
