@@ -126,9 +126,13 @@ function Integration({ snap, integration, open }) {
     if (done && action.fields) setFields({});
     setProgress(done ? 'finished' : undefined);
   };
-  // What came of it is the connection's message, where it has one, brought into view; else it is just done.
+  // What came of it is the connection's message, where it has one, brought into view; else it is just done,
+  // and said to be for a moment: not later, when a message that was there goes.
   useEffect(() => {
-    if (progress === 'finished') note.current?.scrollIntoView({ block: 'nearest' });
+    if (progress !== 'finished') return undefined;
+    note.current?.scrollIntoView({ block: 'nearest' });
+    const timer = setTimeout(() => setProgress(), 5000);
+    return () => clearTimeout(timer);
   }, [progress]);
   const devices = snap.devices.filter((device) => device.integration === integration.id && top(device));
   const lights = devices.filter(isLight);
@@ -172,8 +176,7 @@ function Integration({ snap, integration, open }) {
           ))}
           {progress === 'active' && <InlineLoading description="Working…" />}
           {progress === 'finished' && !integration.message && (
-            // Its `onSuccess` is called with nothing, a little later: the line then goes.
-            <InlineLoading status="finished" description="Done" successDelay={5000} onSuccess={setProgress} />
+            <InlineLoading status="finished" description="Done" />
           )}
         </div>
       )}
