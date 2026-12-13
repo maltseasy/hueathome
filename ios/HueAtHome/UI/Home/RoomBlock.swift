@@ -7,6 +7,7 @@ struct RoomBlock: View {
     let store: LiveStore
     var model: RoomModel
     var open: (TargetRef) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.s01) {
@@ -24,8 +25,11 @@ struct RoomBlock: View {
                 SensorTile(sensor: sensor, offAfterMs: model.offAfterMs) { open(.device(sensor.id)) }
             }
             if !model.tiles.isEmpty {
+                // At the largest text sizes one tile to a line: on half of one, names break mid-word.
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: Theme.tileMinWidth), spacing: Theme.s01, alignment: .top)],
+                    columns: typeSize.isAccessibilitySize
+                        ? [GridItem(.flexible(), alignment: .top)]
+                        : [GridItem(.adaptive(minimum: Theme.tileMinWidth), spacing: Theme.s01, alignment: .top)],
                     spacing: Theme.s01
                 ) {
                     ForEach(model.tiles) { tile in

@@ -6,9 +6,13 @@ struct ContentSwitcher: View {
     var options: [ChoiceOption]
     var value: String
     var onPick: (String) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 0) {
+        // At the largest text sizes one under the other: side by side, the words are cut.
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
             ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
                 let chosen = option.value == value
                 Button {
@@ -16,14 +20,14 @@ struct ContentSwitcher: View {
                 } label: {
                     Text(option.label)
                         .type(.bodyCompact01)
-                        .lineLimit(1)
+                        .lineLimit(large ? nil : 1)
                         .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity, minHeight: Theme.large, alignment: .leading)
                         .padding(.horizontal, Theme.s05)
                         .foregroundStyle(chosen ? Theme.textInverse.color : Theme.textSecondary.color)
                         .background(chosen ? Theme.layerSelectedInverse.color : Color.clear)
                         .overlay(alignment: .leading) {
-                            if index > 0 && !chosen && options[index - 1].value != value {
+                            if !large && index > 0 && !chosen && options[index - 1].value != value {
                                 Rectangle().fill(Theme.borderSubtle.color).frame(width: 1, height: Theme.s05)
                             }
                         }
