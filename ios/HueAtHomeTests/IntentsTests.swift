@@ -146,7 +146,7 @@ struct IntentsTests {
         } catch {
             let spoken = error as? any CustomLocalizedStringResourceConvertible
             let said = spoken.map { String(localized: $0.localizedStringResource) }
-            #expect(said == "Can't reach the server. Check this device is online.")
+            #expect(said == "Can't reach the server. Check this phone is online.")
         }
     }
 }
