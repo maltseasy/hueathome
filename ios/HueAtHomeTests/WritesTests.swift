@@ -214,6 +214,14 @@ struct WritesTests {
         #expect(Array(rig.server.paths.suffix(2)) == ["DELETE /api/v1/automations/x", "DELETE /api/v1/automations/y"])
     }
 
+    @Test func recentActivityAsksForMoreThanItLists() async {
+        let rig = await rig(devices: [.light("a")])
+        rig.server.answer(#"{"history":[{"at":"2026-12-11T10:15:30.000Z","device":"a","what":"back"}]}"#)
+        #expect(await rig.store.activity(rows: 10)?.map(\.what) == ["back"])
+        #expect(rig.server.paths == ["GET /api/v1/history"])
+        #expect(rig.server.requests.last?.url?.query == "limit=40")
+    }
+
     // ---- integrations ----
 
     @Test func anActionSendsOnlyTheFieldsItAsksFor() async {

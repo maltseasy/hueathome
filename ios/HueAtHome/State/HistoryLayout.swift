@@ -42,6 +42,40 @@ enum HistoryLayout {
         }
     }
 
+    // ---- the whole home's ----
+
+    /// How many things Settings lists under "Recent activity", and how many after "Show more".
+    static let recent = 10
+    static let more = 50
+    /// A lamp that stops answering is an entry for it and one for each part, which are not listed: this many are
+    /// asked for each one that is.
+    static let askedPerRow = 4
+
+    struct ActivityRow: Equatable {
+        var entry: HistoryEntry
+        var name: String
+        var words: String
+    }
+
+    /// What Settings lists of what happened anywhere at home, and whether to offer "Show more" (`Recent` in
+    /// web/Settings.jsx): the latest `rows`, less a lamp's parts stopping and starting to answer, which its own
+    /// entry says once.
+    static func activity(_ entries: [HistoryEntry], rows: Int, in snapshot: Snapshot, locale: Locale = .current)
+        -> (rows: [ActivityRow], more: Bool)
+    {
+        let devices = Dictionary(snapshot.devices.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let listed = entries.filter { !(($0.what == "away" || $0.what == "back") && devices[$0.device]?.parent != nil) }
+        let shown = listed.prefix(rows).map { entry in
+            let device = devices[entry.device]
+            return ActivityRow(
+                entry: entry, name: device?.name ?? "A removed device", words: told(entry, of: device, locale: locale))
+        }
+        // More were fetched than are shown, or the fetch came back full: there may be older ones.
+        return (shown, rows == recent && (listed.count > recent || entries.count == askedPerRow * rows))
+    }
+
+    // ---- one line ----
+
     /// One line of the history: "On, 80% from the page", "Stopped answering". What only the device itself can
     /// say (someone there, an empty tank) was not changed from elsewhere.
     static func told(_ entry: HistoryEntry, of device: Device? = nil, locale: Locale = .current) -> String {

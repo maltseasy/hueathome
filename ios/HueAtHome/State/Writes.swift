@@ -16,6 +16,13 @@ extension LiveStore {
         return (try? JSONDecoder().decode(Past.self, from: data))?.history.items
     }
 
+    /// The latest that happened anywhere at home, newest first, enough for `rows` of them as Settings lists them
+    /// (`HistoryLayout.activity`); nil when the server did not say.
+    func activity(rows: Int) async -> [HistoryEntry]? {
+        guard let data = await read("/history?limit=\(rows * HistoryLayout.askedPerRow)") else { return nil }
+        return (try? JSONDecoder().decode(Past.self, from: data))?.history.items
+    }
+
     /// What a sensor said over its last hour, oldest first; nil when the server did not say.
     func hour(of sensor: String) async -> [HourPoint]? {
         guard let data = await read("/devices/\(sensor)/hour") else { return nil }
