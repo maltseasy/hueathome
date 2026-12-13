@@ -26,13 +26,15 @@ private struct ConnectionNotice: View {
             Notice(kind: kind, text: text, action: store.offline ? NoticeAction(title: "Try now", run: store.retry) : nil)
                 .accessibilityIdentifier(id)
                 .padding(.horizontal, Theme.pageMargin)
+                // It takes a touch only where it has a button: otherwise whatever is under it stays usable.
+                .allowsHitTesting(store.offline)
                 .onChange(of: text, initial: true) { AccessibilityNotification.Announcement(text).post() }
         }
     }
 
     private var state: (Notice.Kind, String, String)? {
         if store.unreadable { return (.error, "This server's version is not understood", "version-notice") }
-        if store.offline { return (.error, "Can't reach the server. Retrying…", "offline-pill") }
+        if store.offline { return (.error, "Can't reach the server. Trying again…", "offline-pill") }
         if store.stale { return (.info, "Updating…", "updating-notice") }
         return nil
     }
