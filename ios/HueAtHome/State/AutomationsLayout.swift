@@ -53,6 +53,16 @@ enum AutomationsLayout {
     /// How long a room waits with no one in it before switching off, in milliseconds as a rule keeps
     /// `offAfterMs`; none is never (`AFTER` in web/Sensor.jsx).
     static let waits: [Int?] = [nil, 10_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000]
+    /// How dark the sensor must find a room for its presence to switch it on, by the rule's `darkBelowLx`: "any" is
+    /// no limit (`DARK` in web/Sensor.jsx).
+    static let darkness = [
+        ChoiceOption(value: "any", label: "Any brightness"), ChoiceOption(value: "50", label: "Dim (under 50 lx)"),
+        ChoiceOption(value: "10", label: "Dark (under 10 lx)"),
+    ]
+    /// Which of `darkness` a rule holds.
+    static func darkChoice(of rule: Presence) -> String {
+        rule.darkBelowLx.map { Words.plain(.number($0)) } ?? "any"
+    }
     /// How long "Switch off in" offers, in minutes (`OFF_IN` in web/LightSheet.jsx).
     static let offIn = [15, 30, 60, 120]
     /// What the form can show of a step; an automation with more is left to its API (`SIMPLE`).
@@ -190,6 +200,13 @@ enum AutomationsLayout {
     }
 
     // ---- the lists ----
+
+    /// Whether the sensor a room follows says how light it is: only then can its rule wait for the dark.
+    static func measuresLight(_ room: LightGroup, in snapshot: Snapshot) -> Bool {
+        snapshot.devices.contains {
+            room.deviceIds.contains($0.id) && $0.isPresence && $0.capabilities["illuminance"] != nil
+        }
+    }
 
     /// The rooms that follow a presence sensor, each with what is in it and what its sensor says.
     static func watched(_ snapshot: Snapshot) -> [WatchedRoom] {

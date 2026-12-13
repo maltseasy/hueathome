@@ -188,6 +188,28 @@ struct AutomationsLayoutTests {
                 ]))
     }
 
+    // ---- the dark ----
+
+    @Test func theDarknessMarkedIsTheRulesLimit() {
+        #expect(AutomationsLayout.darkness.map(\.value) == ["any", "50", "10"])
+        #expect(AutomationsLayout.darkChoice(of: Presence(on: true)) == "any")
+        #expect(AutomationsLayout.darkChoice(of: Presence(on: true, darkBelowLx: 50)) == "50")
+        #expect(AutomationsLayout.darkChoice(of: Presence(on: true, darkBelowLx: 10)) == "10")
+    }
+
+    @Test func aRoomCanWaitForTheDarkOnlyWhenItsPresenceSensorMeasuresLight() {
+        let lux = Capability(type: "number", unit: "lx", access: "r")
+        var sensor = Device.sensor("s"), air = Device.airSensor("s")
+        sensor.capabilities["illuminance"] = lux
+        air.capabilities["illuminance"] = lux
+        let room = LightGroup.room("r", "Bedroom", ["s"])
+        func measures(_ device: Device) -> Bool {
+            AutomationsLayout.measuresLight(room, in: Snapshot(devices: [device], groups: [room]))
+        }
+        #expect(measures(sensor))
+        #expect(!measures(.sensor("s")) && !measures(air))
+    }
+
     // ---- the form ----
 
     private let places = [

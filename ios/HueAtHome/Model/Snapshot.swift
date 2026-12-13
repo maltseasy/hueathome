@@ -11,25 +11,31 @@ struct LightGroup: Decodable, Equatable, Identifiable {
     var presence: Presence?
 }
 
-/// How a room follows its presence sensor: on when someone comes (between `from` and `to`, when
-/// both are set), and off after no one for `offAfterMs`. Run by the server, never by this app.
+/// How a room follows its presence sensor: on when someone comes (between `from` and `to`, when both are set, and
+/// while the sensor's light is under `darkBelowLx`, when that is), and off after no one for `offAfterMs`. Run by the
+/// server, never by this app.
 struct Presence: Decodable, Equatable {
     var on = false
     /// "07:00".
     var from: String?
     var to: String?
     var offAfterMs: Int?
+    /// How dark the sensor must find it, in lux; nil for any brightness.
+    var darkBelowLx: Double?
 
     /// Whether it switches on only between two times: both are set, and neither is empty (`from && to`).
     var hasHours: Bool { from?.isEmpty == false && to?.isEmpty == false }
 
-    /// The four keys, nulls included: the server takes a presence rule only whole.
+    /// The server takes a presence rule only whole: the four keys, nulls included, and `darkBelowLx` where there
+    /// is a limit, which the server will not take as null.
     var json: JSONValue {
         func text(_ value: String?) -> JSONValue { value.map(JSONValue.string) ?? .null }
-        return .object([
+        var rule: [String: JSONValue] = [
             "on": .bool(on), "from": text(from), "to": text(to),
             "offAfterMs": offAfterMs.map { .number(Double($0)) } ?? .null,
-        ])
+        ]
+        if let darkBelowLx { rule["darkBelowLx"] = .number(darkBelowLx) }
+        return .object(rule)
     }
 }
 
