@@ -116,7 +116,15 @@ struct AutomationsLayoutTests {
         }
         #expect(watched(lit: true).map(\.room.name) == ["Bedroom"])
         #expect(watched(lit: true).first?.detail == "Bedside · 1 on" && watched(lit: true).first?.offAfterMs == 300_000)
-        #expect(watched(lit: false).first?.detail == "Bedside · off" && watched(lit: false).first?.offAfterMs == nil)
+        #expect(watched(lit: false).first?.detail == "Bedside · all off" && watched(lit: false).first?.offAfterMs == nil)
+    }
+
+    @Test func aWatchedRoomWithNoLightSaysSoAndNothingElse() {
+        let watched = AutomationsLayout.watched(
+            Snapshot(
+                devices: [.sensor("s", name: "Sensor"), .humidifier("h")],
+                groups: [.room("r", "Bath", ["s", "h"], presence: Presence(on: true, offAfterMs: 300_000))]))
+        #expect(watched.first?.detail == "No lights" && watched.first?.offAfterMs == nil)
     }
 
     @Test func aTimeOfDayRoundTripsThroughTheWheel() {

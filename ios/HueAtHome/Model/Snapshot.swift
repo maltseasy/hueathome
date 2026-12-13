@@ -20,6 +20,9 @@ struct Presence: Decodable, Equatable {
     var to: String?
     var offAfterMs: Int?
 
+    /// Whether it switches on only between two times: both are set, and neither is empty (`from && to`).
+    var hasHours: Bool { from?.isEmpty == false && to?.isEmpty == false }
+
     /// The four keys, nulls included: the server takes a presence rule only whole.
     var json: JSONValue {
         func text(_ value: String?) -> JSONValue { value.map(JSONValue.string) ?? .null }

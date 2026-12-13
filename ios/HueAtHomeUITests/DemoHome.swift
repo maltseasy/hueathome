@@ -10,7 +10,7 @@ import XCTest
 /// (Hallway, and Landing, which does not answer) and an empty Garage; and one automation, "Bedroom off at
 /// night". The tests leave it as they found it.
 enum DemoHome {
-    private static let port = UInt16(ProcessInfo.processInfo.environment["DEMO_PORT"] ?? "") ?? 8788
+    static let port = UInt16(ProcessInfo.processInfo.environment["DEMO_PORT"] ?? "") ?? 8788
     static let address = "http://localhost:\(port)"
 
     /// How long to wait for something that needs the server to answer.
@@ -44,6 +44,23 @@ enum DemoHome {
             app.element(id: "home-summary").waitForExistence(timeout: patience), "The home never appeared", file: file,
             line: line)
         return app
+    }
+}
+
+/// A test against the demo: skipped while it is not running, and afterwards the demo is put back as the
+/// test found it, also when it failed half way.
+class DemoTestCase: XCTestCase {
+    private var before: DemoHome.Saved?
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        try XCTSkipUnless(DemoHome.isRunning, "Start the demo server first: npm run demo")
+        before = DemoHome.saved()
+    }
+
+    override func tearDown() {
+        if let before { DemoHome.putBack(before) }
+        super.tearDown()
     }
 }
 
@@ -207,19 +224,75 @@ extension DemoHome {
     /// Dreo takes them: a mist only in Manual, and a target for Sleep and one for Auto, each in its mode.
     static func restoreHumidifier() {
         guard let id = device(humidifier)?["id"] as? String else { return }
-        let steps = [
-            #"{"mode":"manual","mist":3}"#, #"{"mode":"sleep","targetHumidity":45}"#,
-            #"{"on":true,"mode":"auto","targetHumidity":50}"#,
+        let steps: [[String: Any]] = [
+            ["mode": "manual", "mist": 3], ["mode": "sleep", "targetHumidity": 45],
+            ["on": true, "mode": "auto", "targetHumidity": 50],
         ]
-        for set in steps {
-            var request = URLRequest(url: URL(string: "\(address)/api/v1/actions")!)
-            request.httpMethod = "POST"
+        for set in steps { send("POST", "actions", ["actions": [["device": id, "set": set]]]) }
+    }
+
+    /// Asks the demo straight, and waits for its answer.
+    static func send(_ method: String, _ path: String, _ body: [String: Any]? = nil) {
+        var request = URLRequest(url: URL(string: "\(address)/api/v1/\(path)")!)
+        request.httpMethod = method
+        if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = Data(#"{"actions":[{"device":"\#(id)","set":\#(set)}]}"#.utf8)
-            let done = DispatchSemaphore(value: 0)
-            URLSession.shared.dataTask(with: request) { _, _, _ in done.signal() }.resume()
-            done.wait()
+            request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         }
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: request) { _, _, _ in done.signal() }.resume()
+        done.wait()
+    }
+
+    /// What a test can change and must put back: what each device is set to, and which rooms and
+    /// automations there are.
+    struct Saved {
+        var devices: [String: [String: Any]]
+        var rooms: Set<String>
+        var automations: Set<String>
+    }
+
+    /// What a person sets on a light or a part, or on the humidifier.
+    private static let settable = ["on", "brightness", "kelvin", "color", "segments", "speed", "mode", "targetHumidity", "mist"]
+
+    static func saved() -> Saved {
+        let all = (try? state()) ?? [:]
+        var devices: [String: [String: Any]] = [:]
+        for device in all["devices"] as? [[String: Any]] ?? [] {
+            guard let id = device["id"] as? String, let state = device["state"] as? [String: Any] else { continue }
+            devices[id] = state.filter { settable.contains($0.key) }
+        }
+        func ids(_ key: String) -> Set<String> {
+            Set((all[key] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String })
+        }
+        return Saved(devices: devices, rooms: ids("groups"), automations: ids("automations"))
+    }
+
+    /// Sets back each device a test changed (its power, brightness, and its white or its colour, which
+    /// also makes a ring one colour again), and takes away a room or an automation it left. What goes
+    /// off goes first: a lamp lights only two of its parts at once.
+    static func putBack(_ before: Saved) {
+        let now = saved()
+        var offs: [[String: Any]] = []
+        var ons: [[String: Any]] = []
+        for (id, was) in before.devices where !NSDictionary(dictionary: was).isEqual(to: now.devices[id] ?? [:]) {
+            if was["mode"] != nil {
+                restoreHumidifier()
+                continue
+            }
+            var set: [String: Any] = [:]
+            for key in ["on", "brightness", "speed"] { if let value = was[key], !(value is NSNull) { set[key] = value } }
+            if let kelvin = was["kelvin"] as? Int {
+                set["kelvin"] = kelvin
+            } else if let color = was["color"] as? String {
+                set["color"] = color
+            }
+            let action: [String: Any] = ["device": id, "set": set]
+            if set["on"] as? Bool == false { offs.append(action) } else { ons.append(action) }
+        }
+        for actions in [offs, ons] where !actions.isEmpty { send("POST", "actions", ["actions": actions]) }
+        for id in now.rooms.subtracting(before.rooms) { send("DELETE", "groups/\(id)") }
+        for id in now.automations.subtracting(before.automations) { send("DELETE", "automations/\(id)") }
     }
 
     /// A room by its name, or nil when there is none.

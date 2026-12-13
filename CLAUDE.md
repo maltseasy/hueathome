@@ -78,8 +78,7 @@ nothing isolated, because SwiftUI draws off the main thread while something anim
   gets it in Zigbee2MQTT, never in this code.
 - **A humidifier** (`kind: 'humidifier'`, from `dreo.js`) sits in a room but is no light: a room's power, "All
   lights" and presence never switch it. It takes `mode`, `targetHumidity` (the target of the mode it is in)
-  and `mist` (Manual only), and reports `humidity` and `tankEmpty`. The iPhone app has no view of its own for
-  it yet: there it is a plain on/off tile.
+  and `mist` (Manual only), and reports `humidity` and `tankEmpty`.
 - **Validate at the edge** with the zod schemas in `api.js`; drivers may assume a change is valid.
 - **Errors:** `fail(status, code, message)` for anything expected, with a message a person can act on.
   Anything else is a bug and answers 500.

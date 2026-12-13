@@ -57,7 +57,13 @@ function subject(snap, target) {
   }
   const shown = mine.find(isLit) ?? mine[0];
   const about = mine.length ? `${mine.filter(isLit).length} of ${mine.length} on` : 'No light answers here';
-  const state = { ...shown?.state, on: mine.some(isLit) };
+  const lit = mine.filter(isLit);
+  // A room's brightness is its lit lights' average, as its tile shows it.
+  const brightness =
+    lit.length > 0
+      ? Math.round(lit.reduce((sum, light) => sum + (light.state.brightness ?? 100), 0) / lit.length)
+      : shown?.state.brightness;
+  const state = { ...shown?.state, on: lit.length > 0, brightness };
   return { ...group, capabilities, about, state, reachable: mine.length > 0 };
 }
 

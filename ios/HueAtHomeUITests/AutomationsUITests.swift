@@ -2,12 +2,7 @@ import XCTest
 
 /// The Automations tab against the demo server: a room that follows its sensor, an automation at a
 /// time, and a new one made and taken away again.
-final class AutomationsUITests: XCTestCase {
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-        try XCTSkipUnless(DemoHome.isRunning, "Start the demo server first: npm run demo")
-    }
-
+final class AutomationsUITests: DemoTestCase {
     @MainActor
     func testAutomationsListsTheRoomThatFollowsItsSensorAndWhatRunsAtATime() {
         let app = DemoHome.launch()
@@ -102,7 +97,7 @@ final class AutomationsUITests: XCTestCase {
         let editor = app.element(id: "automation-editor")
         editor.buttons["Sat"].tap()
         editor.buttons["Sun"].tap()
-        XCTAssertTrue(editor.staticTexts["Weekdays"].waitForExistence(timeout: DemoHome.patience))
+        XCTAssertTrue(editor.staticTexts["Days · Weekdays"].waitForExistence(timeout: DemoHome.patience))
         save.tap()
         XCTAssertTrue(save.waitForNonExistence(timeout: DemoHome.patience), "Saving closes the form")
         DemoHome.waitUntil("the automation on weekdays") {

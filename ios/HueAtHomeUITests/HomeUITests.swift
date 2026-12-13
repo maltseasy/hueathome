@@ -1,12 +1,7 @@
 import XCTest
 
 /// Home against the demo server.
-final class HomeUITests: XCTestCase {
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-        try XCTSkipUnless(DemoHome.isRunning, "Start the demo server first: npm run demo")
-    }
-
+final class HomeUITests: DemoTestCase {
     // ---- what shows ----
 
     @MainActor
@@ -14,7 +9,7 @@ final class HomeUITests: XCTestCase {
         let app = DemoHome.launch()
         let summary = app.element(id: "home-summary").label
         XCTAssertNotNil(
-            summary.range(of: #"^(\d+ of \d+ on|All \d+ on|On|All off)$"#, options: .regularExpression),
+            summary.range(of: #"^(\d+ of \d+ lights on|All \d+ lights on|1 light on|All off)$"#, options: .regularExpression),
             "Unexpected summary \"\(summary)\"")
         XCTAssertFalse(app.element(id: "connecting").exists)
         XCTAssertFalse(app.element(id: "offline-pill").exists)
@@ -80,7 +75,6 @@ final class HomeUITests: XCTestCase {
 
     @MainActor
     func testTheHumidifierSwitchesOnItsOwnAndItsRoomAndAllLightsLeaveItAlone() {
-        defer { DemoHome.restoreHumidifier() }
         let app = DemoHome.launch()
         let power = app.power("Bedroom humidifier")
         app.reveal(power)

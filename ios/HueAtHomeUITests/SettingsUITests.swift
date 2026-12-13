@@ -1,12 +1,7 @@
 import XCTest
 
 /// The Settings tab against the demo server: what each bridge is doing, the rooms, and this phone.
-final class SettingsUITests: XCTestCase {
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-        try XCTSkipUnless(DemoHome.isRunning, "Start the demo server first: npm run demo")
-    }
-
+final class SettingsUITests: DemoTestCase {
     @MainActor
     func testSettingsShowsWhatEachDriverIsDoingAndWhatItCanDoNow() {
         let app = DemoHome.launch()
@@ -33,7 +28,7 @@ final class SettingsUITests: XCTestCase {
         let lamp = app.element(id: "device-Desk lamp")
         XCTAssertTrue(lamp.waitForExistence(timeout: DemoHome.patience))
         XCTAssertTrue(lamp.label.contains("Desk lamp, Office · Hue color lamp"), lamp.label)
-        XCTAssertNotNil(lamp.label.firstMatch(of: /On · \d+ %/), lamp.label)
+        XCTAssertNotNil(lamp.label.firstMatch(of: /On · \d+%/), lamp.label)
         let humidifier = app.element(id: "device-Bedroom humidifier")
         app.reveal(humidifier)
         XCTAssertTrue(humidifier.label.contains("44% · Auto to 50%"), humidifier.label)

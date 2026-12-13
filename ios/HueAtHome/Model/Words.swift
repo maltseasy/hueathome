@@ -47,8 +47,8 @@ enum Words {
         let rule = rule ?? Presence()
         var does: [String] = []
         if rule.on {
-            let from = rule.from ?? "", to = rule.to ?? ""
-            does.append("On when someone comes in" + (from.isEmpty || to.isEmpty ? "" : " between \(from) and \(to)"))
+            let hours = rule.hasHours ? " between \(rule.from ?? "") and \(rule.to ?? "")" : ""
+            does.append("On when someone comes in" + hours)
         }
         if let wait = rule.offAfterMs, wait > 0 {
             does.append("\(rule.on ? "off" : "Off") after \(duration(ms: wait)) with no one")

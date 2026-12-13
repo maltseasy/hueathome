@@ -2,12 +2,7 @@ import XCTest
 
 /// The sheet over Home, against the demo server: a colour light, a white one, the floor lamp with its
 /// parts, the bedroom with its sensor, and what can be changed about a light itself.
-final class SheetUITests: XCTestCase {
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-        try XCTSkipUnless(DemoHome.isRunning, "Start the demo server first: npm run demo")
-    }
-
+final class SheetUITests: DemoTestCase {
     /// Opens a light's or a room's sheet with a tap on its tile.
     @MainActor
     private func open(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
@@ -65,27 +60,42 @@ final class SheetUITests: XCTestCase {
 
     // ---- a lamp with parts ----
 
+    /// The switch of a part of a lamp in its sheet: spoken as a switch, "1" while on.
+    @MainActor
+    private func part(_ name: String, in app: XCUIApplication) -> XCUIElement { app.element(id: "sheet-power-\(name)") }
+
+    /// Switches a part on, if it is not.
+    @MainActor
+    private func switchOn(_ name: String, in app: XCUIApplication) {
+        let power = part(name, in: app)
+        app.reveal(power)
+        if power.spokenValue == "0" {
+            power.tap()
+            power.waitForValue("on") { $0 == "1" }
+        }
+    }
+
     @MainActor
     func testAFloorLampShowsItsPartsEachWithItsOwnSwitchAndControlsOnlyWhileItIsOn() {
         let app = DemoHome.launch()
         open("Floor lamp", in: app)
-        for part in ["Ripple", "Ring", "Lower light"] {
-            XCTAssertTrue(app.power(part).waitForExistence(timeout: DemoHome.patience), "No \(part)")
+        for name in ["Ripple", "Ring", "Lower light"] {
+            XCTAssertTrue(part(name, in: app).waitForExistence(timeout: DemoHome.patience), "No \(name)")
         }
 
+        let ripple = part("Ripple", in: app)
         let speed = app.control("Floor lamp ripple speed")
-        if app.power("Ripple").spokenValue == "Off" {
-            app.power("Ripple").tap()
-            app.power("Ripple").waitForValue("on") { $0 == "On" }
-        }
+        switchOn("Ripple", in: app)
         XCTAssertTrue(speed.waitForExistence(timeout: DemoHome.patience), "A part that is on shows its controls")
+        DemoHome.waitUntil("the ripple on") { DemoHome.state(of: "Floor lamp ripple")?["on"] as? Bool == true }
 
-        app.power("Ripple").tap()
-        app.power("Ripple").waitForValue("off") { $0 == "Off" }
+        ripple.tap()
+        ripple.waitForValue("off") { $0 == "0" }
         XCTAssertTrue(speed.waitForNonExistence(timeout: DemoHome.patience), "A part that is off hides them")
+        DemoHome.waitUntil("the ripple off") { DemoHome.state(of: "Floor lamp ripple")?["on"] as? Bool == false }
 
-        app.power("Ripple").tap()
-        app.power("Ripple").waitForValue("on again") { $0 == "On" }
+        ripple.tap()
+        ripple.waitForValue("on again") { $0 == "1" }
         XCTAssertTrue(speed.waitForExistence(timeout: DemoHome.patience))
     }
 
@@ -93,10 +103,7 @@ final class SheetUITests: XCTestCase {
     func testAColourPickedWithOneRingSegmentChosenPaintsOnlyThatSegment() throws {
         let app = DemoHome.launch()
         open("Floor lamp", in: app)
-        if app.power("Ring").spokenValue == "Off" {
-            app.power("Ring").tap()
-            app.power("Ring").waitForValue("on") { $0 == "On" }
-        }
+        switchOn("Ring", in: app)
         let segment = app.control("Segment 1")
         app.reveal(segment)
         let before = ringColours()
@@ -155,7 +162,6 @@ final class SheetUITests: XCTestCase {
 
     @MainActor
     func testAHumidifierSetsItsModeAndTheLevelThatModeTakesAndCannotBeRemoved() {
-        defer { DemoHome.restoreHumidifier() }
         let app = DemoHome.launch()
         open("Bedroom humidifier", in: app)
         XCTAssertTrue(app.text("Humidity now, 44%").waitForExistence(timeout: DemoHome.patience))
@@ -209,7 +215,7 @@ final class SheetUITests: XCTestCase {
         XCTAssertTrue(app.text("What it reported").exists)
         let first = app.staticTexts.matching(NSPredicate(format: "label == %@", "Someone there")).count
         XCTAssertGreaterThanOrEqual(first, 1)
-        XCTAssertTrue(app.text("Its night light").exists)
+        XCTAssertTrue(app.text("Night light").exists)
         XCTAssertEqual(app.element(id: "remove").label, "Remove this sensor")
     }
 

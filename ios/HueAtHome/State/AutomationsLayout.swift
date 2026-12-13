@@ -11,7 +11,7 @@ struct AutomationStep: Equatable {
 struct WatchedRoom: Equatable, Identifiable {
     var room: LightGroup
     var sensor: Device
-    /// "Bedside left, Bedside right · 3 on", "No lights · off".
+    /// "Bedside left, Bedside right · 3 on", "Bedside left · all off", "No lights".
     var detail: String
     /// How long the room waits before switching off, while a light in it is on: what the sensor counts down.
     var offAfterMs: Int?
@@ -169,7 +169,8 @@ enum AutomationsLayout {
             let on = lights.filter(\.isLit).count
             let names = lights.map(\.name).joined(separator: ", ")
             return WatchedRoom(
-                room: room, sensor: sensor, detail: "\(names.isEmpty ? "No lights" : names) · \(on > 0 ? "\(on) on" : "off")",
+                room: room, sensor: sensor,
+                detail: lights.isEmpty ? "No lights" : "\(names) · \(on > 0 ? "\(on) on" : "all off")",
                 offAfterMs: on > 0 ? room.presence?.offAfterMs : nil)
         }
     }

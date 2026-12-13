@@ -34,7 +34,7 @@ struct LightSheet: View {
         .background(Theme.layer.color)
         .statusOverlays(store)
         .presentationDetents([.fraction(0.88)])
-        .presentationDragIndicator(.visible)
+        .presentationDragIndicator(.hidden) // the system draws it as a round pill
         .presentationBackground(Theme.layer.color)
         .presentationCornerRadius(0)
         .onChange(of: target == nil, initial: true) { _, gone in

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// A time of day as a wheel in view, not a pop-up (the page's time field, which a phone shows as a wheel too). It reports a change after the wheel has rested,
 /// since a time is wheeled one part at a time, and never reports the time it was given.
@@ -26,9 +27,7 @@ struct TimeWheel: View {
         VStack(alignment: .leading, spacing: Theme.s02) {
             FieldLabel(text: label)
                 .accessibilityHidden(true)
-            DatePicker(label, selection: $date, displayedComponents: .hourAndMinute)
-                .datePickerStyle(.wheel)
-                .labelsHidden()
+            SquareWheel(label: label, date: $date)
                 .frame(maxWidth: .infinity)
                 .frame(height: 140)
                 .clipped()
@@ -55,6 +54,55 @@ struct TimeWheel: View {
         .onChange(of: time) { _, new in
             // Set somewhere else: the wheel follows.
             if let new, new != AutomationsLayout.clock(date) { date = AutomationsLayout.date(clock: new) }
+        }
+    }
+}
+
+/// The system's time wheel with its selection band squared: SwiftUI's wheel draws the band with round ends
+/// and offers no way to change it. The band is a plain view inside the picker; were that to change in a
+/// later iOS, the band would only be round again.
+private struct SquareWheel: UIViewRepresentable {
+    var label: String
+    @Binding var date: Date
+
+    func makeUIView(context: Context) -> Picker {
+        let picker = Picker()
+        picker.datePickerMode = .time
+        picker.preferredDatePickerStyle = .wheels
+        picker.accessibilityLabel = label
+        picker.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
+        return picker
+    }
+
+    func updateUIView(_ picker: Picker, context: Context) {
+        context.coordinator.date = $date
+        if picker.date != date { picker.setDate(date, animated: false) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(date: $date) }
+
+    final class Coordinator: NSObject {
+        var date: Binding<Date>
+        init(date: Binding<Date>) { self.date = date }
+        @objc func changed(_ picker: UIDatePicker) { date.wrappedValue = picker.date }
+    }
+
+    final class Picker: UIDatePicker {
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            square(self)
+            // The band is made as the picker's own views lay out, which is after this has: once more, then.
+            DispatchQueue.main.async { [weak self] in
+                if let self { self.square(self) }
+            }
+        }
+
+        private func square(_ view: UIView) {
+            for each in view.subviews {
+                // The band is a capsule, whose radius reads as not a number: hence `!= 0`, not `> 0`.
+                if each.layer.cornerRadius != 0 { each.layer.cornerRadius = 0 }
+                square(each)
+            }
         }
     }
 }

@@ -15,8 +15,8 @@ struct ToastMessage: Equatable, Identifiable {
 final class LiveStore {
     /// How long to wait before opening a dropped stream again (`RETRY_MS` in public/js/live-state.js).
     static let retryDelay: Duration = .seconds(5)
-    /// How long an error stays up unless tapped away (public/js/toast.js).
-    static let toastDuration: Duration = .seconds(4)
+    /// How long an error stays up unless tapped away (Carbon's toast on the page, `timeout={8000}`).
+    static let toastDuration: Duration = .seconds(8)
     /// How long a new connection may say nothing before the person is told. Without Tailscale a
     /// connection to its address hangs rather than failing, and what shows may be long out of date.
     static let patience: Duration = .seconds(6)

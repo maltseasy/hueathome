@@ -49,13 +49,23 @@ struct WordsTests {
         #expect(Words.presenceText(Presence(offAfterMs: 0)) == nothing)
         #expect(Words.presenceText(Presence(on: true)) == "On when someone comes in")
         #expect(Words.presenceText(Presence(on: true, offAfterMs: 0)) == "On when someone comes in")
-        // Hours only when both are set.
+        // Hours only when both are set, and neither is empty.
         #expect(Words.presenceText(Presence(on: true, from: "22:00")) == "On when someone comes in")
+        #expect(Words.presenceText(Presence(on: true, from: "22:00", to: "")) == "On when someone comes in")
         #expect(
             Words.presenceText(Presence(on: true, from: "22:00", to: "06:00", offAfterMs: 300_000))
                 == "On when someone comes in between 22:00 and 06:00, off after 5 min with no one")
         #expect(Words.presenceText(Presence(on: true, offAfterMs: 10_000)) == "On when someone comes in, off after 10 s with no one")
         #expect(Words.presenceText(Presence(offAfterMs: 3_600_000)) == "Off after 1 hour with no one")
         #expect(Words.presenceText(Presence(offAfterMs: 5_400_000)) == "Off after 1 h 30 min with no one")
+    }
+
+    @Test func aRuleHasHoursOnlyWhenBothTimesAreSetAndNotEmpty() {
+        #expect(Presence(on: true, from: "07:00", to: "23:00").hasHours)
+        #expect(!Presence(on: true).hasHours)
+        #expect(!Presence(on: true, from: "07:00").hasHours)
+        #expect(!Presence(on: true, to: "23:00").hasHours)
+        #expect(!Presence(on: true, from: "", to: "23:00").hasHours)
+        #expect(!Presence(on: true, from: "07:00", to: "").hasHours)
     }
 }

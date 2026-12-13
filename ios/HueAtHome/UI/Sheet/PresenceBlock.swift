@@ -12,7 +12,7 @@ struct PresenceBlock: View {
     @State private var held: Presence?
 
     private var rule: Presence { held ?? room.presence ?? Presence() }
-    private var hasHours: Bool { rule.from != nil && rule.to != nil }
+    private var hasHours: Bool { rule.hasHours }
 
     private static let anyHour = "At any hour"
     private static let between = "Between two times"

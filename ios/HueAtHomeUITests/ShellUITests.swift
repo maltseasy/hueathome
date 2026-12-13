@@ -1,12 +1,7 @@
 import XCTest
 
 /// Finding the server, and leaving it, against the demo server.
-final class ShellUITests: XCTestCase {
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-        try XCTSkipUnless(DemoHome.isRunning, "Start the demo server first: npm run demo")
-    }
-
+final class ShellUITests: DemoTestCase {
     @MainActor
     func testANewInstallAsksWhereTheServerIsAndKeepsOnlyAnAddressThatAnswers() {
         let app = XCUIApplication()
@@ -17,16 +12,17 @@ final class ShellUITests: XCTestCase {
         let field = app.textFields["Server address"]
         XCTAssertTrue(field.waitForExistence(timeout: DemoHome.patience))
         field.tap()
-        // Nothing listens on port 87.
-        field.typeText("localhost:87")
+        // Nothing listens on the first two digits of the demo's port.
+        let port = String(DemoHome.port)
+        field.typeText("localhost:\(port.prefix(2))")
         app.buttons["Connect"].tap()
         let problem = app.staticTexts[
-            "No answer from http://localhost:87. Check that Tailscale is on and the server is running."]
+            "No answer from http://localhost:\(port.prefix(2)). Check that Tailscale is on and the server is running."]
         XCTAssertTrue(problem.waitForExistence(timeout: DemoHome.patience))
         XCTAssertFalse(app.element(id: "home-summary").exists)
 
-        // The field kept what was typed and the keyboard: two more digits make the demo's port.
-        field.typeText("88")
+        // The field kept what was typed and the keyboard: the other digits make the demo's port.
+        field.typeText(String(port.dropFirst(2)))
         app.buttons["Connect"].tap()
         XCTAssertTrue(app.element(id: "home-summary").waitForExistence(timeout: DemoHome.patience))
     }

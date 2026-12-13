@@ -110,7 +110,7 @@ private struct HourChart: View {
     var presence: Bool
     /// The line's name in the legend: "Light (lx)".
     var line: String
-    /// What it says now, for a sensor that only measures.
+    /// What it says now: what it sees, or for a sensor that only measures, its main reading.
     var summary: String
 
     private static let someone = "Someone there"
@@ -164,8 +164,7 @@ private struct HourChart: View {
         .chartLegend(position: .bottom, alignment: .center, spacing: 8)
         .frame(height: 150)
         .accessibilityLabel("Last hour")
-        .accessibilityValue(
-            presence ? points.last.map { $0.someone == 1 ? "Someone there" : "No one there" } ?? "No reports yet" : summary)
+        .accessibilityValue(summary)
     }
 }
 

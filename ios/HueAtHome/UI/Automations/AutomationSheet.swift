@@ -37,7 +37,7 @@ struct AutomationSheet: View {
         .accessibilityIdentifier("automation-editor")
         .background(Theme.layer.color)
         .presentationDetents([.fraction(0.88)])
-        .presentationDragIndicator(.visible)
+        .presentationDragIndicator(.hidden) // the system draws it as a round pill
         .presentationBackground(Theme.layer.color)
         .presentationCornerRadius(0)
         // Removed, here or by someone else: there is nothing left to edit.
