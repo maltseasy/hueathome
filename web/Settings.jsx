@@ -266,7 +266,8 @@ function Recent({ snap }) {
           </ContainedListItem>
         )}
       </ContainedList>
-      {past?.rows === 10 && entries.length > 10 && (
+      {/* More were fetched than are shown, or the fetch came back full: there may be older ones. */}
+      {past?.rows === 10 && (entries.length > 10 || past.history.length === 4 * past.rows) && (
         <div className="actions">
           <Button kind="tertiary" size="md" onClick={() => ask(50)}>
             Show more
