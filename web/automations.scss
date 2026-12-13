@@ -17,7 +17,7 @@
 }
 .watched .head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: baseline;
   column-gap: $spacing-05;
   row-gap: $spacing-02;
@@ -26,6 +26,12 @@
   }
   .status {
     @include type.type-style('body-compact-01');
+    justify-self: end;
+    text-align: end;
+    white-space: normal; // why it did not switch on is long: it takes a second line
+    &::before {
+      flex: none;
+    }
   }
   p {
     grid-column: 1 / -1;
