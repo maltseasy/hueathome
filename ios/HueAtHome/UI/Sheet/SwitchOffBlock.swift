@@ -9,10 +9,11 @@ struct SwitchOffBlock: View {
 
     /// The length just tapped, or the cancelling, until the request for it has returned: one thing at a time.
     @State private var held = Held<String>()
+    @AccessibilityFocusState private var onHeading: Bool
 
     var body: some View {
         let title = model.title()
-        PanelSection(heading: title) {
+        PanelSection(heading: title, headingFocus: $onHeading) {
             Choice(
                 wide: true,
                 options: AutomationsLayout.offIn.map { ChoiceOption(value: String($0), label: AutomationsLayout.timerLabel($0)) },
@@ -25,6 +26,7 @@ struct SwitchOffBlock: View {
             if !model.timers.isEmpty {
                 Button("Cancel timer") {
                     guard held.value == nil else { return }
+                    onHeading = true // the button is about to go
                     $held.hold("cancel") { await store.remove(model.timers) }
                 }
                 .buttonStyle(.carbon(.tertiary))
