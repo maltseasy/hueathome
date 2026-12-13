@@ -8,6 +8,19 @@
 
 $ease: motion(standard, productive);
 
+// A home with nothing in it yet: a sentence, and where to begin.
+.home-empty {
+  display: grid;
+  justify-items: start;
+  gap: $spacing-05;
+  margin-block-end: $spacing-07;
+  padding: $spacing-06 $spacing-05;
+  background: $layer-01;
+  p {
+    @include type.type-style('body-01');
+  }
+}
+
 // The page head: the summary that opens all the lights, and the button that switches them all.
 .home-head__actions {
   display: flex;
@@ -66,6 +79,7 @@ $ease: motion(standard, productive);
 // A tile: Carbon's layer, its power button and level along the top, its name and a bar at the foot.
 .home-tile {
   position: relative;
+  isolation: isolate; // the order of what is in a tile is the tile's own
   display: flex;
   flex-direction: column;
   gap: $spacing-03;
@@ -98,11 +112,27 @@ $ease: motion(standard, productive);
       inset 0 0 0 2px $border-interactive,
       inset 0 0 0 3px $focus-inset;
   }
-  &:focus-visible {
+  &:focus-visible,
+  &:has(> .home-tile__open:focus-visible) {
     box-shadow:
       inset 0 0 0 2px $focus,
       inset 0 0 0 3px $focus-inset;
   }
+}
+// A tile's own button: unseen, over what the tile shows, and under its power button.
+.home-tile__open {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+}
+.home-tile__top > :first-child {
+  position: relative;
+  z-index: 2;
 }
 .home-tile__top {
   display: flex;

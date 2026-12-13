@@ -1,30 +1,26 @@
 import { Pedestrian, Sensor } from '@carbon/icons-react';
 import { useDrag, useMergedRef, useThrottledCallback } from '@mantine/hooks';
 import { useRef } from 'react';
-import { isLit, isPresence } from './api.js';
+import { average, clock, isLit, isPresence } from './api.js';
 import { Power, useHeld } from './controls.jsx';
 import { cx, glow } from './look.jsx';
-import { listed, Seen } from './Sensor.jsx';
+import { headline, listed, Seen } from './Sensor.jsx';
 
-const average = (lit) =>
-  Math.round(lit.reduce((sum, light) => sum + (light.state.brightness ?? 100), 0) / lit.length);
-const clock = (at) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-
-/** What every tile does: a tap, or Enter or Space on it (not on its power button), opens its panel. */
+/** A sensor's tile is one button: a tap, or Enter or Space on it, opens its panel. */
 const opens = (onOpen) => ({
   role: 'button',
   tabIndex: 0,
   onClick: onOpen,
   onKeyDown: (event) => {
-    if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+    if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
     onOpen();
   },
 });
 
 /** A tile's name, and under it what it is. */
-const Words = ({ name, about }) => (
-  <div className="home-tile__words">
+const Words = ({ name, about, ...rest }) => (
+  <div className="home-tile__words" {...rest}>
     <span className="home-tile__name">{name}</span>
     {about && <span className="home-tile__about">{about}</span>}
   </div>
@@ -32,13 +28,17 @@ const Words = ({ name, about }) => (
 
 /**
  * A light, or a room, as one tile filled with its lights' colours while on, with a bar under its name for how
- * bright it is. Its square button is power, a drag across it dims it, and a tap anywhere else opens it.
+ * bright it is. Its square button is power, a drag across it dims it, and a tap anywhere else opens it: that
+ * is a button of its own over all the tile shows, under the power button, so that neither is inside the other.
  */
 export function Tile({ name, about, lights, set, onOpen, dims = true, big, picked }) {
   const lit = lights.filter(isLit);
   const on = lit.length > 0;
-  const [level, hold] = useHeld(on ? average(lit) : 0);
-  const send = useThrottledCallback((brightness) => set(on ? { brightness } : { on: true, brightness }), 200);
+  const [level, hold, sent] = useHeld(on ? average(lit) : 0);
+  const send = useThrottledCallback(
+    (brightness) => sent(set(on ? { brightness } : { on: true, brightness })),
+    200,
+  );
   const box = useRef(null);
   const drag = useRef({ from: 0, moved: false });
   const { ref, active } = useDrag(
@@ -69,16 +69,22 @@ export function Tile({ name, about, lights, set, onOpen, dims = true, big, picke
         picked && 'picked',
       )}
       style={{ ...glow(lit), '--level': level }}
-      aria-label={[name, about, says].filter(Boolean).join(', ')}
       onPointerDownCapture={() => (drag.current.moved = false)}
       onClickCapture={endsDrag}
-      {...opens(onOpen)}
+      onClick={onOpen}
     >
+      <button
+        type="button"
+        className="home-tile__open"
+        aria-label={[name, about, says].filter(Boolean).join(', ')}
+      />
       <div className="home-tile__top">
         <Power name={name} on={on} onSend={(next) => set({ on: next })} />
-        <span className="home-tile__level">{says}</span>
+        <span className="home-tile__level" aria-hidden="true">
+          {says}
+        </span>
       </div>
-      <Words name={name} about={about} />
+      <Words name={name} about={about} aria-hidden="true" />
       {dims && <div className="home-tile__bar" />}
     </div>
   );
@@ -94,9 +100,17 @@ export function SensorTile({ sensor, offAfterMs, onOpen, picked }) {
   const someone = reachable && state.occupied === true;
   const Icon = isPresence(sensor) ? Pedestrian : Sensor;
   const more = reachable ? listed(sensor) : [];
+  // The name leads: the countdown, which changes each second, is left out.
+  const spoken = [
+    name,
+    headline(sensor),
+    ...more.map(({ label, value }) => `${label} ${value}`),
+    reachable && since && `since ${clock(since)}`,
+  ];
   return (
     <div
       className={cx('home-tile', 'sensor', someone && 'someone', !reachable && 'away', picked && 'picked')}
+      aria-label={spoken.filter(Boolean).join(', ')}
       {...opens(onOpen)}
     >
       <div className="home-tile__top">

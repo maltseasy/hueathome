@@ -23,6 +23,9 @@ export function useTold() {
   return list;
 }
 
+let lost = false; // the event stream is down, which the page says itself, once
+let devices = []; // as last heard
+
 /** One request to the server. A failure is shown to the person, and the answer is then undefined. */
 export async function call(method, path, body) {
   try {
@@ -32,21 +35,61 @@ export async function call(method, path, body) {
     if (!res.ok) throw new Error(json?.error?.message ?? `Request failed (${res.status})`);
     return json;
   } catch (err) {
-    tell(err instanceof TypeError ? "Can't reach the server." : err.message);
+    if (!(err instanceof TypeError)) tell(err.message);
+    else if (!lost) tell("Can't reach the server.");
     return undefined;
   }
 }
 
-/** Sends one action: `{device|group, set}`. A light that is not answering says so on its tile, nowhere else. */
+/** Sends one action: `{device|group, set}`. A light that already reads as not answering says so where it
+ *  is; any other failure is said here. */
 export async function act(action) {
   const answer = await call('POST', '/actions', { actions: [action] });
-  const failed = answer?.results.find((result) => !result.ok && result.error.code !== 'device_unreachable');
+  const away = (id) => devices.find((device) => device.id === id)?.reachable === false;
+  const failed = answer?.results.find(
+    (result) => !result.ok && !(result.error.code === 'device_unreachable' && away(result.device)),
+  );
   if (failed) tell(failed.error.message);
 }
+
+/** Sends changes to one target: to one that is off, a change switches it on too. */
+export const setter = (target, on) => (change) =>
+  act({ ...target, set: on || 'on' in change ? change : { on: true, ...change } });
 
 export const isLit = (device) => device.reachable && device.state.on === true;
 /** What a room's power switches: not its sensor, nor a humidifier in it. */
 export const isLight = (device) => device.kind !== 'sensor' && device.kind !== 'humidifier';
+export const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
+
+/** A room's or a group's count, in the same words everywhere: only lights that answer count. */
+export function count(lights) {
+  if (lights.length === 0) return 'No lights yet';
+  const here = lights.filter((light) => light.reachable);
+  if (here.length === 0) return 'Not answering';
+  const on = here.filter(isLit).length;
+  if (on === 0) return 'Off';
+  if (on < here.length) return `${on} of ${here.length} on`;
+  return on === 1 ? 'On' : `All ${on} on`;
+}
+
+/** How bright lit lights are on average; one without a brightness counts as full. */
+export const average = (lit) =>
+  Math.round(lit.reduce((sum, light) => sum + (light.state.brightness ?? 100), 0) / lit.length);
+
+/** What deleting a room, or removing a device and its parts, takes along: what the armed button says. */
+export function alsoDeletes(automations, ids) {
+  const uses = automations.filter(({ actions }) =>
+    actions.some((action) => ids.includes(action.device ?? action.group)),
+  ).length;
+  return uses ? `Tap again: also deletes ${uses} automation${uses === 1 ? '' : 's'}` : undefined;
+}
+
+/** A time of day as this device writes it, on 12 or 24 hours, from an instant or from "HH:MM". */
+export function clock(at, seconds = false) {
+  const date = new Date(/^\d\d:\d\d$/.test(at) ? `2000-01-01T${at}` : at);
+  const second = seconds ? '2-digit' : undefined;
+  return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second });
+}
 
 /** A wait in words: "10 s", "5 min", "1 hour", "1 h 30 min". */
 export function duration(ms) {
@@ -69,22 +112,49 @@ export function sees({ reachable, state }) {
   return state.occupied ? 'Someone there' : 'No one there';
 }
 
-/** Everything the server knows, kept current from its event stream (which resends it all on reconnect). */
+/**
+ * Everything the server knows, kept current from its event stream, and whether that stream is lost. The
+ * server sends it all anew on each connection, so what is shown after a loss is fresh.
+ */
 export function useLive() {
   const [snap, setSnap] = useState(null);
+  const [offline, setOffline] = useState(false);
   useEffect(() => {
-    const stream = new EventSource(`${API}/events`);
-    stream.addEventListener('state', (event) => setSnap(JSON.parse(event.data)));
-    stream.addEventListener('change', (event) => {
-      const { type, id, value } = JSON.parse(event.data);
-      setSnap((old) => {
-        if (!old || id === undefined) return old && { ...old, [type]: value };
-        const rest = old[type].filter((doc) => doc.id !== id);
-        const at = old[type].findIndex((doc) => doc.id === id);
-        return { ...old, [type]: value ? rest.toSpliced(at < 0 ? rest.length : at, 0, value) : rest };
+    let stream;
+    let again;
+    const mark = (now) => {
+      lost = now;
+      setOffline(now);
+    };
+    const listen = () => {
+      stream = new EventSource(`${API}/events`);
+      stream.addEventListener('state', (event) => {
+        mark(false);
+        setSnap(JSON.parse(event.data));
       });
-    });
-    return () => stream.close();
+      stream.addEventListener('change', (event) => {
+        const { type, id, value } = JSON.parse(event.data);
+        setSnap((old) => {
+          if (!old || id === undefined) return old && { ...old, [type]: value };
+          const rest = old[type].filter((doc) => doc.id !== id);
+          const at = old[type].findIndex((doc) => doc.id === id);
+          return { ...old, [type]: value ? rest.toSpliced(at < 0 ? rest.length : at, 0, value) : rest };
+        });
+      });
+      stream.addEventListener('error', () => {
+        mark(true);
+        // A cut stream is tried again by the browser, but not one answered with an error, as by a proxy.
+        if (stream.readyState === EventSource.CLOSED) again = setTimeout(listen, 3000);
+      });
+    };
+    listen();
+    return () => {
+      clearTimeout(again);
+      stream.close();
+    };
   }, []);
-  return snap;
+  useEffect(() => {
+    devices = snap?.devices ?? [];
+  }, [snap]);
+  return { snap, offline };
 }

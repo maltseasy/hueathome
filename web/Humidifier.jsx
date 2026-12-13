@@ -1,5 +1,5 @@
 import { ContentSwitcher, InlineNotification, Switch } from '@carbon/react';
-import { act } from './api.js';
+import { setter } from './api.js';
 import { Level, useHeld } from './controls.jsx';
 
 export const MODES = [
@@ -56,9 +56,8 @@ export function ModeLevel({ mode, mist, targetHumidity, onMist, onTarget }) {
 
 /** A humidifier's panel: the room's humidity, the tank, its mode and that mode's level. */
 export function HumidifierControls({ target, state }) {
-  const set = (change) =>
-    act({ ...target, set: state.on || 'on' in change ? change : { on: true, ...change } });
-  const [mode, hold] = useHeld(state.mode ?? 'auto');
+  const set = setter(target, state.on);
+  const [mode, hold, sent] = useHeld(state.mode ?? 'auto');
   return (
     <section>
       <dl className="readings">
@@ -76,7 +75,7 @@ export function HumidifierControls({ target, state }) {
           subtitle="It starts again once it is filled."
         />
       )}
-      <ModeSwitch value={mode} onChange={(next) => (hold(next), set({ mode: next }))} />
+      <ModeSwitch value={mode} onChange={(next) => (hold(next), sent(set({ mode: next })))} />
       <ModeLevel
         mode={mode}
         mist={state.mist}
