@@ -51,17 +51,27 @@ struct APIClient {
 
     /// One Change for one light, room or `all`.
     func send(_ change: Change, to target: TargetRef) async throws -> [ActionResult] {
-        try await act(.object([target.kind.rawValue: .string(target.id), "set": .object(change)]))
+        try await send(change, to: [target])
+    }
+
+    /// The same Change for each of these, in one request, and what each device said to it. A light that does
+    /// not answer is no failure while others took the change: it stays among the results. Any other failure is
+    /// thrown, as is a change that nothing took (the server then answers with an error).
+    func send(_ change: Change, to targets: [TargetRef]) async throws -> [ActionResult] {
+        let actions = targets.map { JSONValue.object([$0.kind.rawValue: .string($0.id), "set": .object(change)]) }
+        // The server runs them one after another, so the waits for lights that do not answer add up.
+        let data = try await request(
+            "POST", "/actions", body: .object(["actions": .array(actions)]),
+            timeout: targets.count > 1 ? Self.slow : Self.timeout)
+        let results = (try? JSONDecoder().decode(Answer.self, from: data))?.results?.items ?? []
+        guard let failed = results.first(where: { !$0.ok && $0.error?.code != "device_unreachable" }) else { return results }
+        throw ServerError(
+            code: failed.error?.code ?? "failed", message: failed.error?.message ?? "A light did not take the change.")
     }
 
     private struct Answer: Decodable {
         var results: LossyList<ActionResult>?
         var error: ActionResult.Failure?
-    }
-
-    private func act(_ action: JSONValue) async throws -> [ActionResult] {
-        let data = try await request("POST", "/actions", body: .object(["actions": .array([action])]))
-        return (try? JSONDecoder().decode(Answer.self, from: data))?.results?.items ?? []
     }
 
     /// Any other request to `/api/v1`: a rename, a room, an automation, an integration's action.

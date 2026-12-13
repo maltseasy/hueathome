@@ -167,7 +167,7 @@ final class LiveStore {
     /// server, so a change to something that shows off switches it on as well.
     func set(_ change: Change, on ref: TargetRef) {
         guard canSend, let shown, let target = Display.target(ref, in: shown, holds: holds, at: Date()) else { return }
-        let full = ChangeRules.withPower(change, isOn: ChangeRules.reaches(change, target))
+        let full = ChangeRules.withPower(change, for: target)
         hold(Display.holds(for: full, to: ref, in: shown), sentTo: ref)
         queue.push(full, to: ref)
     }

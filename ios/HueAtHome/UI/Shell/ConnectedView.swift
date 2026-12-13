@@ -35,6 +35,7 @@ struct ConnectedView: View {
         .sheet(item: $sheet) { ref in
             LightSheet(store: store, ref: ref)
         }
+        .modifier(SiriNames(store: store))
         .onAppear {
             if scenePhase == .active { store.start() }
         }

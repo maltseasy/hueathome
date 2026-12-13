@@ -52,6 +52,11 @@ enum ChangeRules {
         return change.merging(["on": true]) { current, _ in current }
     }
 
+    /// A Change as it is sent to what the person aimed it at: with "on" where alone it would change nothing.
+    static func withPower(_ change: Change, for target: ResolvedTarget) -> Change {
+        withPower(change, isOn: reaches(change, target))
+    }
+
     /// Whether a Change sent as it is would change anything. A light takes it while it is on.
     /// For a room the server skips the members that are off and drops the keys a member lacks,
     /// so the room is on for this Change only if a lit member can take it: a room lit only by
