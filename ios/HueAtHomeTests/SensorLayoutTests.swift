@@ -10,10 +10,12 @@ struct SensorLayoutTests {
 
     /// The bedroom\u{2019}s sensor: it sees, and it measures light, air and a temperature.
     private func sensor(
-        occupied: Bool? = true, reachable: Bool = true, since: String? = nil, lux: Double? = 12.4, temperature: Double? = 20.4
+        occupied: Bool? = true, reachable: Bool = true, since: String? = nil, offAt: String? = nil,
+        lux: Double? = 12.4, temperature: Double? = 20.4
     ) -> Device {
         var device = Device.sensor("s", name: "Bedroom sensor", occupied: occupied ?? false)
         device.since = since
+        device.offAt = offAt
         device.reachable = reachable
         device.capabilities["illuminance"] = Capability(type: "number", unit: "lx", access: "r")
         device.capabilities["temperature"] = Capability(type: "number", unit: "°C", access: "r", label: "Temperature")
@@ -30,26 +32,28 @@ struct SensorLayoutTests {
     // ---- what it sees, and the countdown ----
 
     @Test func aSensorSaysWhatItSeesAndCountsDownOnlyWhileTheRoomWillSwitchOff() {
-        let since = moment(60)
-        let empty = sensor(occupied: false, since: since)
+        // The server will switch off four minutes from now.
+        let ahead = moment(-240)
+        let empty = sensor(occupied: false, offAt: ahead)
         #expect(SensorLayout.seen(empty, offAfterMs: nil, now: now) == "No one there")
         #expect(SensorLayout.seen(empty, offAfterMs: 0, now: now) == "No one there")
-        // Seen no one for a minute of the five it waits: four left.
         #expect(SensorLayout.seen(empty, offAfterMs: 300_000, now: now) == "No one there · off in 4:00")
         #expect(SensorLayout.seen(empty, offAfterMs: 300_000, now: now.addingTimeInterval(1)) == "No one there · off in 3:59")
-        // The wait is over: nothing left to count.
-        #expect(SensorLayout.seen(empty, offAfterMs: 60_000, now: now) == "No one there")
-        // Someone is there, or the sensor does not answer, or it has no \u{201C}since\u{201D}: no countdown.
-        #expect(SensorLayout.seen(sensor(occupied: true, since: since), offAfterMs: 300_000, now: now) == "Someone there")
-        #expect(SensorLayout.seen(sensor(occupied: false, reachable: false, since: since), offAfterMs: 300_000, now: now) == "Sensor not answering")
-        #expect(SensorLayout.seen(sensor(occupied: false, since: nil), offAfterMs: 300_000, now: now) == "No one there")
+        // The server's time is the one counted to, whenever the sensor last saw someone.
+        #expect(SensorLayout.seen(sensor(occupied: false, since: moment(3600), offAt: ahead), offAfterMs: 300_000, now: now) == "No one there · off in 4:00")
+        // The time is past: nothing left to count.
+        #expect(SensorLayout.seen(empty, offAfterMs: 300_000, now: now.addingTimeInterval(240)) == "No one there")
+        // Someone is there, or the sensor does not answer, or the server is not counting: no countdown.
+        #expect(SensorLayout.seen(sensor(occupied: true, offAt: ahead), offAfterMs: 300_000, now: now) == "Someone there")
+        #expect(SensorLayout.seen(sensor(occupied: false, reachable: false, offAt: ahead), offAfterMs: 300_000, now: now) == "Sensor not answering")
+        #expect(SensorLayout.seen(sensor(occupied: false, since: moment(60)), offAfterMs: 300_000, now: now) == "No one there")
         #expect(SensorLayout.seen(sensor(occupied: nil), offAfterMs: 300_000, now: now) == "No reading yet")
     }
 
     @Test func theCountdownEndsWhenTheRoomWillSwitchOffAndIsWrittenInMinutesAndSeconds() throws {
-        let end = try #require(SensorLayout.countdownEnd(sensor(occupied: false, since: moment(60)), offAfterMs: 300_000))
+        let end = try #require(SensorLayout.countdownEnd(sensor(occupied: false, offAt: moment(-240)), offAfterMs: 300_000))
         #expect(end == now.addingTimeInterval(240))
-        #expect(SensorLayout.countdownEnd(sensor(occupied: true, since: moment(60)), offAfterMs: 300_000) == nil)
+        #expect(SensorLayout.countdownEnd(sensor(occupied: true, offAt: moment(-240)), offAfterMs: 300_000) == nil)
         #expect(SensorLayout.minutes(272_000) == "4:32")
         #expect(SensorLayout.minutes(59_999) == "0:59")
         #expect(SensorLayout.minutes(3_605_000) == "60:05")

@@ -72,12 +72,11 @@ export function headline(sensor) {
 export const listed = (sensor) =>
   readings(sensor, sensor.state).filter(({ key }) => isPresence(sensor) || key !== mainKey(sensor));
 
-/** What a sensor sees and, while its room counts down to switching its lights off, how long is left.
- *  `offAfterMs`: the room's wait, given only while a light in it is on. */
+/** What a sensor sees and, while its room counts down to switching its lights off, how long is left: to the
+ *  server's own time, `offAt`. `offAfterMs`: the room's wait, given only while a light in it is on. */
 export function Seen({ sensor, offAfterMs }) {
-  const { reachable, state, since } = sensor;
-  const at =
-    reachable && state.occupied === false && since && offAfterMs ? Date.parse(since) + offAfterMs : null;
+  const { reachable, state, offAt } = sensor;
+  const at = reachable && state.occupied === false && offAt && offAfterMs ? Date.parse(offAt) : null;
   const left = at - useNow(at !== null);
   return (
     <>

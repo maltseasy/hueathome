@@ -33,6 +33,7 @@ export function createHome({ db, drivers, log, version, history }) {
   const commanded = new Map(); // device id -> when a command was last sent to it
   const answered = new Set(); // devices that have answered since the server started
   const since = new Map(); // sensor id -> when it last began or stopped seeing someone (not kept over a restart)
+  const offAt = new Map(); // sensor id -> when its room will be switched off, while that counts down
   const hours = new Map(); // sensor id -> [{at, reachable, state}], its changes over the last hour, in memory
   const save = () => db.write().catch((err) => log.error(err, 'Saving failed'));
 
@@ -49,7 +50,11 @@ export function createHome({ db, drivers, log, version, history }) {
     said.set(type + id, text);
     if (type === 'devices' && value?.kind === 'sensor') {
       const kept = hours.get(id) ?? [];
-      kept.push({ at: new Date().toISOString(), reachable: value.reachable, state: value.state });
+      const now = { reachable: value.reachable, state: { ...value.state } };
+      const { reachable, state } = kept.at(-1) ?? {};
+      // Only what it says is kept: a countdown that starts or ends is no change of it.
+      if (JSON.stringify(now) !== JSON.stringify({ reachable, state }))
+        kept.push({ at: new Date().toISOString(), ...now });
       // The last change before the hour stays: it is what the sensor said when the hour began.
       while (kept.length > 1 && Date.parse(kept[1].at) < Date.now() - HOUR) kept.shift();
       hours.set(id, kept.slice(-2000));
@@ -68,13 +73,24 @@ export function createHome({ db, drivers, log, version, history }) {
   function serve(device) {
     const { nativeId: _nativeId, ...doc } = device;
     const { state = {}, reachable = false } = live.get(device.id) ?? {};
-    const sensor = device.kind === 'sensor' && { since: since.get(device.id) ?? null };
+    const sensor = device.kind === 'sensor' && {
+      since: since.get(device.id) ?? null,
+      offAt: offAt.get(device.id) ?? null,
+    };
     return {
       ...doc,
       reachable: reachable && byDriver[device.integration]?.status().status === 'ok',
       state,
       ...sensor,
     };
+  }
+
+  /** When a sensor's room will be switched off (null: nothing counts down), as the automations have it. */
+  function countsDown(id, at) {
+    const device = data.devices.find((each) => each.id === id);
+    if (!device) return;
+    offAt.set(id, at && new Date(at).toISOString());
+    emit('devices', id, serve(device));
   }
 
   const integration = (driver) => ({ id: driver.id, name: driver.name, ...driver.status() });
@@ -334,6 +350,7 @@ export function createHome({ db, drivers, log, version, history }) {
     save,
     drop,
     snapshot,
+    countsDown,
     act,
     past,
     hour,

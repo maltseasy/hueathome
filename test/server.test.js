@@ -465,6 +465,72 @@ test("a light switched on where the sensor sees no one goes off after the room's
   );
 });
 
+test('a sensor says when its room will be switched off, however that countdown began', async (t) => {
+  const stick = stubDriver();
+  const { app, api, device, bridge, act } = await startApp(t, { extraDrivers: [stick] });
+  const capabilities = { occupied: { type: 'boolean', access: 'r' } };
+  const sees = (occupied) =>
+    stick.report([
+      {
+        nativeId: 's1',
+        name: 'Hall sensor',
+        kind: 'sensor',
+        parent: null,
+        reachable: true,
+        capabilities,
+        state: { occupied },
+      },
+    ]);
+  sees(false);
+  const ids = await Promise.all(['Hall sensor', 'Ceiling'].map(async (name) => (await device(name)).id));
+  const presence = { on: false, from: null, to: null, offAfterMs: 60_000 };
+  const room = (await api('POST', '/groups', { name: 'Hall', deviceIds: ids, presence })).body;
+  const offAt = async () => (await device('Hall sensor')).offAt;
+  const patch = (offAfterMs) => api('PATCH', `/groups/${room.id}`, { presence: { ...presence, offAfterMs } });
+  assert.equal(await offAt(), null, 'no light is on: nothing counts down');
+  // Switched on by hand with no one there: no one has come or gone, so there is no `since` to count from.
+  const before = Date.now();
+  await act({ device: ids[1], set: { on: true } });
+  const due = Date.parse(await until(offAt));
+  assert.ok(due >= before + 60_000 && due <= Date.now() + 60_000);
+  // A longer wait moves it. A shorter one does not: the timer that is set still rings when it was to.
+  await patch(120_000);
+  assert.equal(Date.parse(await offAt()), due + 60_000);
+  await patch(300);
+  assert.equal(Date.parse(await offAt()), due);
+  await patch(null);
+  assert.equal(await offAt(), null);
+  await patch(300);
+  sees(true);
+  await wait(50);
+  assert.equal(await offAt(), null, 'someone is there');
+  // The stream's last word of the sensor is the one with the time, not the report that started the count.
+  const address = await app.listen({ port: 0, host: '127.0.0.1' });
+  const stream = await fetch(`${address}/api/v1/events`);
+  let text = '';
+  const read = async () => {
+    for await (const chunk of stream.body.pipeThrough(new TextDecoderStream())) text += chunk;
+  };
+  read().catch(() => {}); // cut when the app closes
+  await until(() => text.includes('event: state'));
+  const heard = () =>
+    [...text.matchAll(/^event: change\ndata: (.*)$/gm)]
+      .map(([, data]) => JSON.parse(data))
+      .filter((change) => change.id === ids[0])
+      .map((change) => change.value.offAt);
+  sees(false);
+  await wait(100);
+  assert.ok(heard().at(-1));
+  await until(() => bridge.puts.at(-1).body.on.on === false);
+  // Switching off starts no second countdown while the lights are still on their way off.
+  await wait(700);
+  assert.deepEqual([await offAt(), heard().at(-1)], [null, null]);
+  assert.deepEqual(
+    bridge.puts.map((put) => put.body.on.on),
+    [true, false],
+  );
+});
+
 test('a sensor that stopped answering switches nothing off, whatever it last saw', async (t) => {
   const stick = stubDriver();
   const { api, device, bridge, act } = await startApp(t, { extraDrivers: [stick] });

@@ -23,7 +23,7 @@ const within = (from, to, at = clock()) =>
 export function createAutomations({ home, log }) {
   const { data } = home;
   const jobs = new Map(); // automation id -> its croner job
-  const waiting = new Map(); // sensor id -> the countdown to switching its room off
+  const waiting = new Map(); // sensor id -> {timer, from, due}: the countdown to switching its room off
   const occupied = new Map(); // sensor id -> what it last reported
   const left = new Map(); // sensor id -> when it last began to see no one
   const lit = new Map(); // sensor id -> whether it last switched its room on or off
@@ -31,6 +31,7 @@ export function createAutomations({ home, log }) {
   const levels = new Map(); // sensor id -> the light level it last sent
   const dimmed = new Map(); // sensor id -> when a light in its room went off, until it sends a new level
   const missed = new Map(); // device id -> the switch-off that came due while the server was not running
+  let telling = false; // the change being heard only says when a room will be switched off: nothing was seen
 
   function schedule(automation) {
     jobs.get(automation.id)?.stop();
@@ -77,19 +78,33 @@ export function createAutomations({ home, log }) {
       .catch((err) => log.error(err, 'Presence failed'));
   }
 
+  /** Says on a sensor when its room will be switched off: when the timer rings, or later where the wait has
+   *  been made longer since; null while nothing counts down. */
+  function tell(sensor) {
+    const { from, due } = waiting.get(sensor) ?? {};
+    const after = roomOf(sensor)?.presence?.offAfterMs;
+    const at = due && typeof after === 'number' ? Math.max(due, from + after) : null;
+    // Once the change that led here has reached everyone: the event stream would else end on the older word.
+    queueMicrotask(() => {
+      telling = true; // heard as a report of the sensor, it would start a count while the lights still go off
+      home.countsDown(sensor, at);
+      telling = false;
+    });
+  }
+
   /** Switches a sensor's room off once it has seen no one since `from` for as long as that room asks now: the
    *  time may have been changed, or the sensor moved, while it counted. */
   function countdown(sensor, from) {
     waiting.delete(sensor);
     const after = roomOf(sensor)?.presence?.offAfterMs;
-    if (typeof after !== 'number') return;
-    const remaining = from + after - Date.now();
-    if (remaining > 0)
-      waiting.set(
-        sensor,
-        setTimeout(() => countdown(sensor, from), remaining),
-      );
-    else if (answers(sensor)) turn(sensor, false);
+    if (typeof after === 'number') {
+      const remaining = from + after - Date.now();
+      if (remaining > 0) {
+        const timer = setTimeout(() => countdown(sensor, from), remaining);
+        waiting.set(sensor, { timer, from, due: from + after });
+      } else if (answers(sensor)) turn(sensor, false);
+    }
+    tell(sensor);
   }
 
   /** A light on in a room whose sensor sees no one, and nothing counting down: switched on by hand, or on
@@ -139,11 +154,15 @@ export function createAutomations({ home, log }) {
 
   /** Something changed. A sensor that sees someone, or no one any more, switches the room it is in. */
   function sensed({ type, id, value }) {
+    if (telling) return;
     // A room or light that was removed takes the automations that used it along.
     const uses = ({ actions }) => actions.some((action) => (action.device ?? action.group) === id);
     if (value === null && type !== 'automations')
       for (const automation of data.automations.filter(uses)) remove(automation.id);
-    if (type === 'groups' && value) return unwatched(sensorIn(value)); // a room set to follow its sensor
+    if (type === 'groups') {
+      waiting.forEach((_, sensor) => tell(sensor)); // its wait may have changed, or its room gone
+      return value && unwatched(sensorIn(value)); // a room set to follow its sensor
+    }
     if (type !== 'devices' || !value) return;
     catchUp(value);
     if (switchedWithRoom(value)) return switched(value);
@@ -160,12 +179,13 @@ export function createAutomations({ home, log }) {
     occupied.set(id, now);
     if (before === undefined) return unwatched(id); // the first report after a start switches nothing on
     if (before === now) return unwatched(id); // also one that answers again after a silence
-    clearTimeout(waiting.get(id));
+    clearTimeout(waiting.get(id)?.timer);
     waiting.delete(id);
     if (!now) {
       left.set(id, Date.now());
       return countdown(id, Date.now());
     }
+    tell(id);
     const { on, from, to, darkBelowLx } = roomOf(id)?.presence ?? {};
     // A sensor loses and finds a person within one visit, and a light switched off by hand stays off for it.
     const sameVisit = lit.get(id) && Date.now() - (left.get(id) ?? 0) < VISIT_MS;
@@ -242,7 +262,7 @@ export function createAutomations({ home, log }) {
   function stop() {
     home.events.off('change', sensed);
     jobs.forEach((job) => job.stop());
-    waiting.forEach(clearTimeout);
+    waiting.forEach(({ timer }) => clearTimeout(timer));
   }
   return { serve, save, remove, start, stop };
 }

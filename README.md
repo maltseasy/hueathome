@@ -124,7 +124,9 @@ much or more (a sensor that gives none holds nothing back, and nor does a level 
 minutes since a light in the room went off). Switching off does not look at the light. A `PATCH` writes the rule
 whole, but one without `darkBelowLx` keeps the room's: `null` takes it away.
 A sensor also has `since`: when it last began or stopped seeing someone (`null` until it has, after a
-start). Besides `occupied` and `illuminance` it reports any other number it measures (air quality, say) as
+start), and `offAt`: when the server will switch its room off for having seen no one (`null` while nothing
+counts down). The count begins when the sensor sees no one, and also from a start or from a light going on in
+a room that is empty already, so it is not always `since` plus the wait. Besides `occupied` and `illuminance` it reports any other number it measures (air quality, say) as
 a read-only capability with a `label`, under Zigbee2MQTT's name. A sensor that only measures (an Aranet4:
 `co2`, `temperature`, `humidity`, `pressure`, `battery`) is a `kind: "sensor"` too. A sensor's hour is kept in
 memory, readings included (the history leaves them out), and starts with the last change from before it.

@@ -212,11 +212,12 @@ struct SnapshotTests {
     @Test func aSensorsSinceAndAReadingsLabelAreKept() throws {
         let json = ##"""
             {"id":"s","name":"Bedroom sensor","kind":"sensor","since":"2026-12-11T10:15:30.000Z","reachable":true,
-             "capabilities":{"temperature":{"type":"number","unit":"°C","label":"Temperature","access":"r"}},
+             "offAt":"2026-12-11T10:20:30.000Z","capabilities":{"temperature":{"type":"number","unit":"°C","label":"Temperature","access":"r"}},
              "state":{"temperature":20.4}}
             """##
         let sensor = try JSONDecoder().decode(Device.self, from: Data(json.utf8))
         #expect(sensor.since == "2026-12-11T10:15:30.000Z")
+        #expect(sensor.offAt == "2026-12-11T10:20:30.000Z")
         #expect(sensor.capabilities["temperature"]?.label == "Temperature")
         #expect(sensor.state["temperature"]?.doubleValue == 20.4)
     }

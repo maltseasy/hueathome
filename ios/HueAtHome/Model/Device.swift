@@ -69,17 +69,19 @@ struct Device: Decodable, Equatable, Identifiable {
     var address: String?
     /// A sensor only: when it last began or stopped seeing someone (ISO 8601); nil before it has.
     var since: String?
+    /// A sensor only: when the server will switch its room off (ISO 8601); nil while nothing counts down.
+    var offAt: String?
     var reachable: Bool
     var capabilities: [String: Capability]
     var state: Values
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, kind, parent, integration, model, address, since, reachable, capabilities, state
+        case id, name, kind, parent, integration, model, address, since, offAt, reachable, capabilities, state
     }
 
     init(
         id: String, name: String, kind: String = "light", parent: String? = nil, integration: String? = nil,
-        model: String? = nil, address: String? = nil, since: String? = nil, reachable: Bool = true,
+        model: String? = nil, address: String? = nil, since: String? = nil, offAt: String? = nil, reachable: Bool = true,
         capabilities: [String: Capability] = [:], state: Values = [:]
     ) {
         self.id = id
@@ -90,6 +92,7 @@ struct Device: Decodable, Equatable, Identifiable {
         self.model = model
         self.address = address
         self.since = since
+        self.offAt = offAt
         self.reachable = reachable
         self.capabilities = capabilities
         self.state = state
@@ -105,6 +108,7 @@ struct Device: Decodable, Equatable, Identifiable {
         model = try container.decodeIfPresent(String.self, forKey: .model)
         address = try container.decodeIfPresent(String.self, forKey: .address)
         since = try container.decodeIfPresent(String.self, forKey: .since)
+        offAt = try container.decodeIfPresent(String.self, forKey: .offAt)
         reachable = try container.decodeIfPresent(Bool.self, forKey: .reachable) ?? false
         capabilities = try container.decodeIfPresent(Lossy<Capability>.self, forKey: .capabilities)?.values ?? [:]
         state = try container.decodeIfPresent(Values.self, forKey: .state) ?? [:]

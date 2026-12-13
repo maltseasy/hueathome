@@ -78,13 +78,11 @@ enum SensorLayout {
 
     // ---- what it sees ----
 
-    /// When the room will switch off, while it counts down to that: the sensor sees no one, a wait is
-    /// set and a light is on. Nil otherwise.
+    /// When the room will switch off, while it counts down to that: the sensor sees no one, a wait is set
+    /// and a light is on. The time is the server's own (`offAt`). Nil otherwise.
     static func countdownEnd(_ sensor: Device, offAfterMs: Int?) -> Date? {
-        guard sensor.reachable, sensor.state.occupied == false, let wait = offAfterMs, wait > 0,
-            let since = sensor.since.flatMap(Moments.parse)
-        else { return nil }
-        return since.addingTimeInterval(Double(wait) / 1000)
+        guard sensor.reachable, sensor.state.occupied == false, let wait = offAfterMs, wait > 0 else { return nil }
+        return sensor.offAt.flatMap(Moments.parse)
     }
 
     /// "Someone there", "No one there · off in 4:32", "CO₂ 520 ppm".
