@@ -6,7 +6,7 @@ struct RoomSettings: View {
     var room: LightGroup
     var shown: Snapshot
 
-    @State private var held: [String]?
+    @State private var held = Held<[String]>()
     /// The order of the choices as the panel opened.
     @State private var order: [String]
 
@@ -18,7 +18,7 @@ struct RoomSettings: View {
     }
 
     var body: some View {
-        let chosen = Set(held ?? room.deviceIds)
+        let chosen = Set(held.value ?? room.deviceIds)
         PanelSection(heading: "Details") {
             NameField(name: room.name, ready: store.canSend) { name in
                 Task { await store.updateRoom(room.id, ["name": .string(name)]) }
@@ -28,11 +28,11 @@ struct RoomSettings: View {
                 options: SheetLayout.roomChoices(room, chosen: chosen, order: order, in: shown),
                 values: chosen
             ) { ids in
-                held = ids
-                Task { await store.updateRoom(room.id, ["deviceIds": .array(ids.map(JSONValue.string))]) }
+                $held.hold(ids) { await store.updateRoom(room.id, ["deviceIds": .array(ids.map(JSONValue.string))]) }
             }
+            // None while nothing can be sent: it would move and move back. The name above keeps what is typed.
+            .allowsHitTesting(store.canSend)
         }
-        .releasing($held)
     }
 }
 
@@ -42,6 +42,9 @@ struct DeviceSettings: View {
     var device: Device
     var rooms: [LightGroup]
     var inRoom: String?
+
+    /// The room just tapped, shown until the request for it has returned.
+    @State private var held = Held<String>()
 
     private static let none = "none"
 
@@ -53,10 +56,11 @@ struct DeviceSettings: View {
             Choice(
                 label: device.isPresence ? "Room it watches" : "Room",
                 options: rooms.map { ChoiceOption(value: $0.id, label: $0.name) } + [ChoiceOption(value: Self.none, label: "None")],
-                value: inRoom ?? Self.none
+                value: held.value ?? inRoom ?? Self.none
             ) { id in
-                Task { await store.move(device: device.id, to: id == Self.none ? nil : id) }
+                $held.hold(id) { await store.move(device: device.id, to: id == Self.none ? nil : id) }
             }
+            .allowsHitTesting(store.canSend)
         }
     }
 }

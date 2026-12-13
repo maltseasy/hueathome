@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import HueAtHome
 
@@ -119,6 +120,35 @@ struct HoldsTests {
     @Test func aColourForARoomIsHeldForTheRoomNotPaintedOnItsTiles() {
         let holds = Display.holds(for: ["color": "#ff0000"], to: .group("g"), in: home())
         #expect(holds == [.group("g"): ["color": "#ff0000"]])
+    }
+
+    // ---- what the store does not hold ----
+
+    @Test func whatWasTappedStaysUntilItsOwnRequestHasReturned() {
+        var held = Held<Int>()
+        let first = held.hold(1)
+        let second = held.hold(2)
+        held.release(first)
+        #expect(held.value == 2)
+        held.release(second)
+        #expect(held.value == nil)
+    }
+
+    private final class Box {
+        var held = Held<Int>()
+        var answer: CheckedContinuation<Bool, Never>?
+    }
+
+    @Test func aChoiceIsHeldForAsLongAsItsRequestIsOut() async {
+        let box = Box()
+        Binding(get: { box.held }, set: { box.held = $0 }).hold(1) {
+            await withCheckedContinuation { box.answer = $0 }
+        }
+        await until("the request is out") { box.answer != nil }
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(box.held.value == 1)
+        box.answer?.resume(returning: false)
+        await until("it lets go") { box.held.value == nil }
     }
 
     // ---- a group on screen ----

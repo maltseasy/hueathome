@@ -7,11 +7,11 @@ struct PresenceBlock: View {
     let store: LiveStore
     var room: LightGroup
 
-    /// What the finger just set, shown until the server says it back: a second change starts from the
-    /// first, also before the server has answered.
-    @State private var held: Presence?
+    /// What the finger just set, shown until the request for it has returned: a second change starts from
+    /// the first, also before the server has answered.
+    @State private var held = Held<Presence>()
 
-    private var rule: Presence { held ?? room.presence ?? Presence() }
+    private var rule: Presence { held.value ?? room.presence ?? Presence() }
     private var hasHours: Bool { rule.hasHours }
 
     private static let anyHour = "At any hour"
@@ -44,7 +44,6 @@ struct PresenceBlock: View {
         }
         // None while nothing can be sent: it would move and move back.
         .allowsHitTesting(store.canSend)
-        .releasing($held)
     }
 
     private func hours(_ value: String) {
@@ -62,7 +61,6 @@ struct PresenceBlock: View {
     private func save(_ change: (inout Presence) -> Void) {
         var next = rule
         change(&next)
-        held = next
-        Task { await store.updateRoom(room.id, ["presence": next.json]) }
+        $held.hold(next) { await store.updateRoom(room.id, ["presence": next.json]) }
     }
 }

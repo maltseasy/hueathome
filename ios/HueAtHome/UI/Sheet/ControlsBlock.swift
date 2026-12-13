@@ -78,6 +78,8 @@ struct ControlsBlock: View {
 
     /// A colour picked: for the segments chosen, if any, and else for the light.
     private func pick(_ hex: String) {
+        // While nothing can be sent the pin stays where it is: it would move and move back.
+        guard store.canSend else { return }
         pin = hex
         if model.hasRing, !chosen.isEmpty {
             let painted = model.segments.enumerated().map { chosen.contains($0.offset) ? hex : $0.element }

@@ -190,7 +190,8 @@ struct CarbonTextField: View {
 
 /// A name that is saved when the field is left or Return is pressed (`NameField` in
 /// web/controls.jsx). An empty name is never saved: the old one comes back. One left while nothing can be sent
-/// (`ready` false) stays in the field, and is saved once something can.
+/// (`ready` false) stays in the field, and is saved once something can. One the server refused stays too, to be
+/// put right, and is sent again only when the field is left again.
 struct NameField: View {
     var label = "Name"
     var name: String
@@ -213,7 +214,31 @@ struct NameField: View {
         return kept
     }
 
-    @State private var typed: String
+    /// What is in the field, and whether it still has to be sent.
+    struct Draft: Equatable {
+        var typed: String
+        /// Left while nothing could be sent.
+        private var waiting = false
+
+        init(typed: String) { self.typed = typed }
+
+        /// The field is left: the name to send now, if any.
+        mutating func leave(saved: String, ready: Bool) -> String? {
+            let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+            waiting = false
+            if trimmed.isEmpty { typed = saved }
+            if trimmed.isEmpty || trimmed == saved { return nil }
+            waiting = !ready
+            return ready ? trimmed : nil
+        }
+
+        /// Something can be sent again: only what could not be when the field was left is.
+        mutating func resume(saved: String) -> String? {
+            waiting ? leave(saved: saved, ready: true) : nil
+        }
+    }
+
+    @State private var draft: Draft
     @State private var focused = false
 
     init(label: String = "Name", name: String, ready: Bool = true, onSave: @escaping (String) -> Void) {
@@ -221,36 +246,31 @@ struct NameField: View {
         self.name = name
         self.ready = ready
         self.onSave = onSave
-        _typed = State(initialValue: name)
+        _draft = State(initialValue: Draft(typed: name))
     }
 
     var body: some View {
-        CarbonTextField(label: label, text: $typed) { now in
+        CarbonTextField(label: label, text: $draft.typed) { now in
             focused = now
             if !now { save() }
         }
         .submitLabel(.done)
         .autocorrectionDisabled()
         .onSubmit(save)
-        .onChange(of: typed) { _, now in
+        .onChange(of: draft.typed) { _, now in
             let kept = Self.limited(now)
-            if kept != now { typed = kept }
+            if kept != now { draft.typed = kept }
         }
         .onChange(of: name) { _, now in
             // Renamed elsewhere: show it, unless a name is being typed here.
-            if !focused { typed = now }
+            if !focused { draft.typed = now }
         }
         .onChange(of: ready) { _, now in
-            if now && !focused { save() }
+            if now && !focused, let next = draft.resume(saved: name) { onSave(next) }
         }
     }
 
     private func save() {
-        let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            typed = name
-        } else if trimmed != name && ready {
-            onSave(trimmed)
-        }
+        if let next = draft.leave(saved: name, ready: ready) { onSave(next) }
     }
 }

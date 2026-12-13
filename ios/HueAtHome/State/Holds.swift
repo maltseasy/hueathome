@@ -61,6 +61,25 @@ struct HoldBook: Equatable {
     }
 }
 
+/// The same for what the store does not hold, a room's rule or what is in it (`useHeld` in web/controls.jsx):
+/// what a finger set is shown until the request for it has returned, unless the finger has moved since.
+struct Held<Value> {
+    private(set) var value: Value?
+    private var moves = 0
+
+    /// Shows `next`; answers which move this is, to let it go by.
+    mutating func hold(_ next: Value) -> Int {
+        moves += 1
+        value = next
+        return moves
+    }
+
+    /// The request of `move` has returned: what a later one holds stays.
+    mutating func release(_ move: Int) {
+        if move == moves { value = nil }
+    }
+}
+
 /// What the screen shows: the server's snapshot with held values laid over it.
 enum Display {
     /// The snapshot as the screen shows it: each device's state with that device's holds on top.

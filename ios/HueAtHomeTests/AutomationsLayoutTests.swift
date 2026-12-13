@@ -240,6 +240,25 @@ struct AutomationsLayoutTests {
         #expect(try fields(form.body(places))["name"] == .string(String(repeating: flag, count: 16)))
     }
 
+    /// A refused name stays to be put right: coming back to the app must not send it again by itself.
+    @Test func aNameIsSentOnceAndOneLeftWhileNothingCouldBeSentWaits() {
+        var refused = NameField.Draft(typed: "Kitchen")
+        #expect(refused.leave(saved: "Office", ready: true) == "Kitchen")
+        // Refused, it is still what the field says while the server comes and goes.
+        #expect(refused.resume(saved: "Office") == nil)
+        // Left again, it is sent again.
+        #expect(refused.leave(saved: "Office", ready: true) == "Kitchen")
+
+        var offline = NameField.Draft(typed: "  Den ")
+        #expect(offline.leave(saved: "Office", ready: false) == nil)
+        #expect(offline.resume(saved: "Office") == "Den")
+        #expect(offline.resume(saved: "Office") == nil)
+
+        var empty = NameField.Draft(typed: "   ")
+        #expect(empty.leave(saved: "Office", ready: false) == nil && empty.typed == "Office")
+        #expect(empty.resume(saved: "Office") == nil)
+    }
+
     @Test func aHumidifierSendsItsModeAndTheLevelThatModeTakes() throws {
         let all = places + [AutomationForm.Place(value: "device:h", label: "Humidifier", humidifier: true)]
         var form = AutomationForm()
