@@ -194,10 +194,10 @@ extension String {
         return Int(match.1)
     }
 
-    /// "2700 K" as 2700.
+    /// "2,700 K" as 2700, however the device groups thousands.
     var kelvin: Int? {
-        guard let match = firstMatch(of: /(\d+) K/) else { return nil }
-        return Int(match.1)
+        guard let match = firstMatch(of: /([\d.,\u{a0}\u{202f} ]+) K/) else { return nil }
+        return Int(match.1.filter(\.isWholeNumber))
     }
 }
 

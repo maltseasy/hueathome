@@ -84,12 +84,15 @@ enum HistoryLayout {
         case "back": return "Answering again"
         case "changed":
             let own = (entry.set.map { Array($0.keys) } ?? []).allSatisfy { device?.capabilities[$0]?.access == "r" }
-            return said(entry.set, locale: locale) + (own ? "" : ", changed elsewhere")
+            return sentence(said(entry.set, locale: locale) + (own ? "" : ", changed elsewhere"))
         default:
             let by = entry.by.map { who[$0] ?? "by \($0)" } ?? "by nobody"
-            return "\(said(entry.set, locale: locale)) \(by)\(entry.error != nil ? ": failed" : "")"
+            return sentence("\(said(entry.set, locale: locale)) \(by)\(entry.error != nil ? ": failed" : "")")
         }
     }
+
+    /// A step's words may begin with any of what it set ("colour", "mist 2"): a line starts with a capital.
+    private static func sentence(_ words: String) -> String { words.prefix(1).uppercased() + words.dropFirst() }
 
     /// The colour a step set, to show beside it, unless it set a white.
     static func swatch(_ entry: HistoryEntry) -> String? {

@@ -40,7 +40,7 @@ struct HistoryLayoutTests {
         #expect(HistoryLayout.said(["on": true, "mode": "auto", "targetHumidity": 55]) == "On, Auto, to 55%")
         #expect(HistoryLayout.said(["mode": "manual", "mist": 4]) == "Manual, mist 4")
         #expect(HistoryLayout.told(entry("changed", ["tankEmpty": true])) == "Tank empty, changed elsewhere")
-        #expect(HistoryLayout.told(entry("command", by: "page", ["mist": 2])) == "mist 2 from the page")
+        #expect(HistoryLayout.told(entry("command", by: "page", ["mist": 2])) == "Mist 2 from the page")
     }
 
     @Test func aStepThatSetNothingSaidIsJustChanged() {

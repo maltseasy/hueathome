@@ -33,7 +33,7 @@ struct SheetLayoutTests {
         let white = try #require(try sheet(.device("a"), [both]).controls.first)
         #expect(white.picksMode && white.opensOnWhite)
         #expect(white.warmth?.range == 2000...6500 && white.warmth?.step == 50 && white.warmth?.value == 2700)
-        #expect(white.warmth?.text == "2700 K")
+        #expect(white.warmth?.text == "\(Words.whole(2700)) K")
 
         let colour = try #require(try sheet(.device("a"), [.light("a", color: "#ff0000").withKelvinCapability(kelvin)]).controls.first)
         #expect(colour.picksMode && !colour.opensOnWhite)
@@ -104,7 +104,7 @@ struct SheetLayoutTests {
         let zigbee = Integration(id: "zigbee", name: "Zigbee", status: "ok")
         let rows: [AboutRow] = try sheet(.device("a"), [lamp], integrations: [zigbee]).aboutRows
         #expect(rows.map(\.label) == ["Model", "Connected by", "Address", "Whites", "Colour"])
-        #expect(rows.map(\.value) == ["A19 RGBW", "Zigbee", "0017880100000003", "2000 to 6500 K", "Yes"])
+        #expect(rows.map(\.value) == ["A19 RGBW", "Zigbee", "0017880100000003", "\(Words.whole(2000)) to \(Words.whole(6500)) K", "Yes"])
     }
 
     @Test func aLightThatDoesNotAnswerSaysWhyAndHasNoControlsOrPower() throws {

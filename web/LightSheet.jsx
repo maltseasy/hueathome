@@ -364,14 +364,17 @@ function said(set = {}) {
   return words.join(', ') || 'Changed';
 }
 
+/** A step's words may begin with any of what it set ("colour", "mist 2"): a line starts with a capital. */
+const sentence = (words) => words[0].toUpperCase() + words.slice(1);
+
 /** What happened in one entry of the history, and who did it. */
 export function told({ what, by, set, error }, capabilities) {
   if (what === 'away') return 'Stopped answering';
   if (what === 'back') return 'Answering again';
-  if (what !== 'changed') return `${said(set)} ${WHO[by] ?? `by ${by}`}${error ? ': failed' : ''}`;
+  if (what !== 'changed') return sentence(`${said(set)} ${WHO[by] ?? `by ${by}`}${error ? ': failed' : ''}`);
   // What only the device itself can say (someone there, an empty tank) nobody changed elsewhere.
   const own = Object.keys(set ?? {}).every((key) => capabilities[key]?.access === 'r');
-  return own ? said(set) : `${said(set)}, changed elsewhere`;
+  return sentence(own ? said(set) : `${said(set)}, changed elsewhere`);
 }
 
 /** When that was: the time, after "Yesterday" or the date for an earlier day. */

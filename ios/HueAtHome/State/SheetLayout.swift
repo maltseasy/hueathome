@@ -9,8 +9,8 @@ struct NumberField: Equatable {
     var value: Int?
     var unit: String?
 
-    /// "70%", "2700 K", "40"; nothing while there is no value.
-    var text: String { value.map { Words.measure("\($0)", unit) } ?? "" }
+    /// "70%", "2,700 K", "40"; nothing while there is no value.
+    var text: String { value.map { Words.measure(Words.whole($0), unit) } ?? "" }
 }
 
 /// A control for each thing a light, a part of a lamp or a room can do (`Controls` in
@@ -309,7 +309,7 @@ enum SheetLayout {
         // `zigbee:0017880100000003`: only what follows the brand is the address.
         add("Address", device.address.map { $0.drop { $0 != ":" }.dropFirst().uppercased() })
         if let kelvin = device.capabilities["kelvin"] {
-            add("Whites", "\(Int(kelvin.min ?? 0)) to \(Int(kelvin.max ?? 0)) K")
+            add("Whites", "\(Words.whole(Int(kelvin.min ?? 0))) to \(Words.whole(Int(kelvin.max ?? 0))) K")
         }
         if device.capabilities["color"].isWritable { add("Colour", "Yes") }
         return rows
