@@ -39,6 +39,8 @@ export async function call(method, path, body) {
   try {
     const headers = body ? { 'content-type': 'application/json' } : {};
     const res = await fetch(API + path, { method, headers, body: body && JSON.stringify(body) });
+    // What is already gone is what was asked for: a second tap, or a timer that rang just then, says nothing.
+    if (method === 'DELETE' && res.status === 404) return null;
     const json = res.status === 204 ? null : await res.json();
     if (!res.ok) throw new Error(json?.error?.message ?? `Request failed (${res.status})`);
     return json;
@@ -90,6 +92,21 @@ export function alsoDeletes(automations, ids) {
     actions.some((action) => ids.includes(action.device ?? action.group)),
   ).length;
   return uses ? `Tap again: also deletes ${uses} automation${uses === 1 ? '' : 's'}` : undefined;
+}
+
+/** The light a room's tile stands for, if it is one: its one light that answers, or its one light at all. */
+export function onlyLight(lights) {
+  const here = lights.filter((light) => light.reachable);
+  return here.length === 1 ? here[0] : lights.length === 1 ? lights[0] : null;
+}
+
+/** Whose timers a panel is about: what it shows. A room shown as its one light and that light share theirs, as
+ *  the room's tile does. */
+export function timedIds(snap, { device, group }) {
+  const room = snap.groups.find(({ id, deviceIds }) => (device ? deviceIds.includes(device) : id === group));
+  const inside = (each) => !each.parent && isLight(each) && room?.deviceIds.includes(each.id);
+  const only = room && onlyLight(snap.devices.filter(inside));
+  return only && (!device || device === only.id) ? [room.id, only.id] : [device ?? group];
 }
 
 /** The timers that will switch off just one of `ids` (a light, a room or `all`), the next to ring first. */

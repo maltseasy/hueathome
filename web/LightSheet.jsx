@@ -11,7 +11,7 @@ import {
 } from '@carbon/react';
 import { useMove, useThrottledCallback } from '@mantine/hooks';
 import chroma from 'chroma-js';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   act,
   alsoDeletes,
@@ -26,6 +26,7 @@ import {
   isPresence,
   offTimers,
   setter,
+  timedIds,
 } from './api.js';
 import { Choice, Confirm, Level, NameField, Sheet, useHeld } from './controls.jsx';
 import { HumidifierControls, MODES } from './Humidifier.jsx';
@@ -271,9 +272,19 @@ function Controls({ target, capabilities, state, name, noEffect }) {
  *  A new choice replaces the timer there is. */
 function SwitchOff({ snap, target, name }) {
   const [asked, hold, sent] = useHeld(''); // the choice whose timer is on its way
-  const timers = offTimers(snap.automations, target.device ?? target.group);
+  const timers = offTimers(snap.automations, ...timedIds(snap, target));
   const [next, ...more] = timers;
   const cancel = (timer) => call('DELETE', `/automations/${timer.id}`);
+  const section = useRef(null);
+  const heading = useRef(null);
+  // The section goes when what it switches off does (its timer rang, say): the keyboard, if it was in here,
+  // goes to the panel's first control, its power, not nowhere.
+  useLayoutEffect(() => {
+    const node = section.current;
+    return () => {
+      if (node.contains(document.activeElement)) node.parentElement.querySelector('button, input')?.focus();
+    };
+  }, []);
   const start = (inMs) => {
     if (asked) return;
     hold(inMs);
@@ -286,15 +297,22 @@ function SwitchOff({ snap, target, name }) {
     sent(Promise.all([made, ...more.map(cancel)]));
   };
   return (
-    <section>
-      <h3 className="label" aria-live="polite">
+    <section ref={section}>
+      <h3 className="label" aria-live="polite" ref={heading} tabIndex={-1}>
         {next ? `Switches off at ${clock(next.when.at)}` : 'Switch off in'}
       </h3>
       <Choice wide data={OFF_IN} value={asked} onChange={start} aria-label="Switch off in" />
       {/* Under the choices, which then stay where the finger is. */}
       {next && (
         <div>
-          <Button kind="tertiary" size="md" onClick={() => timers.forEach(cancel)}>
+          <Button
+            kind="tertiary"
+            size="md"
+            onClick={() => {
+              heading.current.focus({ preventScroll: true }); // the button is about to go
+              timers.forEach(cancel);
+            }}
+          >
             Cancel timer
           </Button>
         </div>

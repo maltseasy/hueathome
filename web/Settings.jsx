@@ -8,9 +8,9 @@ import {
   Layer,
   TextInput,
 } from '@carbon/react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { alsoDeletes, call, count, isLight, isLit, isPresence } from './api.js';
-import { Confirm } from './controls.jsx';
+import { Confirm, Offline } from './controls.jsx';
 import { doing as humidifierDoing } from './Humidifier.jsx';
 import { told, when } from './LightSheet.jsx';
 import { cx, glow } from './look.jsx';
@@ -223,16 +223,24 @@ function RoomItem({ snap, room, open }) {
   );
 }
 
-/** The latest ten things that happened anywhere at home, asked for on opening Settings; "Show more": fifty. */
+/** The latest ten things that happened anywhere at home, asked for on opening Settings and again when a lost
+ *  server is back; "Show more": fifty. */
 function Recent({ snap }) {
   const [past, setPast] = useState(); // { rows, history }
   // A lamp that stops answering is an entry for it and one for each part, which are not shown: ask for enough
   // to have `rows` without those.
   const ask = (rows) =>
     call('GET', `/history?limit=${rows * 4}`).then((answer) => answer && setPast({ rows, ...answer }));
+  const offline = useContext(Offline);
   useEffect(() => {
-    ask(10);
-  }, []);
+    if (!offline) ask(past?.rows ?? 10);
+  }, [offline]);
+  // "Show more" goes once it has brought more: if it had the keyboard, the first of the new rows takes it.
+  const further = useRef(null);
+  useEffect(() => {
+    if (past?.rows === 50 && document.activeElement === document.body)
+      further.current?.focus({ preventScroll: true });
+  }, [past?.rows]);
   const devices = new Map(snap.devices.map((device) => [device.id, device]));
   // A lamp's parts stop and start answering only with it: that is said once, as in its own History.
   const entries = past?.history.filter(
@@ -245,7 +253,7 @@ function Recent({ snap }) {
           const device = devices.get(entry.device);
           return (
             <ContainedListItem key={`${entry.at}-${n}`}>
-              <span className="row">
+              <span className="row" ref={n === 10 ? further : null} tabIndex={n === 10 ? -1 : undefined}>
                 <span className="what">
                   <span className="name">{device?.name ?? 'A removed device'}</span>
                   <span className="about">

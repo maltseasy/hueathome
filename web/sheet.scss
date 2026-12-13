@@ -16,6 +16,11 @@
   // A section's heading sits closer to what it heads than the controls do to each other.
   > section > h3.label {
     margin-block-end: calc(#{$spacing-05} - #{$spacing-06});
+    // "Switch off in" takes the keyboard from its Cancel button.
+    &:focus-visible {
+      outline: 2px solid $focus;
+      outline-offset: 2px;
+    }
   }
   // In the panel a choice is one field among others: its legend is a field's label, as a slider's is.
   .choice legend,

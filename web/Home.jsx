@@ -1,6 +1,6 @@
 import { Power, Settings as SettingsIcon } from '@carbon/icons-react';
 import { Button } from '@carbon/react';
-import { act, byName, clock, count, isLight, isLit, offTimers } from './api.js';
+import { act, byName, clock, count, isLight, isLit, offTimers, onlyLight } from './api.js';
 import { useHeld } from './controls.jsx';
 import './home.scss';
 import { doing } from './Humidifier.jsx';
@@ -38,7 +38,7 @@ function Room({ id, name, devices, presence, automations, open, picked }) {
   const sensors = devices.filter((device) => device.kind === 'sensor').sort(byName);
   const humidifiers = devices.filter((device) => device.kind === 'humidifier').sort(byName);
   const here = lights.filter((light) => light.reachable);
-  const only = id && (here.length === 1 ? here[0] : lights.length === 1 ? lights[0] : null);
+  const only = id && onlyLight(lights);
   const away = [...lights, ...humidifiers].filter((each) => !each.reachable && each !== only);
   const say = count(lights);
   // An off tile says "Off" at its top: under its name it then says which light it is, or how many.
