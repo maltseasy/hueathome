@@ -100,7 +100,7 @@
   display: grid;
   gap: $spacing-03;
   @include breakpoint(md) {
-    grid-template-columns: 8rem minmax(0, 1fr);
+    grid-template-columns: 9.5rem minmax(0, 1fr); // wide enough for a time on a 12-hour clock
     column-gap: $spacing-06;
   }
 }
@@ -117,6 +117,7 @@
 .timed-body .clock {
   @include type.type-style('heading-04');
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   @include breakpoint(md) {
     @include type.type-style('heading-05');
   }

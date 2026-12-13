@@ -10,10 +10,10 @@ import {
   Tile,
   Toggle,
 } from '@carbon/react';
-import { useId, useState } from 'react';
-import { call, duration, isLight, isLit, isPresence } from './api.js';
+import { useId, useRef, useState } from 'react';
+import { call, clock, count, duration, isLight, isLit, isPresence } from './api.js';
 import './automations.scss';
-import { Choice, Confirm, Level, Sheet } from './controls.jsx';
+import { Choice, Confirm, Level, Live, Sheet, useHeld } from './controls.jsx';
 import { MODES, ModeLevel, ModeSwitch } from './Humidifier.jsx';
 import { cx } from './look.jsx';
 import { Presence, Seen, useNow } from './Sensor.jsx';
@@ -47,24 +47,24 @@ function daysText(days = DAYS) {
   return set.split(',').map(titled).join(', ');
 }
 
-/** "today 23:30", "tomorrow 07:00", "Mon 07:00". */
+/** "today 23:30", "tomorrow 07:00", "Mon 07:00", with the time as this device writes it. */
 function whenNext(iso) {
   const at = new Date(iso);
   const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
-  const time = at.toTimeString().slice(0, 5);
+  const time = clock(at);
   if (days === 0) return `today ${time}`;
   if (days === 1) return `tomorrow ${time}`;
   return `${at.toLocaleDateString([], { weekday: 'short' })} ${time}`;
 }
 
-/** What one step does: "Office on · 60 % · fades in 15 min". */
+/** What one step does: "Office on · 60% · fades over 15 min". */
 function doesText(snap, { group, device, set }) {
   const it =
     group === 'all'
       ? { name: 'All lights' }
       : snap[group ? 'groups' : 'devices'].find((each) => each.id === (group ?? device));
   const words = [`${it?.name ?? 'A removed light'} ${set.on === false ? 'off' : 'on'}`];
-  if (set.on !== false && set.brightness) words.push(`${set.brightness} %`);
+  if (set.on !== false && set.brightness) words.push(`${set.brightness}%`);
   const mode = MODES.find((each) => each.value === set.mode)?.label;
   if (mode) words.push(set.mist ? `${mode} · mist ${set.mist}` : `${mode} to ${set.targetHumidity}%`);
   if (set.transitionMs) words.push(`fades over ${duration(set.transitionMs)}`);
@@ -116,7 +116,7 @@ function Ways({ label, data, value, onChange }) {
 }
 
 /** A new automation or a saved one in the panel, every choice in view, Save at its foot. */
-function Form({ snap, automation, opened, onClose }) {
+function Form({ snap, automation, opened, onClose, from }) {
   const id = useId();
   const [form, setForm] = useState(() => formOf(automation));
   const put = (key) => (value) => {
@@ -136,9 +136,14 @@ function Form({ snap, automation, opened, onClose }) {
   const timer = form.kind === 'Timer';
   const on = form.what === 'Switch on';
   const target = [...places, ...lights, ...humidifiers].find((each) => each.value === form.target)?.label; // none: removed meanwhile
-  const kept = timer && !form.minutes && automation?.when.at; // a timer whose time stays
-  const named = `${target} ${on ? 'on' : 'off'} ${timer ? (kept ? 'later' : `in ${duration(form.minutes * 60000)}`) : `at ${form.time}`}`;
-  const ready = target && (timer ? form.minutes || kept : form.days.length > 0);
+  const timed = /^\d\d:\d\d$/.test(form.time); // a whole time: the field is empty until it is one
+  const kept = timer && !form.minutes && Date.parse(automation?.when.at) > Date.now(); // its time stays
+  // The name it gets if it is given none: no countdown, which would be wrong a minute later, and no time
+  // where it does not fit in a name's 32 characters (the row shows it anyway).
+  const does = `${target} ${on ? 'on' : 'off'}`;
+  const at = !timer && timed ? ` at ${clock(form.time)}` : '';
+  const named = (does.length + at.length > 32 ? does : does + at).slice(0, 32);
+  const ready = target && (timer ? form.minutes || kept : timed && form.days.length > 0);
   async function save() {
     const [type, id] = form.target.split(':');
     const fade = Number(form.fadeMin) ? { transitionMs: form.fadeMin * 60000 } : {};
@@ -152,7 +157,7 @@ function Form({ snap, automation, opened, onClose }) {
     const when = timer
       ? form.minutes && { inMs: form.minutes * 60000 }
       : { time: form.time, ...(days.length < 7 && { days }) };
-    const body = { name: (form.name.trim() || named).slice(0, 32), actions: [{ [type]: id, set }] };
+    const body = { name: form.name.trim() || named, actions: [{ [type]: id, set }] };
     if (when) body.when = when;
     const saved = automation
       ? await call('PATCH', `/automations/${automation.id}`, body)
@@ -161,6 +166,7 @@ function Form({ snap, automation, opened, onClose }) {
   }
   return (
     <Sheet
+      from={from}
       opened={opened}
       onClose={onClose}
       title={automation ? automation.name : 'New automation'}
@@ -240,7 +246,7 @@ function Form({ snap, automation, opened, onClose }) {
           {on && !humid && (
             <Level
               label="Brightness"
-              hint={(value) => `${value} %`}
+              hint={(value) => `${value}%`}
               min={1}
               max={100}
               value={form.brightness}
@@ -281,12 +287,12 @@ function Form({ snap, automation, opened, onClose }) {
 
 /** The panel for one automation, or a new one. Made through the API with more than the form can show, it says
  *  what it does and offers Delete only: the form would lose the rest. */
-function Editor({ snap, automation, opened, onClose }) {
+function Editor({ snap, automation, ...panel }) {
   const [was] = useState(automation); // still shown while the panel closes on one just deleted
   const it = automation ?? was;
-  if (!it || simple(it)) return <Form snap={snap} automation={it} opened={opened} onClose={onClose} />;
+  if (!it || simple(it)) return <Form snap={snap} automation={it} {...panel} />;
   return (
-    <Sheet opened={opened} onClose={onClose} title={it.name}>
+    <Sheet {...panel} title={it.name}>
       <div className="panel-body editor">
         <section>
           <p>{it.actions.map((action) => doesText(snap, action)).join('; ')}</p>
@@ -295,21 +301,39 @@ function Editor({ snap, automation, opened, onClose }) {
           </p>
         </section>
         <section>
-          <Confirm onConfirm={() => call('DELETE', `/automations/${it.id}`).then(onClose)}>Delete</Confirm>
+          <Confirm onConfirm={() => call('DELETE', `/automations/${it.id}`).then(panel.onClose)}>
+            Delete
+          </Confirm>
         </section>
       </div>
     </Sheet>
   );
 }
 
+/** The time of day a row shows, to put the rows in order by; one that no longer runs comes last. */
+const timeOfDay = ({ when }) =>
+  when.at ? new Date(when.at).toTimeString().slice(0, 5) : (when.time ?? '99');
+
 /** One automation on a line: when (large), on which days, what it does, when next, and its toggle. */
 function Row({ snap, automation, onOpen }) {
   const { when, enabled, nextRunAt, actions } = automation;
   const now = useNow(Boolean(when.at), 30_000);
   const due = when.at && Date.parse(when.at) - now;
+  const [run, hold, sent] = useHeld(enabled);
+  const toggle = (checked) => {
+    hold(checked);
+    sent(call('PATCH', `/automations/${automation.id}`, { enabled: checked }));
+  };
+  const next = () => {
+    if (!when.time && !when.at) return 'No longer runs';
+    if (when.at && due <= 0) return 'Time passed';
+    if (!run) return 'Paused';
+    if (when.at) return `In ${duration(Math.max(due, 60000))}`;
+    return nextRunAt && `Next: ${whenNext(nextRunAt)}`;
+  };
   return (
     <ContainedListItem
-      className={cx('timed', !enabled && 'off')}
+      className={cx('timed', !run && 'off')}
       onClick={onOpen}
       action={
         <Toggle
@@ -317,16 +341,14 @@ function Row({ snap, automation, onOpen }) {
           size="sm"
           hideLabel
           labelText={`Run ${automation.name}`}
-          toggled={enabled}
-          onToggle={(checked) => call('PATCH', `/automations/${automation.id}`, { enabled: checked })}
+          toggled={run}
+          onToggle={toggle}
         />
       }
     >
       <span className="timed-body">
         <span className="when">
-          <span className="clock">
-            {when.at ? new Date(when.at).toTimeString().slice(0, 5) : (when.time ?? '–')}
-          </span>
+          <span className="clock">{when.at || when.time ? clock(when.at ?? when.time) : '–'}</span>
           {when.at ? (
             <span className="once">Once</span>
           ) : (
@@ -342,15 +364,7 @@ function Row({ snap, automation, onOpen }) {
         <span className="what">
           <span className="name">{automation.name}</span>
           <span className="does">{actions.map((action) => doesText(snap, action)).join('; ')}</span>
-          <span className="helper">
-            {!when.time && !when.at
-              ? 'No longer runs'
-              : !enabled
-                ? 'Paused'
-                : when.at
-                  ? `In ${duration(Math.max(due, 60000))}`
-                  : nextRunAt && `Next ${whenNext(nextRunAt)}`}
-          </span>
+          <span className="helper">{next()}</span>
         </span>
       </span>
     </ContainedListItem>
@@ -361,20 +375,15 @@ function Row({ snap, automation, onOpen }) {
 function Watched({ snap, room }) {
   const sensor = snap.devices.find((device) => isPresence(device) && room.deviceIds.includes(device.id));
   const lights = snap.devices.filter((device) => room.deviceIds.includes(device.id) && isLight(device));
-  const on = lights.filter(isLit).length;
   const someone = sensor.reachable && sensor.state.occupied === true;
   return (
     <Tile className="watched">
       <div className="head">
         <h3>{room.name}</h3>
         <span className={cx('status', someone && 'ok', !sensor.reachable && 'error')}>
-          <Seen sensor={sensor} offAfterMs={on > 0 && room.presence?.offAfterMs} />
+          <Seen sensor={sensor} offAfterMs={lights.some(isLit) && room.presence?.offAfterMs} />
         </span>
-        <p>
-          {lights.length
-            ? `${lights.map((light) => light.name).join(', ')} · ${on ? `${on} on` : 'all off'}`
-            : 'No lights'}
-        </p>
+        <p>{[lights.map((light) => light.name).join(', '), count(lights)].filter(Boolean).join(' · ')}</p>
       </div>
       <Layer className="rule">
         <Presence key={room.id} room={room} />
@@ -387,7 +396,11 @@ function Watched({ snap, room }) {
 export function Automations({ snap }) {
   // What the panel is about ('new' or an automation's id), kept while it closes; `n`: a fresh form each time.
   const [panel, setPanel] = useState({ id: null, open: false, n: 0 });
-  const edit = (id) => setPanel(({ n }) => ({ id, open: true, n: n + 1 }));
+  const opener = useRef(null); // the button that opened it, for the keyboard to go back to
+  const edit = (id) => {
+    opener.current = document.activeElement;
+    setPanel(({ n }) => ({ id, open: true, n: n + 1 }));
+  };
   const close = () => setPanel((old) => ({ ...old, open: false }));
   const automation = snap.automations.find(({ id }) => id === panel.id);
   const watched = snap.groups.filter((room) =>
@@ -400,41 +413,46 @@ export function Automations({ snap }) {
   );
   return (
     <div className="narrow automations">
-      <div className="page-head">
-        <h1>Automations</h1>
-        {add('primary')}
-      </div>
-      {watched.length > 0 && (
-        <>
-          <div className="section-head">
-            <h2>Rooms that follow a sensor</h2>
-          </div>
-          <div className="watching">
-            {watched.map((room) => (
-              <Watched key={room.id} snap={snap} room={room} />
-            ))}
-          </div>
-        </>
-      )}
-      <div className="section-head">
-        <h2>At a time</h2>
-      </div>
-      {snap.automations.length > 0 ? (
-        <ContainedList className="timed-list" kind="on-page">
-          {snap.automations.map((each) => (
-            <Row key={each.id} snap={snap} automation={each} onOpen={() => edit(each.id)} />
-          ))}
-        </ContainedList>
-      ) : (
-        <Tile className="none">
-          <p>Nothing runs at a set time yet. Switch lights on or off at a time of day, or after a timer.</p>
-          {add('tertiary')}
-        </Tile>
-      )}
+      <Live>
+        <div className="page-head">
+          <h1>Automations</h1>
+          {add('primary')}
+        </div>
+        {watched.length > 0 && (
+          <>
+            <div className="section-head">
+              <h2>Rooms that follow a sensor</h2>
+            </div>
+            <div className="watching">
+              {watched.map((room) => (
+                <Watched key={room.id} snap={snap} room={room} />
+              ))}
+            </div>
+          </>
+        )}
+        <div className="section-head">
+          <h2>At a time</h2>
+        </div>
+        {snap.automations.length > 0 ? (
+          <ContainedList className="timed-list" kind="on-page">
+            {snap.automations
+              .toSorted((a, b) => timeOfDay(a).localeCompare(timeOfDay(b)))
+              .map((each) => (
+                <Row key={each.id} snap={snap} automation={each} onOpen={() => edit(each.id)} />
+              ))}
+          </ContainedList>
+        ) : (
+          <Tile className="none">
+            <p>Nothing runs at a set time yet. Switch lights on or off at a time of day, or after a timer.</p>
+            {add('tertiary')}
+          </Tile>
+        )}
+      </Live>
       <Editor
         key={panel.n}
         snap={snap}
         automation={automation}
+        from={opener}
         opened={panel.open && (panel.id === 'new' || Boolean(automation))}
         onClose={close}
       />
