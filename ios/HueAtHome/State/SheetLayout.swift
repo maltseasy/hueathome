@@ -43,8 +43,6 @@ struct ControlsModel: Identifiable, Equatable {
     var hasRing: Bool { !segments.isEmpty }
     /// White and Colour are both offered.
     var picksMode: Bool { warmth != nil && canColor }
-    /// Whether anything is there to set at all.
-    var isEmpty: Bool { brightness == nil && warmth == nil && !canColor && effects.isEmpty && speed == nil }
 }
 
 /// Everything the sheet shows for a light, a sensor, a humidifier, a room or every light (`LightSheet` in
@@ -117,8 +115,8 @@ enum SheetLayout {
         let integration = snapshot.integrations.first { $0.id == device?.integration }
         let via = integration?.name
         let own = controls(for: target, name: sensor ? "Night light" : nil)
-        // A night light that only switches still has its switch (`Controls` in web/LightSheet.jsx).
-        let switches = own.name != nil && target.capabilities["on"].isWritable
+        // Whatever can be set has at least its switch (`Body` in web/LightSheet.jsx); a humidifier has its own.
+        let settable = device?.isHumidifier != true && target.capabilities.values.contains(where: \.isWritable)
         let parts = target.reachable ? target.parts.map { part in
             controls(for: resolvedPart(part, lamp: target), name: Words.partName(part, of: target.name))
         } : []
@@ -150,7 +148,7 @@ enum SheetLayout {
             // Only what a connection that is not working says: else its note is about something else.
             trouble: device != nil && !target.reachable && integration?.status != "ok"
                 ? integration?.message.flatMap { $0.isEmpty ? nil : $0 } : nil,
-            controls: target.reachable && (!own.isEmpty || switches) ? [main] + parts + after : parts,
+            controls: target.reachable && settable ? [main] + parts + after : parts,
             presence: (device?.isPresence == true || target.group != nil) && watched ? room : nil,
             room: target.group,
             device: device,

@@ -45,6 +45,14 @@ struct SheetLayoutTests {
         #expect(controls.opensOnWhite && !controls.canColor && !controls.picksMode)
     }
 
+    /// A plug, a switch or a board that does not dim has nothing but its switch: the panel must hold it.
+    @Test func aLightThatOnlySwitchesHasItsSwitchInItsPanel() throws {
+        let plug = try sheet(.device("p"), [.plug("p")])
+        #expect(plug.controls.map(\.name) == [nil] && plug.controls.first?.showsPower == true)
+        let room = try sheet(.group("r"), [.plug("p", on: true)], [.room("r", "Utility", ["p"])])
+        #expect(room.controls.map(\.name) == [nil] && room.controls.first?.isOn == true)
+    }
+
     @Test func aValueTheServerOnlyReportsIsNoControl() throws {
         let readOnly = Device.light("a", color: "#ff0000", colorWritable: false)
         let controls = try #require(try sheet(.device("a"), [readOnly]).controls.first)
