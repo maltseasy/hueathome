@@ -109,7 +109,7 @@ struct SettingsScreen: View {
                     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
             }
             VStack(alignment: .leading, spacing: Theme.s05) {
-                ConfirmButton(title: "Use another server") { settings.forget() }
+                ConfirmButton(title: "Use another server") { settings.askAgain() }
                     .accessibilityIdentifier("forget-server")
                 Text("Installed with a free Apple Account, the app stops opening after 7 days. Run it from Xcode again to renew it.")
                     .type(.label01)

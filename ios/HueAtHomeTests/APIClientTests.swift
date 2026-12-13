@@ -103,16 +103,33 @@ struct AppSettingsTests {
         return defaults
     }
 
-    @Test func theAddressIsKeptBetweenLaunchesAndCanBeForgotten() throws {
+    @Test func theAddressIsKeptBetweenLaunches() throws {
         let defaults = try emptyDefaults()
         #expect(AppSettings(defaults: defaults).address == nil)
 
         let address = try #require(ServerAddress(typed: "mac-mini"))
         AppSettings(defaults: defaults).use(address)
         #expect(AppSettings(defaults: defaults).address?.text == "http://mac-mini:8787")
+    }
 
-        AppSettings(defaults: defaults).forget()
-        #expect(AppSettings(defaults: defaults).address == nil)
+    /// Asking for another server must not leave the phone with none: away from home the new one may not answer.
+    @Test func askingForAnotherServerKeepsTheOneInUseUntilAnotherHasAnswered() throws {
+        let defaults = try emptyDefaults()
+        let address = try #require(ServerAddress(typed: "mac-mini"))
+        let settings = AppSettings(defaults: defaults)
+        settings.use(address)
+
+        settings.askAgain()
+        #expect(settings.address == nil && settings.previous == address)
+        #expect(AppSettings(defaults: defaults).address == address)
+
+        settings.goBack()
+        #expect(settings.address == address && settings.previous == nil)
+
+        settings.askAgain()
+        settings.use(try #require(ServerAddress(typed: "bigrig")))
+        #expect(AppSettings(defaults: defaults).address?.text == "http://bigrig:8787")
+        #expect(settings.previous == nil)
     }
 
     @Test func aStoredAddressThatNoLongerReadsIsTreatedAsNone() throws {
@@ -127,6 +144,17 @@ struct AppSettingsTests {
         let found = try await AddressCheck.find(" mac-mini ", transport: server.transport)
         #expect(found.text == "http://mac-mini:8787")
         #expect(server.paths == ["GET /api/v1/home"])
+    }
+
+    @Test func aPublicNameIsAskedOverHttpsFirstAndThenPlainly() async throws {
+        let server = StubServer()
+        server.answer(#"{"version":"0.1.0"}"#)
+        #expect(try await AddressCheck.find("lights.example.com", transport: server.transport).text == "https://lights.example.com")
+
+        server.answer("Not found", status: 404)
+        server.answer(#"{"version":"0.1.0"}"#)
+        let plain = try await AddressCheck.find("lights.example.com", transport: server.transport)
+        #expect(plain.text == "http://lights.example.com:8787")
     }
 
     @Test func textThatIsNotAnAddressIsRefusedWithoutAsking() async {
@@ -150,9 +178,12 @@ struct AppSettingsTests {
 
     @Test func theServersRefusalOfAnAddressIsShownAsItIs() async {
         let server = StubServer()
-        server.answer(
-            #"{"error":{"code":"forbidden","message":"This address is not allowed. Use the Mac's name or IP address."}}"#,
-            status: 403)
+        // Asked over HTTPS and then plainly, as the name has a dot: refused both times.
+        for _ in 0..<2 {
+            server.answer(
+                #"{"error":{"code":"forbidden","message":"This address is not allowed. Use the Mac's name or IP address."}}"#,
+                status: 403)
+        }
         do {
             _ = try await AddressCheck.find("mac-mini.example.com", transport: server.transport)
             Issue.record("Expected the check to fail")

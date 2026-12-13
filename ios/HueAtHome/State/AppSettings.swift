@@ -8,7 +8,8 @@ final class AppSettings {
     static let addressKey = "serverAddress"
 
     private(set) var address: ServerAddress?
-    /// The one just forgotten: the question starts from it, so a slip is mended rather than retyped.
+    /// The server left by "Use another server": it stays saved, and can be gone back to, until another one has
+    /// answered. The question starts from it, so a slip is mended rather than retyped.
     private(set) var previous: ServerAddress?
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -19,13 +20,19 @@ final class AppSettings {
 
     func use(_ address: ServerAddress) {
         self.address = address
+        previous = nil
         defaults.set(address.text, forKey: Self.addressKey)
     }
 
-    func forget() {
+    /// Asks where the server is, without forgetting the one in use: only an address that answers replaces it.
+    func askAgain() {
         previous = address
         address = nil
-        defaults.removeObject(forKey: Self.addressKey)
+    }
+
+    /// Back to the server that was left, without asking it first: it was the one in use.
+    func goBack() {
+        if let previous { use(previous) }
     }
 }
 
@@ -34,19 +41,30 @@ enum AddressCheck {
     /// A wrong address should say so quickly, not after the usual wait for a slow light.
     static let timeout: TimeInterval = 5
 
-    /// The address when a hueathome server answers there. Throws with text that says what to do.
+    /// The address when a hueathome server answers there: each thing the text may mean is tried in turn
+    /// (`ServerAddress.candidates`). Throws with text that says what to do.
     static func find(_ typed: String, transport: @escaping Transport = APIClient.urlSession()) async throws -> ServerAddress {
-        guard let address = ServerAddress(typed: typed) else {
+        let candidates = ServerAddress.candidates(typed: typed)
+        guard let first = candidates.first else {
             throw ServerError(
                 code: "bad_address", message: "That is not an address. Type the Mac's Tailscale name, such as mac-mini.")
         }
-        do {
-            _ = try await APIClient(address: address, transport: transport).home(timeout: timeout)
-        } catch let error as ServerError where error == .noAnswer {
-            throw ServerError(
-                code: error.code,
-                message: "No answer from \(address.text). Check that Tailscale is on and the server is running.")
+        // What something that did answer said, which tells more than silence does.
+        var refused: Error?
+        for address in candidates {
+            do {
+                _ = try await APIClient(address: address, transport: transport).home(timeout: timeout)
+                return address
+            } catch let error as ServerError where error == .noAnswer {
+                continue
+            } catch let error as ServerError {
+                refused = refused ?? error
+            }
         }
-        return address
+        if let refused { throw refused }
+        let tried = candidates.count == 1 ? first.text : typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        throw ServerError(
+            code: ServerError.noAnswer.code,
+            message: "No answer from \(tried). Check that Tailscale is on and the server is running.")
     }
 }

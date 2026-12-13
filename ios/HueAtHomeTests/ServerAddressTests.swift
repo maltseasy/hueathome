@@ -18,6 +18,21 @@ struct ServerAddressTests {
         #expect(ServerAddress(typed: typed)?.text == expected)
     }
 
+    @Test(arguments: [
+        ("lights.example.com", ["https://lights.example.com", "http://lights.example.com:8787"]),
+        ("lights.example.com:8443", ["https://lights.example.com:8443", "http://lights.example.com:8443"]),
+        ("mac-mini", ["http://mac-mini:8787"]),
+        ("mac-mini.local", ["http://mac-mini.local:8787"]),
+        ("mac-mini.example-tailnet.ts.net", ["http://mac-mini.example-tailnet.ts.net:8787"]),
+        ("100.101.102.103", ["http://100.101.102.103:8787"]),
+        ("[fd7a:115c:a1e0::1]", ["http://[fd7a:115c:a1e0::1]:8787"]),
+        ("http://lights.example.com", ["http://lights.example.com:8787"]),
+        ("mac mini", []),
+    ])
+    func aPublicNameIsTriedOverHttpsFirst(typed: String, expected: [String]) {
+        #expect(ServerAddress.candidates(typed: typed).map(\.text) == expected)
+    }
+
     @Test func anHttpsAddressKeepsItsOwnPort() {
         #expect(ServerAddress(typed: "https://mac-mini.example-tailnet.ts.net")?.text == "https://mac-mini.example-tailnet.ts.net")
         #expect(ServerAddress(typed: "https://mac-mini.example-tailnet.ts.net:8443/")?.text == "https://mac-mini.example-tailnet.ts.net:8443")

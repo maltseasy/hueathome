@@ -30,6 +30,13 @@ struct SetupScreen: View {
                     Button(checking ? "Connecting…" : "Connect", action: connect)
                         .buttonStyle(.carbon(.primary, size: .large, fill: true))
                         .disabled(checking)
+                    // Nothing was forgotten: the server left is one tap away.
+                    if let previous = settings.previous {
+                        Button("Back to \(previous.short)") { settings.goBack() }
+                            .buttonStyle(.carbon(.ghost, fill: true))
+                            .disabled(checking)
+                            .accessibilityIdentifier("back-to-server")
+                    }
                 }
                 .padding(.horizontal, Theme.pageMargin)
                 .padding(.top, Self.topSpace)
