@@ -75,7 +75,7 @@ struct SensorLayoutTests {
         aranet.state.merge(["humidity": 29, "pressure": 1004.2, "battery": 52]) { _, new in new }
         let readings = SensorLayout.readings(of: aranet, locale: Locale(identifier: "en_GB"))
         #expect(readings.map(\.key) == ["co2", "temperature", "humidity", "pressure", "battery"])
-        #expect(readings.map(\.value) == ["520 ppm", "22 °C", "29 %", "1,004 hPa", "52 %"])
+        #expect(readings.map(\.value) == ["520 ppm", "22 °C", "29%", "1,004 hPa", "52%"])
         #expect(SensorLayout.listed(of: aranet).map(\.key) == ["temperature", "humidity", "pressure", "battery"])
         #expect(SensorLayout.headline(aranet) == "CO₂ 520 ppm")
     }

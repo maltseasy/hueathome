@@ -112,7 +112,7 @@ enum SensorLayout {
                 else { return nil }
                 // Rounded as the page rounds, halves up also below zero; then grouped as the phone groups.
                 let value = Words.whole(Int((number + 0.5).rounded(.down)), locale: locale)
-                return Reading(key: key, label: label(key, capability), value: value + (capability.unit.map { " \($0)" } ?? ""))
+                return Reading(key: key, label: label(key, capability), value: Words.measure(value, capability.unit))
             }
             .sorted { precedes(($0.key, $0.label), ($1.key, $1.label)) }
     }

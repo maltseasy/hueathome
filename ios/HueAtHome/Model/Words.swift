@@ -24,6 +24,12 @@ enum Words {
         capitalised(part.name.replacingOccurrences(of: lamp + " ", with: ""))
     }
 
+    /// A value with its unit: "70%", "2700 K".
+    static func measure(_ value: String, _ unit: String?) -> String {
+        guard let unit else { return value }
+        return unit == "%" ? value + unit : "\(value) \(unit)"
+    }
+
     /// "1 light", "3 lights".
     static func plural(_ count: Int, _ word: String) -> String { "\(count) \(word)\(count == 1 ? "" : "s")" }
 

@@ -10,11 +10,7 @@ struct NumberField: Equatable {
     var unit: String?
 
     /// "70%", "2700 K", "40"; nothing while there is no value.
-    var text: String {
-        guard let value else { return "" }
-        guard let unit else { return "\(value)" }
-        return unit == "%" ? "\(value)%" : "\(value) \(unit)"
-    }
+    var text: String { value.map { Words.measure("\($0)", unit) } ?? "" }
 }
 
 /// A control for each thing a light, a part of a lamp or a room can do (`Controls` in

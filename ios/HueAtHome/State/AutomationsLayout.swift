@@ -128,7 +128,7 @@ enum AutomationsLayout {
         }
     }
 
-    /// What one step does: "Office on · 60 % · fades over 15 min", "Humidifier on · Auto to 50%".
+    /// What one step does: "Office on · 60% · fades over 15 min", "Humidifier on · Auto to 50%".
     static func doesText(_ step: AutomationStep, in snapshot: Snapshot) -> String {
         let name: String?
         if step.group == "all" {
