@@ -128,7 +128,7 @@ struct AutomationSheet: View {
                         if form.on && humid { humidifier }
                         if form.on && !humid {
                             Level(
-                                label: "Brightness", hint: "\(form.brightness) %", value: form.brightness, range: 1...100,
+                                label: "Brightness", hint: "\(form.brightness)%", value: form.brightness, range: 1...100,
                                 spokenName: "Brightness"
                             ) { form.brightness = $0 }
                         }
@@ -178,7 +178,8 @@ struct AutomationSheet: View {
     @ViewBuilder private func when(_ saved: Automation?) -> some View {
         if form.timer {
             Choice(
-                label: form.kept ? "Rings at \(AutomationsLayout.whenNext(form.rings ?? "")), or in" : "In",
+                label: form.passed() ? "Time passed. Ring in"
+                    : form.kept ? "Rings at \(AutomationsLayout.whenNext(form.rings ?? "")), or in" : "In",
                 options: AutomationsLayout.timers.map {
                     ChoiceOption(value: String($0), label: AutomationsLayout.timerLabel($0))
                 },

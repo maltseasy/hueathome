@@ -124,7 +124,7 @@ enum SheetLayout {
         return SheetModel(
             ref: target.ref,
             title: target.name,
-            about: device.map { $0.model ?? via ?? "" } ?? groupAbout(target),
+            about: device.map { $0.model ?? via ?? "" } ?? HomeLayout.said(target.members),
             isSensor: sensor,
             reachable: target.reachable,
             isOn: target.state.on,
@@ -140,12 +140,6 @@ enum SheetLayout {
             inRoom: device.flatMap { device in snapshot.groups.first { $0.deviceIds.contains(device.id) }?.id },
             aboutRows: device.map { about($0, via: via) } ?? [],
             removal: removal(for: target))
-    }
-
-    private static func groupAbout(_ target: ResolvedTarget) -> String {
-        let answering = target.members.filter(\.reachable)
-        guard !answering.isEmpty else { return "No light answers here" }
-        return "\(answering.filter(\.isLit).count) of \(answering.count) on"
     }
 
     /// A humidifier has none: it comes back with the next word from Dreo, and leaves by leaving the account.

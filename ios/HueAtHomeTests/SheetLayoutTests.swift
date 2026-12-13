@@ -239,7 +239,7 @@ struct SheetLayoutTests {
 
     @Test func aRoomWhoseLightsAllAreAwayIsOfferedNothing() throws {
         let model = try sheet(.group("r"), [.light("a", reachable: false)], [.room("r", "Office", ["a"])])
-        #expect(model.about == "No light answers here" && !model.reachable && model.controls.isEmpty)
+        #expect(model.about == "Not answering" && !model.reachable && model.controls.isEmpty)
     }
 
     @Test func everyLightHasNoRoomSettingsNoPresenceAndNothingToRemove() throws {

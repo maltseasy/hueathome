@@ -50,7 +50,7 @@ struct AutomationsScreen: View {
                         .tile(padding: EdgeInsets(top: Theme.s06, leading: Theme.s05, bottom: Theme.s06, trailing: Theme.s05))
                     } else {
                         ListBlock {
-                            ForEach(snapshot.automations) { automation in
+                            ForEach(AutomationsLayout.ordered(snapshot.automations)) { automation in
                                 ScheduleRowView(store: store, snapshot: snapshot, automation: automation) {
                                     editing = .saved(automation.id)
                                 }

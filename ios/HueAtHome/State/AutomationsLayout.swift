@@ -11,7 +11,7 @@ struct AutomationStep: Equatable {
 struct WatchedRoom: Equatable, Identifiable {
     var room: LightGroup
     var sensor: Device
-    /// "Bedside left, Bedside right · 3 on", "Bedside left · all off", "No lights".
+    /// "Bedside left, Bedside right · All 2 on", "Bedside left · Off", "No lights yet".
     var detail: String
     /// How long the room waits before switching off, while a light in it is on: what the sensor counts down.
     var offAfterMs: Int?
@@ -30,7 +30,7 @@ struct ScheduleRow: Equatable, Identifiable {
     }
 
     var id: String
-    /// "23:30"; a timer's is when it rings.
+    /// "23:30", or "11:30 PM" where the phone tells time so; a timer's is when it rings.
     var clock: String
     /// Which days it runs on; nil for one that runs once.
     var days: [Day]?
@@ -38,7 +38,7 @@ struct ScheduleRow: Equatable, Identifiable {
     var name: String
     var does: String
     var enabled: Bool
-    /// "Next today 23:30", "In 9 min", "Paused", "No longer runs".
+    /// "Next: today 23:30", "In 9 min", "Time passed", "Paused", "No longer runs".
     var status: String?
 }
 
@@ -85,7 +85,7 @@ enum AutomationsLayout {
         -> String
     {
         guard let at = Moments.parse(iso) else { return "" }
-        let time = clock(at, calendar: calendar)
+        let time = Moments.clock(at, locale: locale, calendar: calendar)
         let apart =
             calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: at)).day ?? 0
         if apart == 0 { return "today \(time)" }
@@ -98,7 +98,12 @@ enum AutomationsLayout {
         return "\(style.string(from: at)) \(time)"
     }
 
-    /// "07:00" from a time of day, and back.
+    /// A time of day the server keeps as "23:30", written as the phone writes times.
+    static func time(_ clock: String, locale: Locale = .current, calendar: Calendar = .current) -> String {
+        Moments.clock(date(clock: clock, calendar: calendar), locale: locale, calendar: calendar)
+    }
+
+    /// "07:00" from a time of day, and back: as the server keeps one.
     static func clock(_ date: Date, calendar: Calendar = .current) -> String {
         let parts = calendar.dateComponents([.hour, .minute], from: date)
         return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
@@ -136,7 +141,7 @@ enum AutomationsLayout {
         let set = step.set
         let on = set["on"]?.boolValue != false
         var words = ["\(name ?? "A removed light") \(on ? "on" : "off")"]
-        if on, let brightness = set.brightness, brightness != 0 { words.append("\(brightness) %") }
+        if on, let brightness = set.brightness, brightness != 0 { words.append("\(brightness)%") }
         if let label = Humidifier.name(of: set.mode) {
             if let mist = set.mist, mist != 0 {
                 words.append("\(label) · mist \(mist)")
@@ -166,18 +171,32 @@ enum AutomationsLayout {
             let inside = snapshot.devices.filter { room.deviceIds.contains($0.id) }
             guard let sensor = inside.first(where: \.isPresence) else { return nil }
             let lights = inside.filter(\.isLight)
-            let on = lights.filter(\.isLit).count
             let names = lights.map(\.name).joined(separator: ", ")
             return WatchedRoom(
                 room: room, sensor: sensor,
-                detail: lights.isEmpty ? "No lights" : "\(names) · \(on > 0 ? "\(on) on" : "all off")",
-                offAfterMs: on > 0 ? room.presence?.offAfterMs : nil)
+                detail: lights.isEmpty ? HomeLayout.said(lights) : "\(names) · \(HomeLayout.said(lights))",
+                offAfterMs: lights.contains(where: \.isLit) ? room.presence?.offAfterMs : nil)
         }
     }
 
-    /// One automation as a row, in the server's order.
+    /// The automations in the order they are listed: by the time of day each row shows (a timer's is when it
+    /// rings), then by name. One that no longer runs has none, and comes last.
+    static func ordered(_ automations: [Automation], calendar: Calendar = .current) -> [Automation] {
+        func time(_ automation: Automation) -> String {
+            if let at = automation.when.at.flatMap(Moments.parse) { return clock(at, calendar: calendar) }
+            return automation.when.time ?? "~"
+        }
+        return automations.sorted { a, b in
+            let (one, other) = (time(a), time(b))
+            if one != other { return one < other }
+            return a.name.localizedStandardCompare(b.name) == .orderedAscending
+        }
+    }
+
+    /// One automation as a row.
     static func row(
-        _ automation: Automation, in snapshot: Snapshot, now: Date = .now, calendar: Calendar = .current
+        _ automation: Automation, in snapshot: Snapshot, now: Date = .now, calendar: Calendar = .current,
+        locale: Locale = .current
     ) -> ScheduleRow {
         let when = automation.when
         let at = when.at.flatMap(Moments.parse)
@@ -185,16 +204,19 @@ enum AutomationsLayout {
         var status: String?
         if !runs {
             status = "No longer runs"
+        } else if let at, at <= now {
+            status = "Time passed"
         } else if !automation.enabled {
             status = "Paused"
         } else if let at {
             status = "In \(Words.duration(ms: max(Int(at.timeIntervalSince(now) * 1000), 60_000)))"
         } else if let next = automation.nextRunAt, !next.isEmpty {
-            status = "Next \(whenNext(next, now: now, calendar: calendar))"
+            status = "Next: \(whenNext(next, now: now, calendar: calendar, locale: locale))"
         }
         return ScheduleRow(
             id: automation.id,
-            clock: at.map { clock($0, calendar: calendar) } ?? when.time ?? "–",
+            clock: at.map { Moments.clock($0, locale: locale, calendar: calendar) }
+                ?? when.time.map { time($0, locale: locale, calendar: calendar) } ?? "–",
             days: when.at == nil ? days.map { ScheduleRow.Day(name: $0, set: (when.days ?? days).contains($0)) } : nil,
             daysText: daysText(when.days),
             name: automation.name,
@@ -251,6 +273,11 @@ struct AutomationForm: Equatable {
     /// A timer whose time stays: saved, and no new length picked.
     var kept: Bool { timer && minutes == nil && rings != nil }
 
+    /// A kept time that has passed: the server refuses to save it, so a length has to be picked.
+    func passed(now: Date = .now) -> Bool {
+        kept && rings.flatMap(Moments.parse).map { $0 <= now } == true
+    }
+
     /// A place the automation can go: all lights, a room, one light or a humidifier.
     struct Place: Equatable, Identifiable {
         var value: String
@@ -281,32 +308,25 @@ struct AutomationForm: Equatable {
         places.contains { $0.value == target && $0.humidifier }
     }
 
-    /// Named after what it does, unless a name is typed: "Bedroom on at 07:00". Nil when the target
-    /// was removed meanwhile, or a timer has neither a length nor a time to keep.
-    func suggestedName(_ places: [Place]) -> String? {
+    /// Named after what it does, unless a name is typed: "Bedroom on at 07:00", and for a timer just
+    /// "Bedroom on", as a countdown in a name is soon wrong. Nil when the target was removed meanwhile, or a
+    /// timer has neither a length nor a time to keep.
+    func suggestedName(_ places: [Place], locale: Locale = .current, calendar: Calendar = .current) -> String? {
         guard let label = places.first(where: { $0.value == target })?.label else { return nil }
-        let when: String
-        if !timer {
-            when = "at \(time)"
-        } else if let minutes {
-            when = "in \(AutomationsLayout.timerLabel(minutes))"
-        } else if kept {
-            when = "later"
-        } else {
-            return nil
-        }
-        return "\(label) \(on ? "on" : "off") \(when)"
+        let does = "\(label) \(on ? "on" : "off")"
+        if !timer { return "\(does) at \(AutomationsLayout.time(time, locale: locale, calendar: calendar))" }
+        return minutes != nil || kept ? does : nil
     }
 
     /// Whether Save does anything.
-    func canSave(_ places: [Place]) -> Bool {
-        suggestedName(places) != nil && (timer || !days.isEmpty)
+    func canSave(_ places: [Place], now: Date = .now) -> Bool {
+        suggestedName(places) != nil && (timer ? !passed(now: now) : !days.isEmpty)
     }
 
     /// The body `POST /automations` and `PATCH /automations/{id}` take, or nil when the target is gone. A
     /// timer that keeps its time sends none, so the saved one stays.
-    func body(_ places: [Place]) -> JSONValue? {
-        guard let named = suggestedName(places) else { return nil }
+    func body(_ places: [Place], locale: Locale = .current, calendar: Calendar = .current) -> JSONValue? {
+        guard let named = suggestedName(places, locale: locale, calendar: calendar) else { return nil }
         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let chosen = NameField.limited(typed.isEmpty ? named : typed)
         var set: [String: JSONValue] = ["on": .bool(on)]

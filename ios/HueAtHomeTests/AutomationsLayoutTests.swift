@@ -46,18 +46,20 @@ struct AutomationsLayoutTests {
         #expect(next("2026-12-17T19:00:00.000Z") == "Thu 19:00")
     }
 
+    private let british = Locale(identifier: "en_GB")
+
     @Test func aRowSaysItsTimeItsDaysWhatItDoesAndWhenNext() {
         let snapshot = Snapshot(devices: [.light("a", name: "Desk")], groups: [.room("r", "Bedroom", ["a"])])
         let now = Moments.parse("2026-12-14T10:00:00.000Z")!
         func row(_ automation: Automation) -> ScheduleRow {
-            AutomationsLayout.row(automation, in: snapshot, now: now, calendar: utc)
+            AutomationsLayout.row(automation, in: snapshot, now: now, calendar: utc, locale: british)
         }
         let set: JSONValue = .object(["on": false])
         let nightly = Automation(
             id: "n", name: "Bedroom off at night", enabled: true, when: .init(time: "23:30"),
             actions: [.object(["group": "r", "set": set])], nextRunAt: "2026-12-14T23:30:00.000Z")
         #expect(row(nightly).clock == "23:30" && row(nightly).does == "Bedroom off")
-        #expect(row(nightly).status == "Next today 23:30" && row(nightly).days?.count == 7)
+        #expect(row(nightly).status == "Next: today 23:30" && row(nightly).days?.count == 7)
         var paused = nightly
         paused.enabled = false
         #expect(row(paused).status == "Paused")
@@ -69,9 +71,26 @@ struct AutomationsLayoutTests {
             id: "t", name: "Later", enabled: true, when: .init(at: "2026-12-14T10:09:00.000Z"),
             actions: [.object(["device": "a", "set": set])])
         #expect(row(timer).status == "In 9 min" && row(timer).days == nil && row(timer).clock == "10:09")
+        var soon = timer
+        soon.when = .init(at: "2026-12-14T10:00:30.000Z")
+        #expect(row(soon).status == "In 1 min")
         var late = timer
         late.when = .init(at: "2026-12-14T09:00:00.000Z")
-        #expect(row(late).status == "In 1 min")
+        #expect(row(late).status == "Time passed")
+        late.enabled = false
+        #expect(row(late).status == "Time passed")
+    }
+
+    @Test func rowsAreInTheOrderOfTheirTimesAndThenTheirNames() {
+        func at(_ name: String, _ when: Automation.When) -> Automation {
+            Automation(id: name, name: name, enabled: true, when: when)
+        }
+        let listed = AutomationsLayout.ordered(
+            [
+                at("Gone", .init()), at("Night", .init(time: "23:30")), at("Timer", .init(at: "2026-12-14T10:09:00.000Z")),
+                at("Wake", .init(time: "07:00")), at("Alarm", .init(time: "07:00")),
+            ], calendar: utc)
+        #expect(listed.map(\.name) == ["Alarm", "Wake", "Timer", "Night", "Gone"])
     }
 
     @Test func whatAStepDoesIsPutInWords() {
@@ -83,7 +102,7 @@ struct AutomationsLayoutTests {
                 AutomationStep(group: target["group"]?.stringValue, device: target["device"]?.stringValue, set: set),
                 in: snapshot)
         }
-        #expect(does(["group": "r"], ["on": true, "brightness": 60, "transitionMs": 900_000]) == "Office on · 60 % · fades over 15 min")
+        #expect(does(["group": "r"], ["on": true, "brightness": 60, "transitionMs": 900_000]) == "Office on · 60% · fades over 15 min")
         #expect(does(["group": "all"], ["on": false]) == "All lights off")
         #expect(does(["group": "gone"], ["on": true]) == "A removed light on")
         #expect(does(["device": "h"], ["on": true, "mode": "auto", "targetHumidity": 55]) == "Humidifier on · Auto to 55%")
@@ -115,8 +134,8 @@ struct AutomationsLayoutTests {
                     ]))
         }
         #expect(watched(lit: true).map(\.room.name) == ["Bedroom"])
-        #expect(watched(lit: true).first?.detail == "Bedside · 1 on" && watched(lit: true).first?.offAfterMs == 300_000)
-        #expect(watched(lit: false).first?.detail == "Bedside · all off" && watched(lit: false).first?.offAfterMs == nil)
+        #expect(watched(lit: true).first?.detail == "Bedside · On" && watched(lit: true).first?.offAfterMs == 300_000)
+        #expect(watched(lit: false).first?.detail == "Bedside · Off" && watched(lit: false).first?.offAfterMs == nil)
     }
 
     @Test func aWatchedRoomWithNoLightSaysSoAndNothingElse() {
@@ -124,7 +143,7 @@ struct AutomationsLayoutTests {
             Snapshot(
                 devices: [.sensor("s", name: "Sensor"), .humidifier("h")],
                 groups: [.room("r", "Bath", ["s", "h"], presence: Presence(on: true, offAfterMs: 300_000))]))
-        #expect(watched.first?.detail == "No lights" && watched.first?.offAfterMs == nil)
+        #expect(watched.first?.detail == "No lights yet" && watched.first?.offAfterMs == nil)
     }
 
     @Test func aTimeOfDayRoundTripsThroughTheWheel() {
@@ -151,16 +170,17 @@ struct AutomationsLayoutTests {
 
     @Test func aNewAutomationIsNamedAfterWhatItDoesUnlessANameIsTyped() {
         var form = AutomationForm()
-        #expect(form.suggestedName(places) == "All lights on at 07:00")
+        #expect(form.suggestedName(places, locale: british) == "All lights on at 07:00")
         form.target = "group:r"
         form.on = false
         form.timer = true
         form.minutes = 60
-        #expect(form.suggestedName(places) == "Bedroom off in 1 hour")
+        // No countdown in a timer's name: it would be wrong a minute later.
+        #expect(form.suggestedName(places, locale: british) == "Bedroom off")
     }
 
     @Test func aTimeEveryDaySendsNoDays() throws {
-        let body = try fields(AutomationForm().body(places))
+        let body = try fields(AutomationForm().body(places, locale: british))
         #expect(body["name"] == "All lights on at 07:00")
         #expect(body["when"] == .object(["time": "07:00"]))
         #expect(body["actions"] == .array([.object(["group": "all", "set": .object(["on": true, "brightness": 100])])]))
@@ -200,7 +220,7 @@ struct AutomationsLayoutTests {
         #expect(sent == .string(String(typed.prefix(NameField.longest))))
         #expect(NameField.longest == 32 && typed.count > 32)
         form.name = "   "
-        #expect(try fields(form.body(places))["name"] == "All lights on at 07:00")
+        #expect(try fields(form.body(places, locale: british))["name"] == "All lights on at 07:00")
     }
 
     @Test func aNameIsCutToTheServersLimitCountedInCodePointsNotInCharacters() throws {
@@ -224,7 +244,7 @@ struct AutomationsLayoutTests {
         let all = places + [AutomationForm.Place(value: "device:h", label: "Humidifier", humidifier: true)]
         var form = AutomationForm()
         form.target = "device:h"
-        #expect(form.isHumidifier(all) && form.suggestedName(all) == "Humidifier on at 07:00")
+        #expect(form.isHumidifier(all) && form.suggestedName(all, locale: british) == "Humidifier on at 07:00")
         // Sleep, the default, keeps a humidity; no brightness or fade goes with it.
         form.fadeMs = 300_000
         #expect(
@@ -249,7 +269,10 @@ struct AutomationsLayoutTests {
         #expect(form.target == "group:r" && form.on && form.brightness == 30 && form.fadeMs == 60_000)
         #expect(form.suggestedName([]) == nil)
         let rooms = places + [AutomationForm.Place(value: "group:r", label: "Bedroom")]
-        #expect(form.suggestedName(rooms) == "Bedroom on later" && form.canSave(rooms))
+        let before = Moments.parse("2026-12-14T10:00:00.000Z")!
+        #expect(form.suggestedName(rooms) == "Bedroom on" && form.canSave(rooms, now: before))
+        // The server refuses a time that has passed, so it has to be given a new one.
+        #expect(!form.canSave(rooms, now: before.addingTimeInterval(3600)))
         // Kept: no `when` is sent, so the server's time stays; a typed name is still sent.
         form.name = "Dim later"
         let body = try fields(form.body(rooms))

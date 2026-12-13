@@ -4,8 +4,8 @@ import Foundation
 struct GroupState: Equatable {
     /// On when any member is lit.
     var on = false
-    /// The mean brightness of the members that are lit, or of every member while none is: what
-    /// switching the group on brings back.
+    /// The mean brightness of the members that are lit (one without a brightness counts as 100, as on its
+    /// tile), or of every member while none is: what switching the group on brings back.
     var brightness: Int?
     /// The colour or white of the first member that is lit.
     var color: String?
@@ -68,7 +68,7 @@ enum Targets {
         let lit = members.filter(\.isLit)
         let source = lit.isEmpty ? members : lit
         let first = source.first { $0.state.color != nil || $0.state.kelvin != nil } ?? source.first
-        let levels = mean(source.compactMap(\.state.brightness)) ?? mean(members.compactMap(\.state.brightness))
+        let levels = mean(lit.isEmpty ? members.compactMap(\.state.brightness) : lit.map { $0.state.brightness ?? 100 })
         let effects = source.compactMap(\.state.effect)
         return GroupState(
             on: !lit.isEmpty,

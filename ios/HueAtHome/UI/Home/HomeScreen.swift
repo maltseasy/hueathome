@@ -5,6 +5,8 @@ struct HomeScreen: View {
     let store: LiveStore
     /// The way back to the question of where the server is, while it has never answered.
     var onForget: () -> Void
+    /// Where lights are connected, offered while there are none.
+    var onSettings: () -> Void
 
     @Environment(\.openSheet) private var open
 
@@ -81,7 +83,7 @@ struct HomeScreen: View {
     }
 
     @ViewBuilder private func actions(_ model: HomeModel?) -> some View {
-        if let model {
+        if let model, model.hasLights {
             HStack(spacing: Theme.s03) {
                 Button(model.summary) { open(.all) }
                     .buttonStyle(.carbon(.ghost))
@@ -100,13 +102,17 @@ struct HomeScreen: View {
     }
 
     @ViewBuilder private func content(_ model: HomeModel) -> some View {
-        if model.hasNoLights {
-            Text("No lights yet. Add a bridge or a device in Settings.")
-                .type(.bodyCompact02)
-                .foregroundStyle(Theme.textSecondary.color)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 40)
+        if let empty = model.empty {
+            VStack(spacing: Theme.s05) {
+                Text(empty)
+                    .type(.bodyCompact02)
+                    .foregroundStyle(Theme.textSecondary.color)
+                    .multilineTextAlignment(.center)
+                Button("Go to Settings", action: onSettings)
+                    .buttonStyle(.carbon(.tertiary))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, Theme.s09)
         }
         // Dimmed while a tap would send nothing: what is shown may be out of date.
         ForEach(model.rooms) { room in

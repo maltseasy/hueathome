@@ -28,10 +28,12 @@ struct TargetsTests {
         #expect(state.brightness == 41)
     }
 
-    @Test func membersWithoutABrightnessAreLeftOutOfTheMean() {
+    /// As the room's tile has it, so the two never differ.
+    @Test func aLitMemberWithoutABrightnessCountsAsFull() {
         let state = Targets.groupState([.light("a", brightness: 30), .plug("p", on: true)])
-        #expect(state.on && state.brightness == 30)
-        #expect(Targets.groupState([.plug("p", on: true)]).brightness == nil)
+        #expect(state.on && state.brightness == 65)
+        // While nothing is lit there is nothing to count it for.
+        #expect(Targets.groupState([.light("a", on: false, brightness: 30), .plug("p", on: false)]).brightness == 30)
     }
 
     @Test func aGroupShowsTheColourOfItsFirstLitMemberThatHasOne() {

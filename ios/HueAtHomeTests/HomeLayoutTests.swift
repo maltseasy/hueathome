@@ -21,7 +21,7 @@ struct HomeLayoutTests {
 
     @Test func theSummaryNamesTheLightsItCounts() {
         let on = Device.light("a"), off = Device.light("b", on: false)
-        #expect(HomeLayout.summary([off]) == "All off")
+        #expect(HomeLayout.summary([off]) == "No lights on")
         #expect(HomeLayout.summary([on]) == "1 light on")
         #expect(HomeLayout.summary([on, .light("c")]) == "All 2 lights on")
         #expect(HomeLayout.summary([on, off]) == "1 of 2 lights on")
@@ -32,9 +32,9 @@ struct HomeLayoutTests {
         #expect(model.summary == "1 of 2 lights on")
         #expect(model.allOn)
         let none = home([.light("a", on: false), .light("c", reachable: false)])
-        #expect(none.summary == "All off" && !none.allOn)
+        #expect(none.summary == "No lights on" && !none.allOn)
         let damp = home([.humidifier("h")])
-        #expect(damp.summary == "All off" && !damp.allOn)
+        #expect(damp.summary == "No lights on" && !damp.allOn && !damp.hasLights)
     }
 
     // ---- a room ----
@@ -66,10 +66,20 @@ struct HomeLayoutTests {
                 [.light("a", name: "Hallway"), .light("b", name: "Landing", reachable: false)],
                 [.room("h", "Hallway", ["a", "b"])]
             ).rooms.first)
-        #expect(hall.tiles.map(\.name) == ["Hallway"])
+        // The one that answers is the room, so it gets no tile of its own beside the room's.
+        #expect(hall.tiles.isEmpty)
         #expect(hall.away.map(\.name) == ["Landing"])
-        #expect(hall.tile?.about == "On")
-        #expect(hall.tile?.lights.map(\.id) == ["a"])
+        #expect(hall.tile?.about == "Hallway · On" && hall.tile?.opens == .device("a"))
+        #expect(hall.tile?.ref == .group("h") && hall.tile?.lights.map(\.id) == ["a"])
+    }
+
+    /// "Off" is said once, by the level: under the name stands how many lights, or which one.
+    @Test func anOffTileSaysWhatIsInItAndNotOffAgain() throws {
+        let room = try #require(
+            home([.light("a", on: false), .light("b", on: false)], [.room("r", "Den", ["a", "b"])]).rooms.first)
+        #expect(room.tile?.about == "2 lights" && room.tile?.levelText == "Off")
+        let one = try #require(home([.light("p", name: "Pendant", on: false)], [.room("k", "Kitchen", ["p"])]).rooms.first)
+        #expect(one.tile?.about == "Pendant" && one.tile?.levelText == "Off")
     }
 
     @Test func aRoomWhoseLightsAllAreAwayIsNotAnswering() throws {
@@ -133,7 +143,7 @@ struct HomeLayoutTests {
                 [.room("r", "Hall", ["a", "b", "h"])]
             ).rooms.first)
         #expect(room.away.map(\.name) == ["Landing", "Dreo"])
-        #expect(room.tiles.map(\.name) == ["Lamp"])
+        #expect(room.tiles.isEmpty && room.tile?.about == "Lamp · On")
         let one = try #require(
             home(
                 [.light("p", name: "Pendant", reachable: false), .humidifier("h", name: "Dreo", reachable: false)],
@@ -173,7 +183,7 @@ struct HomeLayoutTests {
 
     @Test func theSwitchForEveryLightDoesNotCountAHumidifier() {
         let model = home([.light("a", on: false), .humidifier("h", on: true)], [.room("r", "Office", ["a", "h"])])
-        #expect(model.summary == "All off")
+        #expect(model.summary == "No lights on")
     }
 
     @Test func aRoomWithNothingInItIsNotShown() {
@@ -202,9 +212,11 @@ struct HomeLayoutTests {
         #expect(loose.sensors.map(\.name) == ["Hall sensor"])
     }
 
-    @Test func aHomeWithNothingInItSaysSo() {
-        #expect(home([]).hasNoLights)
-        #expect(!home([.light("a")]).hasNoLights)
+    @Test func aHomeWithNothingToSwitchSaysWhereToConnectSomething() {
+        #expect(home([]).empty == "No rooms yet. Connect a bridge or a lamp in Settings.")
+        #expect(home([], [.room("r", "Den", [])]).empty == "No lights yet. Connect a bridge or a lamp in Settings.")
+        #expect(!home([]).hasLights && home([.light("a")]).hasLights)
+        #expect(home([.light("a")]).empty == nil && home([.plug("p")]).empty == nil)
     }
 
     // ---- order ----

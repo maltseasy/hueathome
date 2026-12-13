@@ -50,7 +50,7 @@ struct SettingsLayoutTests {
         #expect(bedroom.lights == "Desk, Lamp" && bedroom.state == "1 of 2 on")
         #expect(bedroom.sensor == "Sensor: On when someone comes in, off after 5 min with no one")
         let garage = SettingsLayout.roomLine(snapshot.groups[1], in: snapshot)
-        #expect(garage.lights == "No lights" && garage.state == "" && garage.sensor == nil)
+        #expect(garage.lights == "No lights yet" && garage.state == "" && garage.sensor == nil)
         #expect(SettingsLayout.roomLine(snapshot.groups[2], in: snapshot).state == "Off")
     }
 

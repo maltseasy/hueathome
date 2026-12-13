@@ -22,7 +22,9 @@ struct ConnectedView: View {
         VStack(spacing: 0) {
             // All three stay alive, so a tab is as it was left: its scroll, what is half typed.
             ZStack {
-                screen(.home) { HomeScreen(store: store, onForget: settings.askAgain) }
+                screen(.home) {
+                    HomeScreen(store: store, onForget: settings.askAgain, onSettings: { tab = .settings })
+                }
                 screen(.automations) { AutomationsScreen(store: store) }
                 screen(.settings) { SettingsScreen(settings: settings, store: store) }
             }

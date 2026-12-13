@@ -57,11 +57,14 @@ struct RoomModel: Identifiable, Equatable {
 
 /// The whole of Home, worked out from one snapshot.
 struct HomeModel: Equatable {
-    /// "8 of 9 lights on", "All 9 lights on", "1 light on", "All off".
+    /// "8 of 9 lights on", "All 9 lights on", "1 light on", "No lights on".
     var summary: String
     var allOn: Bool
     var rooms: [RoomModel]
-    var hasNoLights: Bool
+    /// Whether there is a light for the header to speak of and to switch.
+    var hasLights: Bool
+    /// What Home says while there is nothing to switch on.
+    var empty: String?
 }
 
 /// What Home shows, as the page works it out (web/Home.jsx and Tile.jsx). Pure, so every word and
@@ -84,17 +87,25 @@ enum HomeLayout {
         return on == 1 ? "On" : "All \(on) on"
     }
 
+    /// A room's or a group's lights, told the same way wherever they are: the count of those that answer.
+    static func said(_ lights: [Device]) -> String {
+        if lights.isEmpty { return "No lights yet" }
+        let here = lights.filter(\.reachable)
+        return here.isEmpty ? "Not answering" : count(here)
+    }
+
     /// The whole home in a few words (`summary` in web/Home.jsx).
     static func summary(_ lights: [Device]) -> String {
         let on = lights.filter(\.isLit).count
-        if on == 0 { return "All off" }
+        if on == 0 { return "No lights on" }
         if on < lights.count { return "\(on) of \(lights.count) lights on" }
         return on == 1 ? "1 light on" : "All \(on) lights on"
     }
 
     static func home(_ shown: Snapshot) -> HomeModel {
         let tops = shown.devices.filter { $0.parent == nil }
-        let all = Targets.allLights(shown).filter(\.reachable)
+        let every = Targets.allLights(shown)
+        let all = every.filter(\.reachable)
         let inARoom = Set(shown.groups.flatMap(\.deviceIds))
         // In the server's order, as the page has them: the order rooms were made in.
         var rooms = shown.groups
@@ -103,28 +114,37 @@ enum HomeLayout {
             .map { room($0.0, devices: $0.1) }
         let loose = tops.filter { !inARoom.contains($0.id) }
         if !loose.isEmpty { rooms.append(self.room(nil, devices: loose)) }
+        var empty: String?
+        if !tops.contains(where: \.isLight) && (shown.groups.isEmpty || rooms.isEmpty) {
+            let what = shown.groups.isEmpty ? "rooms" : "lights"
+            empty = "No \(what) yet. Connect a bridge or a lamp in Settings."
+        }
         return HomeModel(
             summary: summary(all),
             allOn: all.contains(where: \.isLit),
             rooms: rooms,
-            hasNoLights: tops.isEmpty)
+            hasLights: !every.isEmpty,
+            empty: empty)
     }
 
     /// A room in one block: the room as a tile, its lights and humidifiers as theirs, and on a line at the
-    /// end the ones that are not answering. A room with one light is that light. A room with no light has no
-    /// tile of its own: its name stands in for it.
+    /// end the ones that are not answering. A room with one light, or with one that answers, is that light. A
+    /// room with no light has no tile of its own: its name stands in for it.
     private static func room(_ group: LightGroup?, devices: [Device]) -> RoomModel {
         let lights = devices.filter(\.isLight).sorted(by: byName)
         let humidifiers = devices.filter(\.isHumidifier).sorted(by: byName)
         let here = lights.filter(\.reachable)
-        let only = group != nil && lights.count == 1 ? lights[0] : nil
+        let only = group == nil ? nil : here.count == 1 ? here[0] : lights.count == 1 ? lights[0] : nil
         let away = (lights + humidifiers).filter { !$0.reachable && $0.id != only?.id }
-        let say = here.isEmpty && !lights.isEmpty ? "Not answering" : count(here)
         var tile: TileModel?
         if let group, !lights.isEmpty {
+            // "Off" is said once, by the level: under the name stands how many lights, or which one.
+            var about = said(lights)
+            if !here.isEmpty && !here.contains(where: \.isLit) { about = only?.name ?? Words.plural(here.count, "light") }
+            else if let only { about = "\(only.name) · \(about)" }
             tile = TileModel(
                 id: "room:" + group.id, ref: .group(group.id), opens: only.map { .device($0.id) } ?? .group(group.id),
-                name: group.name, about: only.map { "\($0.name) · \(say)" } ?? say, lights: here,
+                name: group.name, about: about, lights: here,
                 dims: here.contains { $0.capabilities["brightness"] != nil }, big: true)
         }
         return RoomModel(

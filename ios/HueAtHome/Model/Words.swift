@@ -19,6 +19,9 @@ enum Words {
         return occupied ? "Someone there" : "No one there"
     }
 
+    /// "1 light", "3 lights".
+    static func plural(_ count: Int, _ word: String) -> String { "\(count) \(word)\(count == 1 ? "" : "s")" }
+
     /// A wait in words: "10 s", "5 min", "1 hour", "1 h 30 min" (`duration` in web/api.js).
     static func duration(ms: Int) -> String {
         let seconds = Int((Double(ms) / 1000).rounded())
@@ -43,11 +46,12 @@ enum Words {
 
     /// What a room does when its sensor sees someone come, and no one for a while, in a line
     /// (`presenceText` in web/Sensor.jsx).
-    static func presenceText(_ rule: Presence?) -> String {
+    static func presenceText(_ rule: Presence?, locale: Locale = .current, calendar: Calendar = .current) -> String {
         let rule = rule ?? Presence()
         var does: [String] = []
         if rule.on {
-            let hours = rule.hasHours ? " between \(rule.from ?? "") and \(rule.to ?? "")" : ""
+            func time(_ clock: String?) -> String { AutomationsLayout.time(clock ?? "", locale: locale, calendar: calendar) }
+            let hours = rule.hasHours ? " between \(time(rule.from)) and \(time(rule.to))" : ""
             does.append("On when someone comes in" + hours)
         }
         if let wait = rule.offAfterMs, wait > 0 {

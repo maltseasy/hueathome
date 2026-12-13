@@ -52,9 +52,12 @@ struct WordsTests {
         // Hours only when both are set, and neither is empty.
         #expect(Words.presenceText(Presence(on: true, from: "22:00")) == "On when someone comes in")
         #expect(Words.presenceText(Presence(on: true, from: "22:00", to: "")) == "On when someone comes in")
+        let hours = Presence(on: true, from: "22:00", to: "06:00", offAfterMs: 300_000)
         #expect(
-            Words.presenceText(Presence(on: true, from: "22:00", to: "06:00", offAfterMs: 300_000))
+            Words.presenceText(hours, locale: Locale(identifier: "en_GB"))
                 == "On when someone comes in between 22:00 and 06:00, off after 5 min with no one")
+        // Times are written as the phone writes them.
+        #expect(Words.presenceText(hours, locale: Locale(identifier: "en_US")).contains("between 10:00"))
         #expect(Words.presenceText(Presence(on: true, offAfterMs: 10_000)) == "On when someone comes in, off after 10 s with no one")
         #expect(Words.presenceText(Presence(offAfterMs: 3_600_000)) == "Off after 1 hour with no one")
         #expect(Words.presenceText(Presence(offAfterMs: 5_400_000)) == "Off after 1 h 30 min with no one")

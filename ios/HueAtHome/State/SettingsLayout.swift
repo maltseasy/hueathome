@@ -35,7 +35,7 @@ struct ConnectionModel: Equatable, Identifiable {
 /// A room on one line (`RoomRow`).
 struct RoomLine: Equatable, Identifiable {
     var room: LightGroup
-    /// The lights in it, or "No lights".
+    /// The lights in it, or "No lights yet".
     var lights: String
     /// "Sensor: On when someone comes in": for a room with a presence sensor.
     var sensor: String?
@@ -50,8 +50,6 @@ struct RoomLine: Equatable, Identifiable {
 /// What Settings says: each connection with its devices, the rooms, and the server (web/Settings.jsx).
 /// Pure, so every word has a test.
 enum SettingsLayout {
-    static func plural(_ count: Int, _ word: String) -> String { "\(count) \(word)\(count == 1 ? "" : "s")" }
-
     /// A connection's status as a word and how it shows (`STATUS`).
     static func status(_ integration: Integration) -> (word: String, mark: Mark) {
         switch integration.status {
@@ -91,9 +89,9 @@ enum SettingsLayout {
         let humidifiers = devices.filter(\.isHumidifier).count
         let answering = devices.filter(\.reachable).count
         var counts: [String] = []
-        if !lights.isEmpty { counts.append(plural(lights.count, "light")) }
-        if sensors > 0 { counts.append(plural(sensors, "sensor")) }
-        if humidifiers > 0 { counts.append(plural(humidifiers, "humidifier")) }
+        if !lights.isEmpty { counts.append(Words.plural(lights.count, "light")) }
+        if sensors > 0 { counts.append(Words.plural(sensors, "sensor")) }
+        if humidifiers > 0 { counts.append(Words.plural(humidifiers, "humidifier")) }
         if !devices.isEmpty { counts.append(answering == devices.count ? "all answering" : "\(answering) answering") }
         if !lights.isEmpty { counts.append("\(lights.filter(\.isLit).count) on") }
         let (word, mark) = status(integration)
@@ -108,9 +106,9 @@ enum SettingsLayout {
         let on = lights.filter(\.isLit).count
         return RoomLine(
             room: room,
-            lights: lights.map(\.name).joined(separator: ", ").nonEmpty ?? "No lights",
+            lights: lights.map(\.name).joined(separator: ", ").nonEmpty ?? "No lights yet",
             sensor: inside.contains(where: \.isPresence) ? "Sensor: \(Words.presenceText(room.presence))" : nil,
-            state: lights.isEmpty ? "" : on > 0 ? "\(on) of \(lights.count) on" : "Off",
+            state: lights.isEmpty ? "" : HomeLayout.said(lights),
             mark: on > 0 ? Glow(lights).solid.map(Mark.glow) ?? .plain : .quiet)
     }
 
