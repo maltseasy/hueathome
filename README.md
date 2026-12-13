@@ -133,8 +133,9 @@ memory, readings included (the history leaves them out), and starts with the las
 
 `ios/` holds a native app for an iPhone on your tailnet that does what the page does, over the same
 `/api/v1`: Home (rooms and tiles with power, and dimming by a drag across a tile), the panel for a light, a
-sensor, a room or every light (brightness, white, colour, a lamp's ring and parts, a sensor's readings and
-last hour, presence rules, renaming, rooms, the history), Automations and Settings. It never opens the page.
+sensor, a room or every light (brightness, white, colour, a lamp's ring and parts, a switch-off timer, a
+sensor's readings and last hour, presence rules, renaming, rooms, the history), Automations and Settings with
+recent activity. It says when its install is about to expire. It never opens the page.
 Siri and Shortcuts can switch a room or a light, set its brightness or switch everything off, by phrases
 that carry the app's name ("Turn off Kitchen with Lights").
 

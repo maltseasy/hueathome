@@ -128,7 +128,7 @@ struct SettingsScreen: View {
             VStack(alignment: .leading, spacing: Theme.s05) {
                 ConfirmButton(title: "Use another server") { settings.askAgain() }
                     .accessibilityIdentifier("forget-server")
-                Text("Installed with a free Apple Account, the app stops opening after 7 days. Run it from Xcode again to renew it.")
+                Text("Installed with a free Apple Account, the app stops opening after 7 days. Reinstall it from the Mac to renew it.")
                     .type(.label01)
                     .foregroundStyle(Theme.textSecondary.color)
             }

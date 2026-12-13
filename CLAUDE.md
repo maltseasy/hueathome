@@ -56,8 +56,10 @@ ios/                 the iPhone app (SwiftUI, Swift 6, iOS 18+): all native, ove
 The iPhone app is native throughout and follows the page, whose rules (`web/*.jsx`) are its spec: Home (a
 block per room, tiles that glow in their lights' colours and dim by a drag across them, a tile per sensor with
 what it sees and the countdown to off, the lights not answering on a line), the sheet (brightness, white, a colour field, a lamp's
-ring segments and parts, effects, a sensor's readings, last hour and reports, presence rules, renaming and
-rooms, the history), Automations and Settings. What the page decides (what a tile says, what a sheet offers,
+ring segments and parts, the switch-off timer, effects, a sensor's readings, last hour and reports, presence
+rules, renaming and rooms, the history), Automations and Settings with recent activity. It taps back on power,
+each tenth of a dimming drag, an armed confirm and a failed command, and says when its install expires (the
+`ExpirationDate` in its provisioning profile). What the page decides (what a tile says, what a sheet offers,
 how a change merges) is worked out in `ios/HueAtHome/State` and `Model` as pure functions with tests: a rule
 that changes in the page changes there too. Its code belongs to the main actor by default; a closure a
 framework may call from another thread (a dynamic `UIColor`, a `Shape`'s path) must be `@Sendable` and touch
