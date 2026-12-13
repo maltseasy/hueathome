@@ -259,6 +259,14 @@ struct WritesTests {
         #expect(rig.store.toast?.text == "Philips Hue cannot do that right now.")
     }
 
+    /// A timer that rang as "Cancel timer" was tapped is cancelled enough.
+    @Test func deletingWhatIsAlreadyGoneIsDoneWithoutAWord() async {
+        let rig = await rig(devices: [.light("a")])
+        rig.server.answer(#"{"error":{"code":"not_found","message":"Nothing in automations has the id x"}}"#, status: 404)
+        let worked = await rig.store.removeAutomation("x")
+        #expect(worked && rig.store.toast == nil)
+    }
+
     @Test func aServerThatDoesNotAnswerSaysSoAndNothingIsLeftHalfDone() async {
         let rig = await rig(devices: [.light("a")])
         rig.server.unreachable = true
