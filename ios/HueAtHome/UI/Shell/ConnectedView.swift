@@ -116,5 +116,7 @@ private struct TabBar: View {
         }
         .background(Theme.layer.color, ignoresSafeAreaEdges: .bottom)
         .overlay(alignment: .top) { Rectangle().fill(Theme.borderSubtle.color).frame(height: 1) }
+        // Like the system's own bar it stops growing: at the largest sizes a name would break in two.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }
