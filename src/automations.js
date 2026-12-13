@@ -102,10 +102,16 @@ export function createAutomations({ home, log }) {
       left.set(id, Date.now());
       return countdown(id, Date.now());
     }
-    const { on, from, to } = roomOf(id)?.presence ?? {};
+    const { on, from, to, darkBelowLx } = roomOf(id)?.presence ?? {};
     // A sensor loses and finds a person within one visit, and a light switched off by hand stays off for it.
     const sameVisit = lit.get(id) && Date.now() - (left.get(id) ?? 0) < VISIT_MS;
-    if (on && within(from, to) && !sameVisit) turn(id, true);
+    if (!on || !within(from, to) || sameVisit) return;
+    // A room that waits for the dark is left alone while its sensor says it is light enough. One that says
+    // nothing of its light holds nothing back.
+    const { illuminance } = value.state;
+    if (typeof illuminance === 'number' && illuminance >= darkBelowLx)
+      return log.info({ room: roomOf(id).name, illuminance }, 'Too light for presence to switch a room on');
+    turn(id, true);
   }
 
   async function run(automation) {

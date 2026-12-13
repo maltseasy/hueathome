@@ -112,9 +112,11 @@ here made (`changed`), and each time a device stopped or started answering (`awa
 same place within 3 seconds are one entry. Each entry is `{at, device, what, by, set, error}`. Asked for a lamp
 with parts, it gives its parts' entries too (each says which), less their `away` and `back`: those are the lamp's.
 
-A room may carry `presence: {on, from, to, offAfterMs}`: `on` switches the room on when its presence sensor (a
-device of `kind: "sensor"` with `occupied`, among its `deviceIds`) sees someone, between `from` and `to` (`"HH:MM"`, or
-both `null` for always); `offAfterMs` switches it off after that long without anyone (`null` for never).
+A room may carry `presence: {on, from, to, offAfterMs, darkBelowLx}`: `on` switches the room on when its presence
+sensor (a device of `kind: "sensor"` with `occupied`, among its `deviceIds`) sees someone, between `from` and `to`
+(`"HH:MM"`, or both `null` for always); `offAfterMs` switches it off after that long without anyone (`null` for
+never). `darkBelowLx` may be left out; with it, the room is not switched on while the sensor's `illuminance` is that
+much or more (a sensor that gives none holds nothing back). Switching off does not look at the light.
 A sensor also has `since`: when it last began or stopped seeing someone (`null` until it has, after a
 start). Besides `occupied` and `illuminance` it reports any other number it measures (air quality, say) as
 a read-only capability with a `label`, under Zigbee2MQTT's name. A sensor that only measures (an Aranet4:

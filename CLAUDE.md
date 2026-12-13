@@ -88,8 +88,9 @@ nothing isolated, because SwiftUI draws off the main thread while something anim
   the bridge key, the Zigbee network key or the Dreo password.
 - **A sensor** is `kind: 'sensor'`: a tile of its own in its room, with no power button. It sits in a room's
   `deviceIds`; a room's commands skip it. A **presence sensor** is one that reports `occupied` (`isPresence`), also one with
-  a night light; only it drives the room's `presence` (`{on, from, to, offAfterMs}`), run by
-  `automations.js`. Presence switches on once per visit and never undoes what a hand switched off during it.
+  a night light; only it drives the room's `presence` (`{on, from, to, offAfterMs, darkBelowLx?}`), run by
+  `automations.js`. Presence switches on once per visit and never undoes what a hand switched off during it, and
+  not while the sensor's light is at or over `darkBelowLx` (no light reading, or no limit, holds nothing back).
   A sensor that only measures (an Aranet4) leads with its main reading (light, else CO₂) and holds no rule.
 - **The page suits a phone and a laptop alike**, and is one thing on both: Home has a block per room, and in
   it a tile (`Tile.jsx`) for the room and one for each of its lights and sensors, with the lights that are not

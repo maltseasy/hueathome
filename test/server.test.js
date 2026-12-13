@@ -287,6 +287,52 @@ test('a room follows its presence sensor: on when someone comes, off only after 
   assert.equal(bridge.puts.length, 3, 'a time made longer while counting is kept');
 });
 
+test('a room that waits for the dark is switched on only in the dark, or where its sensor cannot tell', async (t) => {
+  const stick = stubDriver();
+  const { api, device, bridge } = await startApp(t, { extraDrivers: [stick] });
+  const capabilities = {
+    occupied: { type: 'boolean', access: 'r' },
+    illuminance: { type: 'number', unit: 'lx', access: 'r' },
+  };
+  const sees = (occupied, illuminance) =>
+    stick.report([
+      {
+        nativeId: 's1',
+        name: 'Hall sensor',
+        kind: 'sensor',
+        parent: null,
+        reachable: true,
+        capabilities,
+        state: { occupied, illuminance },
+      },
+    ]);
+  const switched = () => bridge.puts.map((put) => put.body.on.on);
+  sees(false, 200);
+  const [sensor, lamp] = [(await device('Hall sensor')).id, (await device('Ceiling')).id];
+  const presence = { on: true, from: null, to: null, offAfterMs: 300, darkBelowLx: 50 };
+  const room = (await api('POST', '/groups', { name: 'Hall', deviceIds: [sensor, lamp], presence })).body;
+  assert.deepEqual(room.presence, presence);
+  sees(true, 50); // as light as the limit: nothing
+  await wait(100);
+  assert.deepEqual(switched(), []);
+  // Zigbee gives no light level until the sensor has sent one: the room is not held back.
+  sees(false, null);
+  sees(true, null);
+  await until(() => bridge.puts.length === 1);
+  sees(false, null);
+  await until(() => bridge.puts.length === 2); // off after the wait, as ever
+  sees(true, 49);
+  await until(() => bridge.puts.length === 3);
+  sees(false, 200);
+  await until(() => bridge.puts.length === 4); // light or dark, it goes off
+  assert.deepEqual(switched(), [true, false, true, false]);
+  // Without a limit the light makes no difference.
+  const { darkBelowLx: _darkBelowLx, ...any } = presence;
+  assert.deepEqual((await api('PATCH', `/groups/${room.id}`, { presence: any })).body.presence, any);
+  sees(true, 5000);
+  await until(() => bridge.puts.length === 5);
+});
+
 test("a light switched on where the sensor sees no one goes off after the room's wait all the same", async (t) => {
   const stick = stubDriver();
   const { api, device, bridge, act } = await startApp(t, { extraDrivers: [stick] });
