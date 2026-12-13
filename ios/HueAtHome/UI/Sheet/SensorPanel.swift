@@ -128,7 +128,8 @@ private struct HourChart: View {
             ForEach(presence ? Array(points.indices) : [], id: \.self) { index in
                 AreaMark(
                     x: .value("Time", points[index].at), y: .value("Someone", points[index].someone),
-                    series: .value("Series", Self.someone)
+                    // Two points of one moment lie over each other, never one on top of the other.
+                    series: .value("Series", Self.someone), stacking: .unstacked
                 )
                 .interpolationMethod(.stepEnd)
                 .foregroundStyle(by: .value("Series", Self.someone))

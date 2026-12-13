@@ -101,6 +101,17 @@ enum SensorLayout {
         "\(Int((ms / 60_000).rounded(.down))):" + String(format: "%02d", Int((ms / 1000).rounded(.down)) % 60)
     }
 
+    /// A sensor's Home tile as VoiceOver reads it: its name, what it says first, its other readings and since
+    /// when (`SensorTile` in web/Tile.jsx). The countdown, which changes each second, is left out.
+    static func spoken(_ sensor: Device) -> String {
+        var words = [sensor.name, headline(sensor)]
+        if sensor.reachable {
+            words += listed(of: sensor).map { "\($0.label) \($0.value)" }
+            if let since = sensor.since.flatMap(Moments.parse) { words.append("since \(Moments.clock(since))") }
+        }
+        return words.joined(separator: ", ")
+    }
+
     // ---- what it measures ----
 
     /// Every number the sensor only measures, with the words it is given, in `order`: "Pressure", "1,004 hPa".
@@ -125,15 +136,19 @@ enum SensorLayout {
         return list + [HourPoint(at: Moments.text(now), reachable: sensor.reachable, state: sensor.state)]
     }
 
-    /// The hour as points to draw, with the reading `key` as the line: nothing before the hour began, and
-    /// the last one held up to now.
+    /// The hour as points to draw, with the reading `key` as the line: what was so when the hour began, drawn
+    /// from its start, then each change, and the last one held up to now.
     static func chart(_ list: [HourPoint], key: String?, now: Date) -> [ChartPoint] {
         let start = now.addingTimeInterval(-hour)
-        var points = list.compactMap { entry -> ChartPoint? in
-            guard let at = Moments.parse(entry.at) else { return nil }
-            return ChartPoint(
-                at: max(at, start), someone: entry.reachable && entry.state.occupied == true ? 1 : 0,
-                value: entry.reachable ? key.flatMap { entry.state[$0]?.doubleValue } : nil)
+        var points: [ChartPoint] = []
+        for entry in list {
+            guard let at = Moments.parse(entry.at) else { continue }
+            // Of what came before the hour only the last is drawn: more at its start would pile up there.
+            if at <= start { points.removeAll() }
+            points.append(
+                ChartPoint(
+                    at: max(at, start), someone: entry.reachable && entry.state.occupied == true ? 1 : 0,
+                    value: entry.reachable ? key.flatMap { entry.state[$0]?.doubleValue } : nil))
         }
         if let last = points.last { points.append(ChartPoint(at: now, someone: last.someone, value: last.value)) }
         return points

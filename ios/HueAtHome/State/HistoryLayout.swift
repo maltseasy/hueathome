@@ -28,10 +28,13 @@ enum HistoryLayout {
         return words.isEmpty ? "Changed" : words.joined(separator: ", ")
     }
 
-    /// The rows of a device's history: what happened to it, and to a lamp's parts, each starting with the
-    /// part's name.
+    /// How many rows the panel shows.
+    static let latest = 8
+
+    /// The latest rows of a device's history: what happened to it, and to a lamp's parts, each starting with
+    /// the part's name.
     static func rows(_ entries: [HistoryEntry], of device: Device, parts: [Device]) -> [(entry: HistoryEntry, words: String)] {
-        entries.map { entry in
+        entries.prefix(latest).map { entry in
             guard let part = parts.first(where: { $0.id == entry.device }) else {
                 return (entry, told(entry, of: device))
             }

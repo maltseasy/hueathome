@@ -125,7 +125,7 @@ struct SensorTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SensorTileStyle())
-        .accessibilityLabel("\(sensor.name): \(SensorLayout.headline(sensor))")
+        .accessibilityLabel(SensorLayout.spoken(sensor))
     }
 }
 

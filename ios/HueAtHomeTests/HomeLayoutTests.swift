@@ -133,6 +133,13 @@ struct HomeLayoutTests {
         #expect(kitchen.tile?.about == "Pendant · On" && kitchen.tiles.map(\.ref) == [.device("h")])
     }
 
+    /// "Off" is said once: one that is off and has measured nothing says which it is instead.
+    @Test func anOffHumidifierWithNoHumiditySaysWhichItIsAndNotOffAgain() {
+        let tile = HomeLayout.tile(.humidifier("h", on: false, humidity: nil))
+        #expect(tile.levelText == "Off" && tile.about == "Dreo DR-HHM001S")
+        #expect(HomeLayout.tile(.humidifier("h", on: false)).about == "Humidity 44%")
+    }
+
     @Test func aHumidifierThatDoesNotAnswerIsNamedWithTheLightsThatDoNot() throws {
         let room = try #require(
             home(

@@ -208,7 +208,7 @@ final class SheetUITests: DemoTestCase {
     @MainActor
     func testASensorOpensFromItsChipAndShowsWhatItSeesMeasuresAndReported() {
         let app = DemoHome.launch()
-        let chip = app.control("Bedroom sensor: Someone there")
+        let chip = app.text("Bedroom sensor, Someone there", beginsWith: true)
         app.reveal(chip)
         chip.tap()
         XCTAssertTrue(app.element(id: "close-sheet").waitForExistence(timeout: DemoHome.patience))

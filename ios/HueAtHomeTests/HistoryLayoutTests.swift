@@ -79,6 +79,12 @@ struct HistoryLayoutTests {
         #expect(HistoryLayout.swatch(entry("command", by: "page", ["on": true])) == nil)
     }
 
+    /// The panel shows the latest of what was fetched; the notice over it looks through all of it.
+    @Test func thePanelShowsTheLatestEight() {
+        let entries = (0..<20).map { HistoryEntry(at: "2026-12-11T10:\(59 - $0):00.000Z", device: "a", what: "back") }
+        #expect(HistoryLayout.rows(entries, of: .light("a"), parts: []).map(\.entry) == Array(entries.prefix(8)))
+    }
+
     // ---- when ----
 
     @Test func aTimeIsTheClockTodayYesterdayAndThenTheDate() throws {

@@ -8,9 +8,11 @@ extension LiveStore {
     private struct Past: Decodable { var history: LossyList<HistoryEntry> }
     private struct Hour: Decodable { var hour: LossyList<HourPoint> }
 
-    /// What happened to a device lately, the latest first; nil when the server did not say.
-    func history(of device: String, limit: Int = 8) async -> [HistoryEntry]? {
-        guard let data = await read("/history?device=\(device)&limit=\(limit)") else { return nil }
+    /// What happened to a device lately, the latest first, as much as the server gives unasked, which is what
+    /// the page gets: the panel shows the latest of it (`HistoryLayout.rows`), its notice looks through it all.
+    /// Nil when the server did not say.
+    func history(of device: String) async -> [HistoryEntry]? {
+        guard let data = await read("/history?device=\(device)") else { return nil }
         return (try? JSONDecoder().decode(Past.self, from: data))?.history.items
     }
 

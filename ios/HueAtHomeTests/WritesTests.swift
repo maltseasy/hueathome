@@ -47,14 +47,15 @@ struct WritesTests {
 
     // ---- what happened ----
 
-    @Test func theHistoryOfADeviceIsAskedForWithItsIdAndALimit() async {
+    /// With no limit of its own, as the page asks: an absence older than what the panel shows is still found.
+    @Test func theHistoryOfADeviceIsAskedForAsThePageAsksForIt() async {
         let rig = await rig(devices: [.light("a")])
         rig.server.answer(
             #"{"history":[{"at":"2026-12-11T10:15:30.000Z","device":"a","what":"command","by":"iPhone app","set":{"on":true}},"#
                 + #"{"at":"2026-12-11T10:10:00.000Z","device":"a","what":"away","by":null}]}"#)
         let past = await rig.store.history(of: "a")
         #expect(rig.server.paths == ["GET /api/v1/history"])
-        #expect(rig.server.requests.last?.url?.query == "device=a&limit=8")
+        #expect(rig.server.requests.last?.url?.query == "device=a")
         #expect(past?.map(\.what) == ["command", "away"])
         #expect(past?.first?.by == "iPhone app" && past?.first?.set?.on == true && past?.last?.by == nil)
     }

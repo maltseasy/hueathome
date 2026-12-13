@@ -158,12 +158,13 @@ enum HomeLayout {
     }
 
     /// A light or a humidifier as a tile of its own: a humidifier says what it is doing where a light says
-    /// which bulb it is.
+    /// which bulb it is, unless that is "Off", which its level says already (`about` in web/Home.jsx).
     static func tile(_ device: Device) -> TileModel {
-        TileModel(
+        let doing = device.isHumidifier ? Humidifier.doing(device) : "Off"
+        return TileModel(
             id: device.id + ":" + device.capabilities.keys.sorted().joined(separator: ","), ref: .device(device.id),
             opens: .device(device.id), name: device.name,
-            about: device.isHumidifier ? Humidifier.doing(device) : device.model ?? "", lights: [device],
+            about: doing == "Off" ? device.model ?? "" : doing, lights: [device],
             dims: device.capabilities["brightness"] != nil, big: false)
     }
 }

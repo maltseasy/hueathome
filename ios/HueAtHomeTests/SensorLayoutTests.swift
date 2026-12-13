@@ -145,6 +145,33 @@ struct SensorLayoutTests {
         #expect(SensorLayout.chartLabel(of: sensor()) == "Light (lx)")
     }
 
+    /// The server keeps one point from before the hour, and more age past it while no news comes. All of them
+    /// drawn at the moment the hour began would pile their bands up above the chart.
+    @Test func ofWhatWasSaidBeforeTheHourOnlyTheLastIsDrawnFromItsStart() {
+        let list = [
+            point(7000, ["occupied": true, "illuminance": 5]),
+            point(5000, ["occupied": true, "illuminance": 8]),
+            point(4000, ["occupied": false, "illuminance": 9]),
+            point(60, ["occupied": true, "illuminance": 12]),
+        ]
+        let points = SensorLayout.chart(list, key: "illuminance", now: now)
+        #expect(points.map(\.at) == [-3600.0, -60, 0].map { now.addingTimeInterval($0) })
+        #expect(points.map(\.value) == [9, 12, 12])
+        #expect(points.map(\.someone) == [0, 1, 1])
+        // All of it from before: what it said last holds through the hour.
+        #expect(SensorLayout.chart(Array(list.prefix(3)), key: "illuminance", now: now).map(\.value) == [9, 9])
+    }
+
+    /// VoiceOver reads a tile as one button: all that it shows, but for the countdown.
+    @Test func aSensorsTileIsReadWithEveryReadingAndSinceWhen() throws {
+        let since = moment(60)
+        let at = try #require(Moments.parse(since))
+        let read = SensorLayout.spoken(sensor(occupied: false, since: since))
+        #expect(read == "Bedroom sensor, No one there, Light 12 lx, Temperature 20 °C, Air (VOCs) 95 ppb, since \(Moments.clock(at))")
+        #expect(SensorLayout.spoken(.airSensor("m", name: "Air")) == "Air, CO₂ 520 ppm, Temperature 22 °C")
+        #expect(SensorLayout.spoken(sensor(reachable: false, since: since)) == "Bedroom sensor, Sensor not answering")
+    }
+
     @Test func aSensorThatOnlyMeasuresTheAirLeadsWithItsCO2AndChartsIt() {
         var air = Device.airSensor("m")
         #expect(SensorLayout.headline(air) == "CO₂ 520 ppm")

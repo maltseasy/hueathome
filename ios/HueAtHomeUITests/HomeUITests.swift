@@ -21,7 +21,7 @@ final class HomeUITests: DemoTestCase {
         XCTAssertTrue(app.tile("Ceiling").exists)
 
         // Further down: the Bedroom with its sensor, a room with one light, the light that is away.
-        let sensor = app.control("Bedroom sensor: Someone there")
+        let sensor = app.text("Bedroom sensor, Someone there", beginsWith: true)
         app.reveal(sensor)
         XCTAssertTrue(sensor.exists)
         // The humidifier has a tile in its room, says what it is doing, and is no light: the room counts three.
