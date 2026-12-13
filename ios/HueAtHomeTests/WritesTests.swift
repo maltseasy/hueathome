@@ -192,6 +192,28 @@ struct WritesTests {
                 ]))
     }
 
+    // ---- switch off in ----
+
+    @Test func aNewOffTimerIsPosted() async {
+        let rig = await rig(devices: [.light("a")])
+        let worked = await rig.store.switchOff(.device("a"), in: 15, named: "a off", replacing: [])
+        #expect(worked && rig.server.paths == ["POST /api/v1/automations"])
+        #expect(rig.server.bodies == [AutomationsLayout.offTimer(.device("a"), named: "a off", minutes: 15)])
+    }
+
+    /// A second choice must not leave the first timer to switch the light off early.
+    @Test func aChangedOffTimerReplacesEveryOneThereWasAndCancellingDeletesThemAll() async {
+        let rig = await rig(devices: [.light("a")])
+        let timers = ["x", "y"].map {
+            Automation(id: $0, name: "a off", enabled: true, when: .init(at: "2026-12-14T10:00:00.000Z"), actions: [])
+        }
+        await rig.store.switchOff(.device("a"), in: 60, named: "a off", replacing: timers)
+        #expect(rig.server.paths == ["PATCH /api/v1/automations/x", "DELETE /api/v1/automations/y"])
+        #expect(rig.server.bodies == [AutomationsLayout.offTimer(.device("a"), named: "a off", minutes: 60)])
+        await rig.store.remove(timers)
+        #expect(Array(rig.server.paths.suffix(2)) == ["DELETE /api/v1/automations/x", "DELETE /api/v1/automations/y"])
+    }
+
     // ---- integrations ----
 
     @Test func anActionSendsOnlyTheFieldsItAsksFor() async {

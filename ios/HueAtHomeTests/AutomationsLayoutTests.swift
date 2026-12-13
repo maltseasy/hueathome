@@ -153,6 +153,41 @@ struct AutomationsLayoutTests {
         #expect(AutomationsLayout.clock(AutomationsLayout.date(clock: nil)) == "07:00")
     }
 
+    // ---- switching off after a while ----
+
+    /// Cancel and a new choice delete what this finds: never a nightly one, one that does more, one that is off or
+    /// another light's.
+    @Test func aTargetsOffTimersAreThoseThatOnlySwitchItOffTheNextFirst() {
+        func step(_ key: String, _ id: String, on: Bool = false) -> JSONValue {
+            .object([key: .string(id), "set": .object(["on": .bool(on)])])
+        }
+        func timer(_ id: String, _ hour: Int, _ steps: [JSONValue], enabled: Bool = true) -> Automation {
+            Automation(
+                id: id, name: id, enabled: enabled, when: .init(at: "2026-12-14T\(hour):00:00.000Z"), actions: .array(steps))
+        }
+        let later = timer("later", 11, [step("group", "r")])
+        let sooner = timer("sooner", 10, [step("device", "a")])
+        let others = [
+            Automation(id: "nightly", name: "n", enabled: true, when: .init(time: "23:30"), actions: [step("device", "a")]),
+            timer("switchesOn", 10, [step("device", "a", on: true)]),
+            timer("andAnother", 10, [step("device", "a"), step("device", "b")]),
+            timer("isOff", 10, [step("device", "a")], enabled: false),
+            timer("anotherLight", 10, [step("device", "b")]),
+        ]
+        #expect(AutomationsLayout.offTimers([later] + others + [sooner], of: ["r", "a"]).map(\.id) == ["sooner", "later"])
+        #expect(AutomationsLayout.offTimers([sooner], of: ["r"]).isEmpty)
+    }
+
+    @Test func anOffTimerIsOneStepInMilliseconds() {
+        #expect(AutomationsLayout.offIn == [15, 30, 60, 120])
+        #expect(
+            AutomationsLayout.offTimer(.group("r"), named: "Bedroom off", minutes: 30)
+                == .object([
+                    "name": "Bedroom off", "when": .object(["inMs": .number(1_800_000)]),
+                    "actions": .array([.object(["group": "r", "set": .object(["on": false])])]),
+                ]))
+    }
+
     // ---- the form ----
 
     private let places = [

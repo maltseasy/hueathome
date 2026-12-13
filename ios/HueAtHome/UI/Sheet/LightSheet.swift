@@ -103,7 +103,7 @@ struct LightSheet: View {
                     // Its rule and night light come between what it sees now and what it has reported.
                     SensorPanel(store: store, model: sensor) {
                         presence(model)
-                        controls(model)
+                        controls(model.controls[...])
                     }
                 } else {
                     if let humidifier = model.humidifier {
@@ -115,7 +115,12 @@ struct LightSheet: View {
                         }
                         HumidifierBlock(store: store, model: humidifier)
                     }
-                    controls(model)
+                    // The target's own controls, then "Switch off in", then a lamp's parts and the effects.
+                    controls(model.controls.prefix(1))
+                    if let switchOff = model.switchOff {
+                        SwitchOffBlock(store: store, ref: model.ref, model: switchOff)
+                    }
+                    controls(model.controls.dropFirst())
                     presence(model)
                 }
                 if let room = model.room {
@@ -141,8 +146,8 @@ struct LightSheet: View {
         .padding(.bottom, Theme.s09)
     }
 
-    private func controls(_ model: SheetModel) -> some View {
-        ForEach(model.controls) { controls in
+    private func controls(_ blocks: ArraySlice<ControlsModel>) -> some View {
+        ForEach(blocks) { controls in
             ControlsBlock(store: store, model: controls)
         }
     }

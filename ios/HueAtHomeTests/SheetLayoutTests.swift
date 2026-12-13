@@ -69,7 +69,7 @@ struct SheetLayoutTests {
         var quiet = Device.light("b", name: "Right", extra: ["effect": "none"])
         quiet.capabilities["effect"] = effects
         let room = LightGroup(id: "g", name: "Den", type: "room", deviceIds: ["a", "b"])
-        #expect(try sheet(.group("g"), [running, quiet], [room]).controls.first?.effect == "candle")
+        #expect(try sheet(.group("g"), [running, quiet], [room]).controls.last?.effect == "candle")
     }
 
     @Test func effectsAndSpeedAreOfferedWithTheirWordsCapitalised() throws {
@@ -78,14 +78,17 @@ struct SheetLayoutTests {
         lamp.capabilities["speed"] = Capability(type: "number", min: 0, max: 100, unit: "%")
         lamp.state["effect"] = "candle"
         lamp.state["speed"] = 30
-        let controls = try #require(try sheet(.device("a"), [lamp]).controls.first)
-        #expect(controls.effects.map(\.label) == ["None", "Slow fade", "Candle"])
-        #expect(controls.effects.map(\.value) == ["none", "slow_fade", "candle"])
-        #expect(controls.effect == "candle")
-        #expect(controls.speed?.value == 30)
+        // Effects are a block of their own, the last: "Switch off in" comes between it and the first.
+        let blocks = try sheet(.device("a"), [lamp]).controls
+        #expect(blocks.map(\.id) == ["device:a", "device:a:effects"])
+        #expect(blocks.first?.speed?.value == 30 && blocks.first?.effects.isEmpty == true)
+        let effects = try #require(blocks.last)
+        #expect(effects.effects.map(\.label) == ["None", "Slow fade", "Candle"])
+        #expect(effects.effects.map(\.value) == ["none", "slow_fade", "candle"])
+        #expect(effects.effect == "candle")
         // None is what a light says when it has no effect on.
         lamp.state["effect"] = nil
-        #expect(try sheet(.device("a"), [lamp]).controls.first?.effect == "none")
+        #expect(try sheet(.device("a"), [lamp]).controls.last?.effect == "none")
     }
 
     @Test func theTitleSaysWhichBulbItIsOrWhatReachesIt() throws {
@@ -120,6 +123,37 @@ struct SheetLayoutTests {
         #expect(model.removal == "Remove this light")
         #expect(model.room == nil && model.presence == nil)
         #expect(try sheet(.device("a"), [.light("a")]).inRoom == nil)
+    }
+
+    // ---- switch off in ----
+
+    @Test func switchOffInIsOfferedForALightARoomAndAllLightsOnlyWhileTheyAreOn() throws {
+        let lamp = Device.light("a", name: "Desk")
+        #expect(try sheet(.device("a"), [lamp]).switchOff?.name == "Desk off")
+        #expect(try sheet(.group("r"), [lamp], [.room("r", "Office", ["a"])]).switchOff?.name == "Office off")
+        #expect(try sheet(.all, [lamp]).switchOff?.name == "All lights off")
+        #expect(try sheet(.device("a"), [.light("a", on: false)]).switchOff == nil)
+        #expect(try sheet(.device("a"), [.light("a", reachable: false)]).switchOff == nil)
+        var nightLight = Device.sensor("s")
+        nightLight.capabilities["on"] = Capability(type: "boolean")
+        nightLight.state["on"] = true
+        #expect(try sheet(.device("s"), [nightLight]).switchOff == nil)
+        #expect(try sheet(.device("h"), [.humidifier("h")]).switchOff == nil)
+    }
+
+    @Test func switchOffInSaysWhenItsTimerRings() throws {
+        var snapshot = Snapshot(devices: [.light("a")])
+        let timer = Automation(
+            id: "t", name: "a off", enabled: true, when: .init(at: "2026-12-14T23:45:00.000Z"),
+            actions: [.object(["device": "a", "set": .object(["on": false])])])
+        snapshot.automations = [timer]
+        let target = try #require(Targets.resolve(.device("a"), in: snapshot))
+        let model = try #require(SheetLayout.sheet(for: target, in: snapshot).switchOff)
+        #expect(model.timers == [timer])
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = try #require(TimeZone(identifier: "UTC"))
+        #expect(model.title(locale: Locale(identifier: "en_GB"), calendar: utc) == "Switches off at 23:45")
+        #expect(SwitchOffModel(name: "a off", timers: []).title() == "Switch off in")
     }
 
     // ---- a lamp with parts ----

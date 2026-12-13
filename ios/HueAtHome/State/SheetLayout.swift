@@ -45,6 +45,21 @@ struct ControlsModel: Identifiable, Equatable {
     var picksMode: Bool { warmth != nil && canColor }
 }
 
+/// "Switch off in", in the panel of a light, a room or every light while it is on (`SwitchOff` in
+/// web/LightSheet.jsx): a timer of the server's.
+struct SwitchOffModel: Equatable {
+    /// Its timer's name: "Desk lamp off".
+    var name: String
+    /// The timers that will switch it off, the next to ring first.
+    var timers: [Automation]
+
+    /// "Switches off at 23:45" while there is a timer, else "Switch off in".
+    func title(locale: Locale = .current, calendar: Calendar = .current) -> String {
+        guard let rings = timers.first?.when.at.flatMap(Moments.parse) else { return "Switch off in" }
+        return "Switches off at \(Moments.clock(rings, locale: locale, calendar: calendar))"
+    }
+}
+
 /// Everything the sheet shows for a light, a sensor, a humidifier, a room or every light (`LightSheet` in
 /// web/LightSheet.jsx).
 struct SheetModel: Equatable {
@@ -60,10 +75,13 @@ struct SheetModel: Equatable {
     var sensor: SensorModel?
     /// The panel of a humidifier that answers: the humidity, its mode and that mode's level.
     var humidifier: HumidifierModel?
+    /// While what the panel is about is on: never a sensor's or a humidifier's.
+    var switchOff: SwitchOffModel?
     /// A device that does not answer, with what its connection says about why, when it says anything.
     var notAnswering: Bool
     var trouble: String?
-    /// The target's own controls first, then one block for each part of a lamp.
+    /// The target's own controls first, then one block for each part of a lamp, then a light's or room's effects.
+    /// "Switch off in" comes after the first.
     var controls: [ControlsModel]
     /// The room whose presence rule this panel holds: a sensor's, or a room's that has a sensor.
     var presence: LightGroup?
@@ -120,10 +138,11 @@ enum SheetLayout {
         let parts = target.reachable ? target.parts.map { part in
             controls(for: resolvedPart(part, lamp: target), name: Words.partName(part, of: target.name))
         } : []
-        // A lamp's effects come after its parts, which would else be screens down under them.
+        // Effects come after "Switch off in" and a lamp's parts, which would else be screens down under them; a
+        // sensor's night light keeps its own.
         var main = own
         var after: [ControlsModel] = []
-        if !parts.isEmpty && !own.effects.isEmpty {
+        if !sensor && !own.effects.isEmpty {
             var effects = own
             effects.showsPower = false
             effects.brightness = nil
@@ -144,6 +163,11 @@ enum SheetLayout {
             glow: Glow(device.map { [$0] } ?? target.members),
             sensor: device.flatMap { $0.isSensor ? SensorModel(device: $0, offAfterMs: lit ? room?.presence?.offAfterMs : nil) : nil },
             humidifier: device.flatMap { $0.isHumidifier && $0.reachable ? HumidifierModel($0) : nil },
+            switchOff: target.reachable && target.state.on && !sensor && device?.isHumidifier != true
+                ? SwitchOffModel(
+                    name: NameField.limited("\(target.name) off"),
+                    timers: AutomationsLayout.offTimers(snapshot.automations, of: [target.ref.id]))
+                : nil,
             notAnswering: device != nil && !target.reachable,
             // Only what a connection that is not working says: else its note is about something else.
             trouble: device != nil && !target.reachable && integration?.status != "ok"

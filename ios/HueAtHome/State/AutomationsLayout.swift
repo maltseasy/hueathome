@@ -53,6 +53,8 @@ enum AutomationsLayout {
     /// How long a room waits with no one in it before switching off, in milliseconds as a rule keeps
     /// `offAfterMs`; none is never (`AFTER` in web/Sensor.jsx).
     static let waits: [Int?] = [nil, 10_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000]
+    /// How long "Switch off in" offers, in minutes (`OFF_IN` in web/LightSheet.jsx).
+    static let offIn = [15, 30, 60, 120]
     /// What the form can show of a step; an automation with more is left to its API (`SIMPLE`).
     static let simpleKeys: Set<String> = ["on", "brightness", "transitionMs", "mode", "targetHumidity", "mist"]
 
@@ -161,6 +163,30 @@ enum AutomationsLayout {
         guard when.time?.isEmpty == false || when.at?.isEmpty == false else { return false }
         guard automation.actions?.arrayValue?.count == 1, let step = steps(automation).first else { return false }
         return Set(step.set.keys).isSubset(of: simpleKeys)
+    }
+
+    // ---- switching off after a while ----
+
+    /// The timers that will switch off just one of `ids` (a light, a room or `all`), the next to ring first
+    /// (`offTimers` in web/api.js).
+    static func offTimers(_ automations: [Automation], of ids: [String]) -> [Automation] {
+        automations
+            .filter { automation in
+                guard automation.enabled, automation.when.at?.isEmpty == false,
+                    automation.actions?.arrayValue?.count == 1, let step = steps(automation).first
+                else { return false }
+                return step.set["on"] == .bool(false) && ids.contains(step.device ?? step.group ?? "")
+            }
+            .sorted { ($0.when.at ?? "") < ($1.when.at ?? "") }
+    }
+
+    /// The timer that switches `ref` off in so many minutes, as `POST` and `PATCH /automations` take it.
+    static func offTimer(_ ref: TargetRef, named name: String, minutes: Int) -> JSONValue {
+        .object([
+            "name": .string(name),
+            "when": .object(["inMs": .number(Double(minutes * 60_000))]),
+            "actions": .array([.object([ref.kind.rawValue: .string(ref.id), "set": .object(["on": false])])]),
+        ])
     }
 
     // ---- the lists ----

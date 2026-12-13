@@ -92,6 +92,25 @@ extension LiveStore {
         await call("DELETE", "/automations/\(id)")
     }
 
+    /// Switches `ref` off in so many minutes, by a timer of the server's (`SwitchOff` in web/LightSheet.jsx):
+    /// the first of `timers`, if any, becomes it, and the others go.
+    @discardableResult
+    func switchOff(_ ref: TargetRef, in minutes: Int, named name: String, replacing timers: [Automation]) async -> Bool {
+        let body = AutomationsLayout.offTimer(ref, named: name, minutes: minutes)
+        guard let first = timers.first else { return await addAutomation(body) }
+        let changed = await updateAutomation(first.id, body)
+        let dropped = await remove(Array(timers.dropFirst()))
+        return changed && dropped
+    }
+
+    /// Takes these automations away, one after another; whether all went.
+    @discardableResult
+    func remove(_ automations: [Automation]) async -> Bool {
+        var done = true
+        for automation in automations where !(await removeAutomation(automation.id)) { done = false }
+        return done
+    }
+
     // ---- integrations ----
 
     /// Asks an integration to do something: pair a bridge, look for lamps, sign in to Dreo. Only the fields
