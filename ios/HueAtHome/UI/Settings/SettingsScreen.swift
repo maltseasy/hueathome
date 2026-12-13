@@ -123,6 +123,7 @@ struct SettingsScreen: View {
                 fact(
                     "App version",
                     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+                if let expiry = Install.expiry { fact("Stops opening on", Install.day(expiry)) }
             }
             VStack(alignment: .leading, spacing: Theme.s05) {
                 ConfirmButton(title: "Use another server") { settings.askAgain() }
