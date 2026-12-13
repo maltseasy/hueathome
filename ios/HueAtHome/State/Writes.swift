@@ -64,7 +64,7 @@ extension LiveStore {
         return (try? JSONDecoder().decode(Made.self, from: data))?.id
     }
 
-    /// Changes a room's `name`, `deviceIds` or `presence` (see `Presence.json`).
+    /// Changes a room's `name`, `deviceIds` or `presence` (see `Presence.json()`).
     @discardableResult
     func updateRoom(_ id: String, _ fields: [String: JSONValue]) async -> Bool {
         await call("PATCH", "/groups/\(id)", .object(fields))

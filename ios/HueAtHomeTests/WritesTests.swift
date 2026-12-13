@@ -145,7 +145,7 @@ struct WritesTests {
     @Test func aPresenceRuleIsPatchedWholeWithItsNulls() async {
         let rig = await rig(devices: [.light("a"), .sensor("s")], groups: [.room("r", "Bedroom", ["a", "s"])])
         let rule = Presence(on: true, from: "22:00", to: "06:00", offAfterMs: 300_000)
-        await rig.store.updateRoom("r", ["presence": rule.json])
+        await rig.store.updateRoom("r", ["presence": rule.json()])
         #expect(rig.server.paths == ["PATCH /api/v1/groups/r"])
         #expect(
             body(rig.server)

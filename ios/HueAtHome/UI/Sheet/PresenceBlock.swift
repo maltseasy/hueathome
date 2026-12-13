@@ -39,8 +39,8 @@ struct PresenceBlock: View {
                     label: "When the room is", wide: true, options: AutomationsLayout.darkness,
                     value: AutomationsLayout.darkChoice(of: rule)
                 ) { value in
-                    // "any" is no number: a rule without the limit.
-                    save { $0.darkBelowLx = Double(value) }
+                    // "any" is no number: the limit is taken away.
+                    save(removingDark: value == "any") { $0.darkBelowLx = Double(value) }
                 }
             }
             Choice(
@@ -68,9 +68,9 @@ struct PresenceBlock: View {
         }
     }
 
-    private func save(_ change: (inout Presence) -> Void) {
+    private func save(removingDark: Bool = false, _ change: (inout Presence) -> Void) {
         var next = rule
         change(&next)
-        $held.hold(next) { await store.updateRoom(room.id, ["presence": next.json]) }
+        $held.hold(next) { await store.updateRoom(room.id, ["presence": next.json(removingDark: removingDark)]) }
     }
 }

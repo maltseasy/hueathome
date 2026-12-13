@@ -26,15 +26,19 @@ struct Presence: Decodable, Equatable {
     /// Whether it switches on only between two times: both are set, and neither is empty (`from && to`).
     var hasHours: Bool { from?.isEmpty == false && to?.isEmpty == false }
 
-    /// The server takes a presence rule only whole: the four keys, nulls included, and `darkBelowLx` where there
-    /// is a limit, which the server will not take as null.
-    var json: JSONValue {
+    /// The server takes a presence rule only whole: the four keys, nulls included, and `darkBelowLx` where there is
+    /// a limit. A rule without it keeps the room's: taking the limit away (`removingDark`) is said with a null.
+    func json(removingDark: Bool = false) -> JSONValue {
         func text(_ value: String?) -> JSONValue { value.map(JSONValue.string) ?? .null }
         var rule: [String: JSONValue] = [
             "on": .bool(on), "from": text(from), "to": text(to),
             "offAfterMs": offAfterMs.map { .number(Double($0)) } ?? .null,
         ]
-        if let darkBelowLx { rule["darkBelowLx"] = .number(darkBelowLx) }
+        if let darkBelowLx {
+            rule["darkBelowLx"] = .number(darkBelowLx)
+        } else if removingDark {
+            rule["darkBelowLx"] = .null
+        }
         return .object(rule)
     }
 }
