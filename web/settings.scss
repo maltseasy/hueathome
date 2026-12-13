@@ -113,6 +113,11 @@
 .settings .actions .cds--form-item {
   flex: 1 1 12rem;
 }
+// The line saying an action is on its way, or done, sits beside its button.
+.settings .actions .cds--inline-loading {
+  inline-size: auto;
+  min-block-size: $spacing-08;
+}
 
 // A fact about this server: its name, and its value at the right.
 .settings .fact {
