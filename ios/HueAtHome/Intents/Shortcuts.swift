@@ -10,9 +10,11 @@ struct LightTarget: AppEntity, Equatable {
     let id: String
     var name: String
     var isRoom = false
+    /// The room a light or plug is in: on a screen it tells apart two of one name.
+    var room: String?
 
     var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(name)", subtitle: isRoom ? "Room" : nil)
+        DisplayRepresentation(title: "\(name)", subtitle: isRoom ? "Room" : room.map { LocalizedStringResource("\($0)") })
     }
 }
 
@@ -23,10 +25,13 @@ struct LightTargetQuery: EnumerableEntityQuery {
     }
 
     /// A saved shortcut or a spoken name arrives as an id. When the server cannot be asked, the id still
-    /// stands, so that the intent runs and says why; a failed lookup would only say it did not work.
+    /// stands, so that the intent runs and says why; a failed lookup would only say it did not work. An id the
+    /// server no longer has is left out, as `EntityQuery` asks.
     @MainActor
     func entities(for identifiers: [String]) async throws -> [LightTarget] {
-        guard let all = try? await allEntities() else { return identifiers.map { LightTarget(id: $0, name: "?") } }
+        guard let all = try? await allEntities() else {
+            return identifiers.map { LightTarget(id: $0, name: "That room or light") }
+        }
         return all.filter { identifiers.contains($0.id) }
     }
 }

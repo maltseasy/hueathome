@@ -143,7 +143,7 @@ final class LiveStore {
     /// server, so a change to something that shows off switches it on as well.
     func set(_ change: Change, on ref: TargetRef) {
         guard let shown, let target = Display.target(ref, in: shown, holds: holds, at: Date()) else { return }
-        let full = ChangeRules.withPower(change, isOn: ChangeRules.reaches(change, target))
+        let full = ChangeRules.withPower(change, for: target)
         hold(Display.holds(for: full, to: ref, in: shown))
         queue.push(full, to: ref)
     }
@@ -153,12 +153,8 @@ final class LiveStore {
     }
 
     private func send(_ change: Change, to ref: TargetRef) async throws {
-        let results = try await client.send(change, to: ref)
-        // One that is not answering says so on its tile, nowhere else (`act` in web/api.js): the others still
-        // changed. When nothing took the change the server answers 502, and the client throws its error.
-        guard let failed = results.first(where: { !$0.ok && $0.error?.code != "device_unreachable" }) else { return }
-        throw ServerError(
-            code: failed.error?.code ?? "failed", message: failed.error?.message ?? "A light did not take the change.")
+        // One that is not answering says so on its tile, nowhere else (`act` in web/api.js).
+        _ = try await client.send(change, to: ref)
     }
 
     /// After a failure the truth shows at once: nothing the person set is kept on screen.

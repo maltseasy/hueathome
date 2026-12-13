@@ -14,11 +14,24 @@ struct SiriHome {
     }
 
     /// What can be asked for by name: the rooms with something to switch, then the lights and plugs, each in
-    /// name order. No sensor, humidifier or part of a lamp.
+    /// name order. No sensor, humidifier or part of a lamp. A voice has only the name to go by, so a light
+    /// named as a room is "Hallway light", which leaves the name to the room, and lights that share a name are
+    /// each called with their room ("Office Ceiling").
     static func targets(in snapshot: Snapshot) -> [LightTarget] {
         let rooms = Targets.byName(snapshot.groups, name: \.name).filter { !Targets.members(of: $0, in: snapshot).isEmpty }
-        return rooms.map { LightTarget(id: $0.id, name: $0.name, isRoom: true) }
-            + Targets.topDevices(snapshot).map { LightTarget(id: $0.id, name: $0.name) }
+        let devices = Targets.topDevices(snapshot)
+        func same(_ one: String, _ other: String) -> Bool { one.localizedCaseInsensitiveCompare(other) == .orderedSame }
+        let lights = devices.map { device in
+            let room = snapshot.groups.first { $0.deviceIds.contains(device.id) }?.name
+            var name = device.name
+            if let room, devices.count(where: { same($0.name, device.name) }) > 1 {
+                name = "\(room) \(name)"
+            } else if rooms.contains(where: { same($0.name, device.name) }) {
+                name += device.kind == "plug" ? " plug" : " light"
+            }
+            return LightTarget(id: device.id, name: name, room: room)
+        }
+        return rooms.map { LightTarget(id: $0.id, name: $0.name, isRoom: true) } + lights
     }
 
     func targets() async throws -> [LightTarget] {
@@ -28,14 +41,12 @@ struct SiriHome {
     // ---- commands, each answering what to say ----
 
     func allOff() async throws -> String {
-        try await send(["on": false], to: .all)
-        return "All lights are off."
+        try await send(["on": false], to: [.all], saying: "All lights are off.")
     }
 
     func power(_ target: LightTarget, on: Bool) async throws -> String {
         let found = try await find(target)
-        try await send(["on": .bool(on)], to: found.ref)
-        return "\(found.name) is \(on ? "on" : "off")."
+        return try await send(["on": .bool(on)], to: [found.ref], saying: "\(found.name) is \(on ? "on" : "off").")
     }
 
     func brightness(_ target: LightTarget, _ percent: Int) async throws -> String {
@@ -44,9 +55,12 @@ struct SiriHome {
         guard found.capabilities["brightness"].isWritable else {
             throw ServerError(code: "cannot_dim", message: "\(found.name) can't be dimmed.")
         }
-        let change: Change = ["brightness": .number(Double(percent))]
-        try await send(ChangeRules.withPower(change, isOn: ChangeRules.reaches(change, found)), to: found.ref)
-        return "\(found.name) is at \(percent)%."
+        let change = ChangeRules.withPower(["brightness": .number(Double(percent))], for: found)
+        // Nor may a dark room's switch-on reach its plugs: where it has one, its lights are told one by one.
+        let lights = found.members.filter { $0.kind != "plug" }
+        let apart = change["on"] != nil && lights.count < found.members.count
+        let refs = apart ? lights.map { TargetRef.device($0.id) } : [found.ref]
+        return try await send(change, to: refs, saying: "\(found.name) is at \(percent)%.")
     }
 
     // ---- the server ----
@@ -63,19 +77,23 @@ struct SiriHome {
     private func find(_ target: LightTarget) async throws -> ResolvedTarget {
         let snapshot = try await snapshot()
         let ref: TargetRef = snapshot.groups.contains { $0.id == target.id } ? .group(target.id) : .device(target.id)
-        guard let found = Targets.resolve(ref, in: snapshot) else {
+        guard var found = Targets.resolve(ref, in: snapshot) else {
             throw ServerError(code: "not_found", message: "\(target.name) is no longer there.")
         }
+        // Said as it is offered.
+        found.name = Self.targets(in: snapshot).first { $0.id == target.id }?.name ?? found.name
         return found
     }
 
-    /// As `LiveStore` sends: a light that does not answer is no failure while others took the change. When
-    /// none did, the server answers with an error, which the client throws.
-    private func send(_ change: Change, to ref: TargetRef) async throws {
-        let results = try await client.send(change, to: ref)
-        guard let failed = results.first(where: { !$0.ok && $0.error?.code != "device_unreachable" }) else { return }
-        throw ServerError(
-            code: failed.error?.code ?? "failed", message: failed.error?.message ?? "A light did not take the change.")
+    /// Sends one command and answers `said`, followed by the lights that did not answer it: the app shows
+    /// those on their tiles, and Siri has no tile.
+    private func send(_ change: Change, to refs: [TargetRef], saying said: String) async throws -> String {
+        let missed = try await client.send(change, to: refs).filter { !$0.ok }.compactMap(\.device)
+        guard !missed.isEmpty else { return said }
+        // Read only now that names are needed. Without them the person still hears that not all answered.
+        let offered = (try? await snapshot()).map(Self.targets(in:)) ?? []
+        let names = offered.filter { missed.contains($0.id) }.map(\.name)
+        return "\(said) \(names.isEmpty ? "Some lights" : names.formatted(.list(type: .and))) did not answer."
     }
 }
 

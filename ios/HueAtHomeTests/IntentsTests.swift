@@ -47,6 +47,19 @@ struct IntentsTests {
         #expect(targets.contains(fan) && !targets.contains { $0.name == "Bedroom humidifier" })
     }
 
+    /// Siri has only the name to go by.
+    @Test func aLightNamedAsARoomOrAsAnotherLightIsCalledApart() {
+        let snapshot = Snapshot(
+            devices: [
+                .light("a", name: "Hallway"), .light("b", name: "Ceiling"), .light("c", name: "Ceiling"),
+                .plug("p", name: "Study"),
+            ],
+            groups: [.room("h", "Hallway", ["a", "b"]), .room("s", "Study", ["c", "p"])])
+        #expect(
+            SiriHome.targets(in: snapshot).map(\.name)
+                == ["Hallway", "Study", "Hallway Ceiling", "Study Ceiling", "Hallway light", "Study plug"])
+    }
+
     // ---- what each intent sends ----
 
     @Test func allLightsOffIsOneActionForEveryLight() async throws {
@@ -96,7 +109,33 @@ struct IntentsTests {
         #expect(server.actions.isEmpty)
     }
 
+    @Test func aBrightnessForADarkRoomLeavesItsPlugsOff() async throws {
+        server.answer(
+            """
+            {"devices":[
+              {"id":"l","name":"Pendant","kind":"light","reachable":true,"state":{"on":false},
+               "capabilities":{"on":{"type":"boolean"},"brightness":{"type":"number","min":1,"max":100}}},
+              {"id":"p","name":"Kettle","kind":"plug","reachable":true,"state":{"on":false},
+               "capabilities":{"on":{"type":"boolean"}}}],
+             "groups":[{"id":"k","name":"Kitchen","type":"room","deviceIds":["l","p"]}]}
+            """)
+        _ = try await home.brightness(LightTarget(id: "k", name: "Kitchen", isRoom: true), 40)
+        #expect(server.bodies == [.object(["actions": .array([action("device", "l", ["brightness": 40, "on": true])])])])
+    }
+
     // ---- failures ----
+
+    /// Siri has no tile to show a light that did not answer on, so it says which.
+    @Test func aLightThatDidNotAnswerIsNamedAfterWhatWasDone() async throws {
+        server.answer(
+            """
+            {"results":[{"action":0,"device":"14d99c422a5b","ok":true},
+              {"action":0,"device":"7af8955042da","ok":false,
+               "error":{"code":"device_unreachable","message":"Ceiling did not answer"}}]}
+            """)
+        server.answer(Fixtures.text("state", "json"))
+        #expect(try await home.allOff() == "All lights are off. Ceiling did not answer.")
+    }
 
     /// The system reads a thrown error's words through this conformance, to put them in the dialog.
     @Test func aFailureIsSaidInItsOwnWords() async {
