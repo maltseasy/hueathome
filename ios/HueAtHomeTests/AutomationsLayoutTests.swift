@@ -153,6 +153,77 @@ struct AutomationsLayoutTests {
         #expect(AutomationsLayout.clock(AutomationsLayout.date(clock: nil)) == "07:00")
     }
 
+    // ---- switching off after a while ----
+
+    /// Cancel and a new choice delete what this finds: never a nightly one, one that does more, one that is off or
+    /// another light's.
+    @Test func aTargetsOffTimersAreThoseThatOnlySwitchItOffTheNextFirst() {
+        func step(_ key: String, _ id: String, on: Bool = false) -> JSONValue {
+            .object([key: .string(id), "set": .object(["on": .bool(on)])])
+        }
+        func timer(_ id: String, _ hour: Int, _ steps: [JSONValue], enabled: Bool = true) -> Automation {
+            Automation(
+                id: id, name: id, enabled: enabled, when: .init(at: "2026-12-14T\(hour):00:00.000Z"), actions: .array(steps))
+        }
+        let later = timer("later", 11, [step("group", "r")])
+        let sooner = timer("sooner", 10, [step("device", "a")])
+        let others = [
+            Automation(id: "nightly", name: "n", enabled: true, when: .init(time: "23:30"), actions: [step("device", "a")]),
+            timer("switchesOn", 10, [step("device", "a", on: true)]),
+            timer("andAnother", 10, [step("device", "a"), step("device", "b")]),
+            timer("isOff", 10, [step("device", "a")], enabled: false),
+            timer("anotherLight", 10, [step("device", "b")]),
+        ]
+        #expect(AutomationsLayout.offTimers([later] + others + [sooner], of: ["r", "a"]).map(\.id) == ["sooner", "later"])
+        #expect(AutomationsLayout.offTimers([sooner], of: ["r"]).isEmpty)
+    }
+
+    /// Else a timer on a room's tile could not be cancelled in the panel that tile opens.
+    @Test func aRoomShownAsItsOneLightAndThatLightShareTheirTimers() {
+        let snapshot = Snapshot(
+            devices: [.light("a"), .light("b", reachable: false), .light("c"), .light("d")],
+            groups: [.room("h", "Hall", ["a", "b"]), .room("o", "Office", ["c", "d"])])
+        #expect(AutomationsLayout.timedIds(.group("h"), in: snapshot) == ["h", "a"])
+        #expect(AutomationsLayout.timedIds(.device("a"), in: snapshot) == ["h", "a"])
+        // The other light of that room, a room of two and every light have only their own.
+        #expect(AutomationsLayout.timedIds(.device("b"), in: snapshot) == ["b"])
+        #expect(AutomationsLayout.timedIds(.group("o"), in: snapshot) == ["o"])
+        #expect(AutomationsLayout.timedIds(.device("c"), in: snapshot) == ["c"])
+        #expect(AutomationsLayout.timedIds(.all, in: snapshot) == ["all"])
+    }
+
+    @Test func anOffTimerIsOneStepInMilliseconds() {
+        #expect(AutomationsLayout.offIn == [15, 30, 60, 120])
+        #expect(
+            AutomationsLayout.offTimer(.group("r"), named: "Bedroom off", minutes: 30)
+                == .object([
+                    "name": "Bedroom off", "when": .object(["inMs": .number(1_800_000)]),
+                    "actions": .array([.object(["group": "r", "set": .object(["on": false])])]),
+                ]))
+    }
+
+    // ---- the dark ----
+
+    @Test func theDarknessMarkedIsTheRulesLimit() {
+        #expect(AutomationsLayout.darkness.map(\.value) == ["any", "50", "10"])
+        #expect(AutomationsLayout.darkChoice(of: Presence(on: true)) == "any")
+        #expect(AutomationsLayout.darkChoice(of: Presence(on: true, darkBelowLx: 50)) == "50")
+        #expect(AutomationsLayout.darkChoice(of: Presence(on: true, darkBelowLx: 10)) == "10")
+    }
+
+    @Test func aRoomCanWaitForTheDarkOnlyWhenItsPresenceSensorMeasuresLight() {
+        let lux = Capability(type: "number", unit: "lx", access: "r")
+        var sensor = Device.sensor("s"), air = Device.airSensor("s")
+        sensor.capabilities["illuminance"] = lux
+        air.capabilities["illuminance"] = lux
+        let room = LightGroup.room("r", "Bedroom", ["s"])
+        func measures(_ device: Device) -> Bool {
+            AutomationsLayout.measuresLight(room, in: Snapshot(devices: [device], groups: [room]))
+        }
+        #expect(measures(sensor))
+        #expect(!measures(.sensor("s")) && !measures(air))
+    }
+
     // ---- the form ----
 
     private let places = [

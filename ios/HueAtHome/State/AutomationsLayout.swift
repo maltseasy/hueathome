@@ -53,6 +53,18 @@ enum AutomationsLayout {
     /// How long a room waits with no one in it before switching off, in milliseconds as a rule keeps
     /// `offAfterMs`; none is never (`AFTER` in web/Sensor.jsx).
     static let waits: [Int?] = [nil, 10_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000]
+    /// How dark the sensor must find a room for its presence to switch it on, by the rule's `darkBelowLx`: "any" is
+    /// no limit (`DARK` in web/Sensor.jsx).
+    static let darkness = [
+        ChoiceOption(value: "any", label: "Any brightness"), ChoiceOption(value: "50", label: "Dim (under 50 lx)"),
+        ChoiceOption(value: "10", label: "Dark (under 10 lx)"),
+    ]
+    /// Which of `darkness` a rule holds.
+    static func darkChoice(of rule: Presence) -> String {
+        rule.darkBelowLx.map { Words.plain(.number($0)) } ?? "any"
+    }
+    /// How long "Switch off in" offers, in minutes (`OFF_IN` in web/LightSheet.jsx).
+    static let offIn = [15, 30, 60, 120]
     /// What the form can show of a step; an automation with more is left to its API (`SIMPLE`).
     static let simpleKeys: Set<String> = ["on", "brightness", "transitionMs", "mode", "targetHumidity", "mist"]
 
@@ -163,7 +175,48 @@ enum AutomationsLayout {
         return Set(step.set.keys).isSubset(of: simpleKeys)
     }
 
+    // ---- switching off after a while ----
+
+    /// The timers that will switch off just one of `ids` (a light, a room or `all`), the next to ring first
+    /// (`offTimers` in web/api.js).
+    static func offTimers(_ automations: [Automation], of ids: [String]) -> [Automation] {
+        automations
+            .filter { automation in
+                guard automation.enabled, automation.when.at?.isEmpty == false,
+                    automation.actions?.arrayValue?.count == 1, let step = steps(automation).first
+                else { return false }
+                return step.set["on"] == .bool(false) && ids.contains(step.device ?? step.group ?? "")
+            }
+            .sorted { ($0.when.at ?? "") < ($1.when.at ?? "") }
+    }
+
+    /// Whose timers a panel is about (`timedIds` in web/api.js): a room shown as its one light and that light share
+    /// theirs, as the room's tile does.
+    static func timedIds(_ ref: TargetRef, in snapshot: Snapshot) -> [String] {
+        let room = snapshot.groups.first { ref.kind == .device ? $0.deviceIds.contains(ref.id) : $0.id == ref.id }
+        guard let room, let only = HomeLayout.onlyLight(Targets.members(of: room, in: snapshot)),
+            ref.kind == .group || ref.id == only.id
+        else { return [ref.id] }
+        return [room.id, only.id]
+    }
+
+    /// The timer that switches `ref` off in so many minutes, as `POST` and `PATCH /automations` take it.
+    static func offTimer(_ ref: TargetRef, named name: String, minutes: Int) -> JSONValue {
+        .object([
+            "name": .string(name),
+            "when": .object(["inMs": .number(Double(minutes * 60_000))]),
+            "actions": .array([.object([ref.kind.rawValue: .string(ref.id), "set": .object(["on": false])])]),
+        ])
+    }
+
     // ---- the lists ----
+
+    /// Whether the sensor a room follows says how light it is: only then can its rule wait for the dark.
+    static func measuresLight(_ room: LightGroup, in snapshot: Snapshot) -> Bool {
+        snapshot.devices.contains {
+            room.deviceIds.contains($0.id) && $0.isPresence && $0.capabilities["illuminance"] != nil
+        }
+    }
 
     /// The rooms that follow a presence sensor, each with what is in it and what its sensor says.
     static func watched(_ snapshot: Snapshot) -> [WatchedRoom] {

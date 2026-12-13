@@ -11,6 +11,8 @@ struct TileModel: Identifiable, Equatable {
     var name: String
     /// Under the name: the bulb, or how many are on.
     var about: String
+    /// `about` says when a timer switches it off.
+    var timed = false
     /// The lights it shows, that answer.
     var lights: [Device]
     /// False for a tile whose lights cannot be dimmed: no bar, and a drag does nothing.
@@ -94,6 +96,13 @@ enum HomeLayout {
         return here.isEmpty ? "Not answering" : count(here)
     }
 
+    /// The light a room's tile stands for, if it is one: its one light that answers, or its one light at all
+    /// (`onlyLight` in web/api.js).
+    static func onlyLight(_ lights: [Device]) -> Device? {
+        let here = lights.filter(\.reachable)
+        return here.count == 1 ? here[0] : lights.count == 1 ? lights[0] : nil
+    }
+
     /// The whole home in a few words (`summary` in web/Home.jsx).
     static func summary(_ lights: [Device]) -> String {
         let on = lights.filter(\.isLit).count
@@ -102,18 +111,27 @@ enum HomeLayout {
         return on == 1 ? "1 light on" : "All \(on) lights on"
     }
 
-    static func home(_ shown: Snapshot) -> HomeModel {
+    /// "Off at 23:45" while a timer will switch one of `ids` off (`offAt` in web/Home.jsx).
+    static func offAt(
+        _ automations: [Automation], of ids: [String], locale: Locale = .current, calendar: Calendar = .current
+    ) -> String? {
+        AutomationsLayout.offTimers(automations, of: ids).first?.when.at.flatMap(Moments.parse)
+            .map { "Off at \(Moments.clock($0, locale: locale, calendar: calendar))" }
+    }
+
+    static func home(_ shown: Snapshot, locale: Locale = .current, calendar: Calendar = .current) -> HomeModel {
         let tops = shown.devices.filter { $0.parent == nil }
         let every = Targets.allLights(shown)
         let all = every.filter(\.reachable)
         let inARoom = Set(shown.groups.flatMap(\.deviceIds))
+        let until = { offAt(shown.automations, of: $0, locale: locale, calendar: calendar) }
         // In the server's order, as the page has them: the order rooms were made in.
         var rooms = shown.groups
             .map { group in (group, tops.filter { group.deviceIds.contains($0.id) }) }
             .filter { !$0.1.isEmpty }
-            .map { room($0.0, devices: $0.1) }
+            .map { room($0.0, devices: $0.1, until: until) }
         let loose = tops.filter { !inARoom.contains($0.id) }
-        if !loose.isEmpty { rooms.append(self.room(nil, devices: loose)) }
+        if !loose.isEmpty { rooms.append(self.room(nil, devices: loose, until: until)) }
         var empty: String?
         if !tops.contains(where: \.isLight) && (shown.groups.isEmpty || rooms.isEmpty) {
             let what = shown.groups.isEmpty ? "rooms" : "lights"
@@ -129,42 +147,49 @@ enum HomeLayout {
 
     /// A room in one block: the room as a tile, its lights and humidifiers as theirs, and on a line at the
     /// end the ones that are not answering. A room with one light, or with one that answers, is that light. A
-    /// room with no light has no tile of its own: its name stands in for it.
-    private static func room(_ group: LightGroup?, devices: [Device]) -> RoomModel {
+    /// room with no light has no tile of its own: its name stands in for it. `until` says when a timer switches
+    /// one of those ids off.
+    private static func room(_ group: LightGroup?, devices: [Device], until: ([String]) -> String?) -> RoomModel {
         let lights = devices.filter(\.isLight).sorted(by: byName)
         let humidifiers = devices.filter(\.isHumidifier).sorted(by: byName)
         let here = lights.filter(\.reachable)
-        let only = group == nil ? nil : here.count == 1 ? here[0] : lights.count == 1 ? lights[0] : nil
+        let only = group == nil ? nil : onlyLight(lights)
         let away = (lights + humidifiers).filter { !$0.reachable && $0.id != only?.id }
         var tile: TileModel?
         if let group, !lights.isEmpty {
-            // "Off" is said once, by the level: under the name stands how many lights, or which one.
+            // A timer for the room, or for its one light, is said on the room's tile.
+            let ends = until([group.id] + (only.map { [$0.id] } ?? []))
+            // "Off" is said once, by the level: under the name stands how many lights, or which one, and so it
+            // does for one light that is on, which needs no "On" beside when it goes off.
             var about = said(lights)
-            if !here.isEmpty && !here.contains(where: \.isLit) { about = only?.name ?? Words.plural(here.count, "light") }
+            if about == "Off" || (about == "On" && ends != nil) { about = only?.name ?? Words.plural(here.count, "light") }
             else if let only { about = "\(only.name) · \(about)" }
+            about = [about, ends].compactMap { $0 }.joined(separator: " · ")
             tile = TileModel(
                 id: "room:" + group.id, ref: .group(group.id), opens: only.map { .device($0.id) } ?? .group(group.id),
-                name: group.name, about: about, lights: here,
+                name: group.name, about: about, timed: ends != nil, lights: here,
                 dims: here.contains { $0.capabilities["brightness"] != nil }, big: true)
         }
         return RoomModel(
             room: group?.id,
             name: group?.name ?? "Not in a room",
             tile: tile,
-            tiles: (only != nil ? [] : here.map(self.tile)) + humidifiers.filter(\.reachable).map(self.tile),
+            tiles: (only != nil ? [] : here.map { self.tile($0, until: until([$0.id])) })
+                + humidifiers.filter(\.reachable).map { self.tile($0) },
             away: away,
             sensors: devices.filter(\.isSensor).sorted(by: byName),
             offAfterMs: here.contains(where: \.isLit) ? group?.presence?.offAfterMs : nil)
     }
 
     /// A light or a humidifier as a tile of its own: a humidifier says what it is doing where a light says
-    /// which bulb it is, unless that is "Off", which its level says already (`about` in web/Home.jsx).
-    static func tile(_ device: Device) -> TileModel {
+    /// which bulb it is, unless that is "Off", which its level says already (`about` in web/Home.jsx). A light a
+    /// timer will switch off says when (`until`).
+    static func tile(_ device: Device, until: String? = nil) -> TileModel {
         let doing = device.isHumidifier ? Humidifier.doing(device) : "Off"
         return TileModel(
             id: device.id + ":" + device.capabilities.keys.sorted().joined(separator: ","), ref: .device(device.id),
             opens: .device(device.id), name: device.name,
-            about: doing == "Off" ? device.model ?? "" : doing, lights: [device],
+            about: until ?? (doing == "Off" ? device.model ?? "" : doing), timed: until != nil, lights: [device],
             dims: device.capabilities["brightness"] != nil, big: false)
     }
 }

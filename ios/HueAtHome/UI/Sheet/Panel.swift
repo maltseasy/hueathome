@@ -35,11 +35,19 @@ struct PanelHeading: View {
 /// A section: its controls 24 apart, under its heading if it has one.
 struct PanelSection<Content: View>: View {
     var heading: String?
+    /// To send VoiceOver to the heading from a control that is about to go.
+    var headingFocus: AccessibilityFocusState<Bool>.Binding?
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.s05) {
-            if let heading { PanelHeading(text: heading) }
+            if let heading {
+                if let headingFocus {
+                    PanelHeading(text: heading).accessibilityFocused(headingFocus)
+                } else {
+                    PanelHeading(text: heading)
+                }
+            }
             VStack(alignment: .leading, spacing: Theme.s06) { content }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

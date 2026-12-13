@@ -108,6 +108,9 @@ struct APIClient {
             throw ServerError.noAnswer
         }
         guard (200..<300).contains(response.statusCode) else {
+            // What is already gone is what was asked for: a second tap, or a timer that rang just then, says
+            // nothing (`call` in web/api.js).
+            if method == "DELETE" && response.statusCode == 404 { return Data() }
             let failure = (try? JSONDecoder().decode(Answer.self, from: data))?.error
             throw ServerError(
                 code: failure?.code ?? "http_\(response.statusCode)",

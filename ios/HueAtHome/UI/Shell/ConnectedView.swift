@@ -26,7 +26,7 @@ struct ConnectedView: View {
                     HomeScreen(store: store, onForget: settings.askAgain, onSettings: { tab = .settings })
                 }
                 screen(.automations) { AutomationsScreen(store: store) }
-                screen(.settings) { SettingsScreen(settings: settings, store: store) }
+                screen(.settings) { SettingsScreen(settings: settings, store: store, visible: tab == .settings) }
             }
             .statusOverlays(store)
             TabBar(selection: $tab)
@@ -36,6 +36,7 @@ struct ConnectedView: View {
             LightSheet(store: store, ref: ref)
         }
         .modifier(SiriNames(store: store))
+        .haptics(store, front: sheet == nil)
         .onAppear {
             if scenePhase == .active { store.start() }
         }

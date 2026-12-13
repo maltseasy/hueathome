@@ -22,8 +22,10 @@ struct FieldLabel: View {
 
 /// A few choices, all in view and one tap each: Carbon's tiles in a grid, a check on the chosen one
 /// (`Choice` in web/controls.jsx). With one chosen value it is a pick; with a set, any number can be chosen.
-/// `wide` gives each tile more room, for long names.
+/// `wide` gives each tile more room, for long names. At the largest text sizes they go one to a line.
 struct Choice: View {
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var label: String?
     /// What it is set to, after the label: "Days · Weekdays".
     var hint: String?
@@ -64,15 +66,19 @@ struct Choice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.s03) {
             if let label { FieldLabel(text: label, hint: hint) }
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: wide ? 160 : 104), spacing: Theme.s02, alignment: .top)],
-                spacing: Theme.s02
-            ) {
+            LazyVGrid(columns: columns, spacing: Theme.s02) {
                 ForEach(options) { option in
                     tile(option)
                 }
             }
         }
+    }
+
+    /// Two or more to a line would break the words in them at the largest sizes.
+    private var columns: [GridItem] {
+        textSize.isAccessibilitySize
+            ? [GridItem(.flexible())]
+            : [GridItem(.adaptive(minimum: wide ? 160 : 104), spacing: Theme.s02, alignment: .top)]
     }
 
     private func tile(_ option: ChoiceOption) -> some View {

@@ -197,6 +197,21 @@ struct LiveStoreTests {
         #expect(rig.server.actions.last == action(ceiling, ["brightness": 35]))
     }
 
+    /// What the phone taps back: a switch, and each tenth a brightness passes, not every step of a drag.
+    @Test func aSwitchAndEachTenthOfADragAreFelt() async {
+        let rig = await connected()
+        rig.store.set(["brightness": 84], on: desk)  // from 80
+        #expect(rig.store.felt == nil)
+        rig.store.set(["brightness": 92], on: desk)
+        #expect(rig.store.felt == Felt(haptic: .tenth, count: 1))
+        rig.store.set(["brightness": 71], on: desk)
+        #expect(rig.store.felt == Felt(haptic: .tenth, count: 2))
+        rig.store.set(["on": false], on: desk)
+        #expect(rig.store.felt == Felt(haptic: .power, count: 3))
+        rig.store.set(["on": true, "brightness": 40], on: desk)
+        #expect(rig.store.felt == Felt(haptic: .power, count: 4))
+    }
+
     @Test func aChangeToALightThatIsOnIsSentAsItIs() async {
         let rig = await connected()
         rig.store.set(["color": "#ff0000"], on: desk)

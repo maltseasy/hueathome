@@ -268,4 +268,39 @@ struct HomeLayoutTests {
         let after = HomeLayout.tile(.light("a", color: "#ff0000"))
         #expect(before.id != after.id)
     }
+
+    // ---- a timer ----
+
+    private func off(_ key: String, _ id: String, at: String) -> Automation {
+        Automation(
+            id: id, name: id, enabled: true, when: .init(at: at),
+            actions: [.object([key: .string(id), "set": .object(["on": false])])])
+    }
+
+    private func home(_ devices: [Device], _ groups: [LightGroup], timers: [Automation]) throws -> HomeModel {
+        var snapshot = Snapshot(devices: devices, groups: groups)
+        snapshot.automations = timers
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = try #require(TimeZone(identifier: "UTC"))
+        return HomeLayout.home(snapshot, locale: Locale(identifier: "en_GB"), calendar: utc)
+    }
+
+    @Test func theTileOfWhatATimerWillSwitchOffSaysWhen() throws {
+        let office = try #require(
+            home(
+                [.light("a", name: "Desk"), .light("b", name: "Floor")], [.room("r", "Office", ["a", "b"])],
+                timers: [off("group", "r", at: "2026-12-14T23:45:00.000Z"), off("device", "a", at: "2026-12-14T23:50:00.000Z")]
+            ).rooms.first)
+        #expect(office.tile?.about == "All 2 on · Off at 23:45")
+        #expect(office.tiles.map(\.about) == ["Off at 23:50", ""])
+    }
+
+    /// The one light's timer is the room tile's, which then needs no "On" beside it; a light in no room says its own.
+    @Test func aOneLightRoomAndALooseLightSayTheirTimerToo() throws {
+        let model = try home(
+            [.light("p", name: "Pendant"), .light("l", name: "Loose")], [.room("k", "Kitchen", ["p"])],
+            timers: [off("device", "p", at: "2026-12-14T07:05:00.000Z"), off("device", "l", at: "2026-12-14T07:10:00.000Z")])
+        #expect(model.rooms.first?.tile?.about == "Pendant · Off at 07:05")
+        #expect(model.rooms.last?.tiles.map(\.about) == ["Off at 07:10"])
+    }
 }

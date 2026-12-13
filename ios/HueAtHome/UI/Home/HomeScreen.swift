@@ -15,7 +15,10 @@ struct HomeScreen: View {
         let model = store.shown.map { HomeLayout.home($0) }
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.s07) {
-                header(model)
+                VStack(alignment: .leading, spacing: 0) {
+                    header(model)
+                    installNotice
+                }
                 if let model {
                     content(model)
                 } else {
@@ -29,6 +32,20 @@ struct HomeScreen: View {
         .background(Theme.background.color, ignoresSafeAreaEdges: .all)
         .scrollIndicators(.hidden)
         .underStatusBar()
+    }
+
+    /// In the last day and a half before the app stops opening: how long it has, and what to do.
+    @ViewBuilder private var installNotice: some View {
+        if let expiry = Install.expiry {
+            // By its own clock: it comes while the app stays open.
+            TimelineView(.everyMinute) { context in
+                if let text = Install.notice(expiry, now: context.date) {
+                    Notice(kind: .warning, text: text)
+                        .padding(.top, Theme.s05)
+                        .accessibilityIdentifier("install-notice")
+                }
+            }
+        }
     }
 
     /// Until the server has answered once: where it is being looked for, and what to do if it is not there.

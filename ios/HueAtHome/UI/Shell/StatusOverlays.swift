@@ -12,6 +12,15 @@ extension View {
             .padding(.bottom, Theme.s05)
         }
     }
+
+    /// What a hand does is felt: a switch, a brightness passing a tenth, and a failure. On the screens and on the
+    /// sheet over them; only the one in front plays it.
+    func haptics(_ store: LiveStore, front: Bool = true) -> some View {
+        sensoryFeedback(trigger: store.felt) { _, felt in
+            front ? felt.map { $0.haptic == .power ? .impact(weight: .medium) : .selection } : nil
+        }
+        .sensoryFeedback(.error, trigger: store.toast?.id) { _, toast in front && toast != nil }
+    }
 }
 
 /// What stands between this phone and the server, in Carbon's inline notification: the server is away, what

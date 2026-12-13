@@ -13,6 +13,7 @@ struct PresenceBlock: View {
 
     private var rule: Presence { held.value ?? room.presence ?? Presence() }
     private var hasHours: Bool { rule.hasHours }
+    private var measuresLight: Bool { store.snapshot.map { AutomationsLayout.measuresLight(room, in: $0) } ?? false }
 
     private static let anyHour = "At any hour"
     private static let between = "Between two times"
@@ -32,6 +33,15 @@ struct PresenceBlock: View {
                 let ready = store.canSend
                 TimeWheel(label: "From", time: rule.from, ready: ready) { time in if hasHours { save { $0.from = time } } }
                 TimeWheel(label: "Until", time: rule.to, ready: ready) { time in if hasHours { save { $0.to = time } } }
+            }
+            if rule.on && measuresLight {
+                Choice(
+                    label: "When the room is", wide: true, options: AutomationsLayout.darkness,
+                    value: AutomationsLayout.darkChoice(of: rule)
+                ) { value in
+                    // "any" is no number: the limit is taken away.
+                    save(removingDark: value == "any") { $0.darkBelowLx = Double(value) }
+                }
             }
             Choice(
                 label: "Switch off after no one for",
@@ -58,9 +68,9 @@ struct PresenceBlock: View {
         }
     }
 
-    private func save(_ change: (inout Presence) -> Void) {
+    private func save(removingDark: Bool = false, _ change: (inout Presence) -> Void) {
         var next = rule
         change(&next)
-        $held.hold(next) { await store.updateRoom(room.id, ["presence": next.json]) }
+        $held.hold(next) { await store.updateRoom(room.id, ["presence": next.json(removingDark: removingDark)]) }
     }
 }

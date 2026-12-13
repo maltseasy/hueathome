@@ -128,13 +128,24 @@ struct SnapshotTests {
         let room: LightGroup = try decode(
             #"{"id":"r","name":"Bedroom","type":"room","deviceIds":["a","s"],"presence":{"on":true,"from":null,"to":null,"offAfterMs":300000}}"#)
         #expect(room.presence == Presence(on: true, from: nil, to: nil, offAfterMs: 300_000))
+        let dark: LightGroup = try decode(
+            #"{"id":"r","name":"Bedroom","type":"room","deviceIds":[],"presence":{"on":true,"from":null,"to":null,"offAfterMs":null,"darkBelowLx":10}}"#)
+        #expect(dark.presence?.darkBelowLx == 10)
         let bare: LightGroup = try decode(#"{"id":"r","name":"Hall","type":"room","deviceIds":[]}"#)
         #expect(bare.presence == nil)
     }
 
     @Test func aPresenceRuleIsSentWholeWithItsNulls() {
         let rule = Presence(on: true, from: "22:00", to: nil, offAfterMs: nil)
-        #expect(rule.json == .object(["on": true, "from": "22:00", "to": .null, "offAfterMs": .null]))
+        #expect(rule.json() == .object(["on": true, "from": "22:00", "to": .null, "offAfterMs": .null]))
+        // A limit goes with it. Without one the key is left out, and the server keeps what the room had; "Any
+        // brightness" takes that away with a null.
+        #expect(
+            Presence(on: true, darkBelowLx: 50).json()
+                == .object(["on": true, "from": .null, "to": .null, "offAfterMs": .null, "darkBelowLx": .number(50)]))
+        #expect(
+            Presence(on: true).json(removingDark: true)
+                == .object(["on": true, "from": .null, "to": .null, "offAfterMs": .null, "darkBelowLx": .null]))
     }
 
     @Test func aDeviceSaysWhichBulbItIsAndAnIntegrationWhatItCanDo() throws {

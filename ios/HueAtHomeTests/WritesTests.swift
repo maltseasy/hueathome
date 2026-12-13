@@ -145,7 +145,7 @@ struct WritesTests {
     @Test func aPresenceRuleIsPatchedWholeWithItsNulls() async {
         let rig = await rig(devices: [.light("a"), .sensor("s")], groups: [.room("r", "Bedroom", ["a", "s"])])
         let rule = Presence(on: true, from: "22:00", to: "06:00", offAfterMs: 300_000)
-        await rig.store.updateRoom("r", ["presence": rule.json])
+        await rig.store.updateRoom("r", ["presence": rule.json()])
         #expect(rig.server.paths == ["PATCH /api/v1/groups/r"])
         #expect(
             body(rig.server)
@@ -192,6 +192,36 @@ struct WritesTests {
                 ]))
     }
 
+    // ---- switch off in ----
+
+    @Test func aNewOffTimerIsPosted() async {
+        let rig = await rig(devices: [.light("a")])
+        let worked = await rig.store.switchOff(.device("a"), in: 15, named: "a off", replacing: [])
+        #expect(worked && rig.server.paths == ["POST /api/v1/automations"])
+        #expect(rig.server.bodies == [AutomationsLayout.offTimer(.device("a"), named: "a off", minutes: 15)])
+    }
+
+    /// A second choice must not leave the first timer to switch the light off early.
+    @Test func aChangedOffTimerReplacesEveryOneThereWasAndCancellingDeletesThemAll() async {
+        let rig = await rig(devices: [.light("a")])
+        let timers = ["x", "y"].map {
+            Automation(id: $0, name: "a off", enabled: true, when: .init(at: "2026-12-14T10:00:00.000Z"), actions: [])
+        }
+        await rig.store.switchOff(.device("a"), in: 60, named: "a off", replacing: timers)
+        #expect(rig.server.paths == ["PATCH /api/v1/automations/x", "DELETE /api/v1/automations/y"])
+        #expect(rig.server.bodies == [AutomationsLayout.offTimer(.device("a"), named: "a off", minutes: 60)])
+        await rig.store.remove(timers)
+        #expect(Array(rig.server.paths.suffix(2)) == ["DELETE /api/v1/automations/x", "DELETE /api/v1/automations/y"])
+    }
+
+    @Test func recentActivityAsksForMoreThanItLists() async {
+        let rig = await rig(devices: [.light("a")])
+        rig.server.answer(#"{"history":[{"at":"2026-12-11T10:15:30.000Z","device":"a","what":"back"}]}"#)
+        #expect(await rig.store.activity(rows: 10)?.map(\.what) == ["back"])
+        #expect(rig.server.paths == ["GET /api/v1/history"])
+        #expect(rig.server.requests.last?.url?.query == "limit=40")
+    }
+
     // ---- integrations ----
 
     @Test func anActionSendsOnlyTheFieldsItAsksFor() async {
@@ -227,6 +257,14 @@ struct WritesTests {
         let worked = await rig.store.run(IntegrationAction(name: "search", label: "Search"), of: "hue")
         #expect(!worked)
         #expect(rig.store.toast?.text == "Philips Hue cannot do that right now.")
+    }
+
+    /// A timer that rang as "Cancel timer" was tapped is cancelled enough.
+    @Test func deletingWhatIsAlreadyGoneIsDoneWithoutAWord() async {
+        let rig = await rig(devices: [.light("a")])
+        rig.server.answer(#"{"error":{"code":"not_found","message":"Nothing in automations has the id x"}}"#, status: 404)
+        let worked = await rig.store.removeAutomation("x")
+        #expect(worked && rig.store.toast == nil)
     }
 
     @Test func aServerThatDoesNotAnswerSaysSoAndNothingIsLeftHalfDone() async {

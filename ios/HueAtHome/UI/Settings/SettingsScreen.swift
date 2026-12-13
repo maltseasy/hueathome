@@ -1,10 +1,12 @@
 import SwiftUI
 
 /// Each connection with every device it has and what that device is doing, the rooms with Remove, what
-/// this server is, and this phone's own server (`Settings` in web/Settings.jsx).
+/// this server is, this phone's own server, and what happened lately (`Settings` in web/Settings.jsx).
 struct SettingsScreen: View {
     let settings: AppSettings
     let store: LiveStore
+    /// Whether this is the page in view.
+    var visible: Bool
 
     @Environment(\.openSheet) private var open
     @State private var newRoom = ""
@@ -37,6 +39,8 @@ struct SettingsScreen: View {
                 }
                 SectionHeading("This phone")
                 thisPhone
+                SectionHeading("Recent activity")
+                RecentActivity(store: store, visible: visible)
             }
             .padding(.horizontal, Theme.pageMargin)
             .padding(.top, Theme.s06)
@@ -119,6 +123,7 @@ struct SettingsScreen: View {
                 fact(
                     "App version",
                     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+                if let expiry = Install.expiry { fact("Stops opening on", Install.day(expiry)) }
             }
             VStack(alignment: .leading, spacing: Theme.s05) {
                 ConfirmButton(title: "Use another server") { settings.askAgain() }

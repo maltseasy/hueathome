@@ -29,6 +29,9 @@ enum SliderMath {
         return Double(clamped - range.lowerBound) / Double(range.upperBound - range.lowerBound)
     }
 
+    /// Whether a brightness going from one level to another passes a tenth, which a finger feels.
+    static func passesTenth(_ from: Int, _ to: Int) -> Bool { from / 10 != to / 10 }
+
     /// The x of the thumb's centre, which is also where the fill ends.
     static func thumbCentre(ratio: Double, width: CGFloat, thumb: CGFloat) -> CGFloat {
         thumb / 2 + max(0, width - thumb) * CGFloat(ratio)

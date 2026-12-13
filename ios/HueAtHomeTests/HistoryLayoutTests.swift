@@ -99,4 +99,31 @@ struct HistoryLayoutTests {
         #expect(when("2026-12-08T09:05:00.000Z") == "8 Dec 09:05")
         #expect(when("not a time") == "")
     }
+
+    // ---- the whole home's ----
+
+    @Test func recentActivityNamesEachDeviceAndLeavesOutAPartsComingAndGoing() {
+        let snapshot = Snapshot(devices: [.light("lamp", name: "Floor lamp"), .part("p", of: "lamp", name: "Floor lamp ring")])
+        let entries = [("p", "away"), ("lamp", "away"), ("p", "on"), ("gone", "back")].map {
+            HistoryEntry(at: "2026-12-11T10:00:00.000Z", device: $0.0, what: $0.1)
+        }
+        let list = HistoryLayout.activity(entries, rows: HistoryLayout.recent, in: snapshot)
+        #expect(list.rows.map(\.name) == ["Floor lamp", "Floor lamp ring", "A removed device"])
+        #expect(list.rows.map(\.entry.what) == ["away", "on", "back"])
+        #expect(!list.more)
+    }
+
+    @Test func showMoreIsOfferedOnlyWhileThereMayBeOlderThings() {
+        let snapshot = Snapshot(devices: [.light("a")])
+        func list(_ count: Int, rows: Int) -> (rows: Int, more: Bool) {
+            let entries = (0..<count).map { HistoryEntry(at: "\($0)", device: "a", what: "back") }
+            let list = HistoryLayout.activity(entries, rows: rows, in: snapshot)
+            return (list.rows.count, list.more)
+        }
+        #expect(list(10, rows: 10) == (10, false))
+        #expect(list(11, rows: 10) == (10, true))
+        // As many as were asked for: there may be older ones.
+        #expect(list(40, rows: 10) == (10, true))
+        #expect(list(200, rows: 50) == (50, false))
+    }
 }

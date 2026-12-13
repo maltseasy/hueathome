@@ -16,6 +16,13 @@ extension LiveStore {
         return (try? JSONDecoder().decode(Past.self, from: data))?.history.items
     }
 
+    /// The latest that happened anywhere at home, newest first, enough for `rows` of them as Settings lists them
+    /// (`HistoryLayout.activity`); nil when the server did not say.
+    func activity(rows: Int) async -> [HistoryEntry]? {
+        guard let data = await read("/history?limit=\(rows * HistoryLayout.askedPerRow)") else { return nil }
+        return (try? JSONDecoder().decode(Past.self, from: data))?.history.items
+    }
+
     /// What a sensor said over its last hour, oldest first; nil when the server did not say.
     func hour(of sensor: String) async -> [HourPoint]? {
         guard let data = await read("/devices/\(sensor)/hour") else { return nil }
@@ -57,7 +64,7 @@ extension LiveStore {
         return (try? JSONDecoder().decode(Made.self, from: data))?.id
     }
 
-    /// Changes a room's `name`, `deviceIds` or `presence` (see `Presence.json`).
+    /// Changes a room's `name`, `deviceIds` or `presence` (see `Presence.json()`).
     @discardableResult
     func updateRoom(_ id: String, _ fields: [String: JSONValue]) async -> Bool {
         await call("PATCH", "/groups/\(id)", .object(fields))
@@ -90,6 +97,25 @@ extension LiveStore {
     @discardableResult
     func removeAutomation(_ id: String) async -> Bool {
         await call("DELETE", "/automations/\(id)")
+    }
+
+    /// Switches `ref` off in so many minutes, by a timer of the server's (`SwitchOff` in web/LightSheet.jsx):
+    /// the first of `timers`, if any, becomes it, and the others go.
+    @discardableResult
+    func switchOff(_ ref: TargetRef, in minutes: Int, named name: String, replacing timers: [Automation]) async -> Bool {
+        let body = AutomationsLayout.offTimer(ref, named: name, minutes: minutes)
+        guard let first = timers.first else { return await addAutomation(body) }
+        let changed = await updateAutomation(first.id, body)
+        let dropped = await remove(Array(timers.dropFirst()))
+        return changed && dropped
+    }
+
+    /// Takes these automations away, one after another; whether all went.
+    @discardableResult
+    func remove(_ automations: [Automation]) async -> Bool {
+        var done = true
+        for automation in automations where !(await removeAutomation(automation.id)) { done = false }
+        return done
     }
 
     // ---- integrations ----

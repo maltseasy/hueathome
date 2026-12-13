@@ -61,6 +61,13 @@ struct WordsTests {
         #expect(Words.presenceText(Presence(on: true, offAfterMs: 10_000)) == "On when someone comes in, off after 10 s with no one")
         #expect(Words.presenceText(Presence(offAfterMs: 3_600_000)) == "Off after 1 hour with no one")
         #expect(Words.presenceText(Presence(offAfterMs: 5_400_000)) == "Off after 1 h 30 min with no one")
+        var dark = hours
+        dark.darkBelowLx = 10
+        #expect(
+            Words.presenceText(dark, locale: Locale(identifier: "en_GB"))
+                == "On when someone comes in between 22:00 and 06:00 and it is under 10 lx, off after 5 min with no one")
+        // A limit says nothing while the rule switches nothing on.
+        #expect(Words.presenceText(Presence(offAfterMs: 3_600_000, darkBelowLx: 10)) == "Off after 1 hour with no one")
     }
 
     @Test func aRuleHasHoursOnlyWhenBothTimesAreSetAndNotEmpty() {

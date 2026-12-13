@@ -63,7 +63,8 @@ enum Words {
         if rule.on {
             func time(_ clock: String?) -> String { AutomationsLayout.time(clock ?? "", locale: locale, calendar: calendar) }
             let hours = rule.hasHours ? " between \(time(rule.from)) and \(time(rule.to))" : ""
-            does.append("On when someone comes in" + hours)
+            let dark = rule.darkBelowLx.map { " and it is under \(plain(.number($0))) lx" } ?? ""
+            does.append("On when someone comes in" + hours + dark)
         }
         if let wait = rule.offAfterMs, wait > 0 {
             does.append("\(rule.on ? "off" : "Off") after \(duration(ms: wait)) with no one")
