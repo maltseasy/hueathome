@@ -62,6 +62,8 @@ how a change merges) is worked out in `ios/HueAtHome/State` and `Model` as pure 
 that changes in the page changes there too. Its code belongs to the main actor by default; a closure a
 framework may call from another thread (a dynamic `UIColor`, a `Shape`'s path) must be `@Sendable` and touch
 nothing isolated, because SwiftUI draws off the main thread while something animates.
+Siri and Shortcuts are App Intents in `ios/HueAtHome/Intents` (in the app, no extension), which read
+`/state` themselves and follow the same rules for what a command reaches.
 
 ## Rules
 
