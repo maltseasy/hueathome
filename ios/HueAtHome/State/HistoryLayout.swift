@@ -29,13 +29,12 @@ enum HistoryLayout {
     }
 
     /// The rows of a device's history: what happened to it, and to a lamp's parts, each starting with the
-    /// part's name. A part stops and starts answering with its lamp, which is said once.
+    /// part's name.
     static func rows(_ entries: [HistoryEntry], of device: Device, parts: [Device]) -> [(entry: HistoryEntry, words: String)] {
-        entries.compactMap { entry in
+        entries.map { entry in
             guard let part = parts.first(where: { $0.id == entry.device }) else {
                 return (entry, told(entry, of: device))
             }
-            if entry.what == "away" || entry.what == "back" { return nil }
             return (entry, "\(Words.partName(part, of: device.name)): \(told(entry, of: part))")
         }
     }
@@ -47,8 +46,7 @@ enum HistoryLayout {
         case "away": return "Stopped answering"
         case "back": return "Answering again"
         case "changed":
-            let keys = entry.set.map { Array($0.keys) } ?? []
-            let own = !keys.isEmpty && keys.allSatisfy { device?.capabilities[$0]?.access == "r" }
+            let own = (entry.set.map { Array($0.keys) } ?? []).allSatisfy { device?.capabilities[$0]?.access == "r" }
             return said(entry.set, locale: locale) + (own ? "" : ", changed elsewhere")
         default:
             let by = entry.by.map { who[$0] ?? "by \($0)" } ?? "by nobody"
