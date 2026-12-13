@@ -110,6 +110,13 @@ struct HomeLayoutTests {
         #expect(wait([.light("a", on: false)]) == nil)
         #expect(wait([.light("a"), .light("b", reachable: false)]) == 300_000)
         #expect(wait([.light("a", on: false), .light("b", reachable: false)]) == nil)
+        // Its rule is handed on only while it is off, and has a light that could be switched on.
+        func off(_ lights: [Device]) -> Presence? {
+            home(lights + [.sensor("s")], [.room("r", "Bedroom", lights.map(\.id) + ["s"], presence: rule)]).rooms.first?.off
+        }
+        #expect(off([.light("a", on: false)]) == rule)
+        #expect(off([.light("a")]) == nil)
+        #expect(off([.light("a", reachable: false)]) == nil)
         #expect(wait([.light("a", on: false), .humidifier("h")]) == nil)
     }
 

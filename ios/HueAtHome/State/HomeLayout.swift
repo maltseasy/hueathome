@@ -53,6 +53,8 @@ struct RoomModel: Identifiable, Equatable {
     /// How long the room waits with no one in it before switching off, while a light in it is on: what its
     /// sensors count down.
     var offAfterMs: Int?
+    /// Its rule, while a light in it answers and none is on: why its sensors may say it is too light.
+    var off: Presence?
 
     var id: String { room ?? "none" }
 }
@@ -179,7 +181,8 @@ enum HomeLayout {
                 + humidifiers.filter(\.reachable).map { self.tile($0) },
             away: away,
             sensors: devices.filter(\.isSensor).sorted(by: byName),
-            offAfterMs: here.contains(where: \.isLit) ? group?.presence?.offAfterMs : nil)
+            offAfterMs: here.contains(where: \.isLit) ? group?.presence?.offAfterMs : nil,
+            off: !here.isEmpty && !here.contains(where: \.isLit) ? group?.presence : nil)
     }
 
     /// A light or a humidifier as a tile of its own: a humidifier says what it is doing where a light says

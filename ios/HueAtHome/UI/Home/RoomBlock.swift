@@ -22,7 +22,7 @@ struct RoomBlock: View {
             }
             // A sensor first, under its room: what it sees is the room's news. It takes the whole width.
             ForEach(model.sensors) { sensor in
-                SensorTile(sensor: sensor, offAfterMs: model.offAfterMs) { open(.device(sensor.id)) }
+                SensorTile(sensor: sensor, offAfterMs: model.offAfterMs, off: model.off) { open(.device(sensor.id)) }
             }
             if !model.tiles.isEmpty {
                 // At the largest text sizes one tile to a line: on half of one, names break mid-word.
@@ -64,6 +64,8 @@ struct SensorTile: View {
     var sensor: Device
     /// Its room's wait, given while a light in the room is on.
     var offAfterMs: Int?
+    /// Its room's rule, given while the room is off.
+    var off: Presence?
     var onOpen: () -> Void
 
     var body: some View {
@@ -77,7 +79,7 @@ struct SensorTile: View {
                         .frame(width: Theme.square, height: Theme.square)
                         .background(someone ? Theme.supportSuccess.color : Theme.layerAccent.color)
                     VStack(alignment: .leading, spacing: Theme.s02) {
-                        SeenText(sensor: sensor, offAfterMs: offAfterMs)
+                        SeenText(sensor: sensor, offAfterMs: offAfterMs, off: off)
                             .type(.heading03)
                             .monospacedDigit()
                             .foregroundStyle(sensor.reachable ? Theme.textPrimary.color : Theme.textSecondary.color)
@@ -129,7 +131,7 @@ struct SensorTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SensorTileStyle())
-        .accessibilityLabel(SensorLayout.spoken(sensor))
+        .accessibilityLabel(SensorLayout.spoken(sensor, off: off))
     }
 }
 

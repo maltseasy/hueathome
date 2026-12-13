@@ -15,6 +15,8 @@ struct WatchedRoom: Equatable, Identifiable {
     var detail: String
     /// How long the room waits before switching off, while a light in it is on: what the sensor counts down.
     var offAfterMs: Int?
+    /// Its rule, while a light in it answers and none is on: why the sensor may say it is too light.
+    var off: Presence?
 
     var id: String { room.id }
 }
@@ -224,11 +226,13 @@ enum AutomationsLayout {
             let inside = snapshot.devices.filter { room.deviceIds.contains($0.id) }
             guard let sensor = inside.first(where: \.isPresence) else { return nil }
             let lights = inside.filter(\.isLight)
+            let here = lights.filter(\.reachable)
             let names = lights.map(\.name).joined(separator: ", ")
             return WatchedRoom(
                 room: room, sensor: sensor,
                 detail: lights.isEmpty ? HomeLayout.said(lights) : "\(names) · \(HomeLayout.said(lights))",
-                offAfterMs: lights.contains(where: \.isLit) ? room.presence?.offAfterMs : nil)
+                offAfterMs: here.contains(where: \.isLit) ? room.presence?.offAfterMs : nil,
+                off: !here.isEmpty && !here.contains(where: \.isLit) ? room.presence : nil)
         }
     }
 

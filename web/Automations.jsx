@@ -400,12 +400,17 @@ function Watched({ snap, room }) {
   const sensor = snap.devices.find((device) => isPresence(device) && room.deviceIds.includes(device.id));
   const lights = snap.devices.filter((device) => room.deviceIds.includes(device.id) && isLight(device));
   const someone = sensor.reachable && sensor.state.occupied === true;
+  const here = lights.filter((light) => light.reachable);
   return (
     <Tile className="watched">
       <div className="head">
         <h3>{room.name}</h3>
         <span className={cx('status', someone && 'ok', !sensor.reachable && 'error')}>
-          <Seen sensor={sensor} offAfterMs={lights.some(isLit) && room.presence?.offAfterMs} />
+          <Seen
+            sensor={sensor}
+            offAfterMs={here.some(isLit) && room.presence?.offAfterMs}
+            off={here.length > 0 && !here.some(isLit) ? room.presence : undefined}
+          />
         </span>
         <p>{[lights.map((light) => light.name).join(', '), count(lights)].filter(Boolean).join(' · ')}</p>
       </div>

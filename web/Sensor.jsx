@@ -68,19 +68,42 @@ export function headline(sensor) {
   return isPresence(sensor) || !sensor.reachable || !main ? sees(sensor) : `${main.label} ${main.value}`;
 }
 
+/** Whether the time of day is between two "HH:MM" times, also across midnight. Without both it always is. */
+const within = (from, to, at = new Date().toTimeString().slice(0, 5)) =>
+  !from || !to || (from <= to ? from <= at && at < to : at >= from || at < to);
+
+/**
+ * What a sensor says, and where someone coming switched nothing on because it is light enough, that too:
+ * "Someone there · too light to switch on (80 lx)". The server's own conditions (`sensed` in
+ * src/automations.js). `off`: its room's rule, given only while a light in it answers and none is on.
+ */
+export function says(sensor, off) {
+  const { occupied, illuminance } = sensor.state;
+  const bright =
+    sensor.reachable &&
+    occupied === true &&
+    off?.on &&
+    within(off.from, off.to) &&
+    typeof illuminance === 'number' &&
+    illuminance >= off.darkBelowLx;
+  if (!bright) return headline(sensor);
+  return `${headline(sensor)} · too light to switch on (${Math.round(illuminance).toLocaleString()} lx)`;
+}
+
 /** The readings listed under what a sensor says first: all, less the one it leads with. */
 export const listed = (sensor) =>
   readings(sensor, sensor.state).filter(({ key }) => isPresence(sensor) || key !== mainKey(sensor));
 
 /** What a sensor sees and, while its room counts down to switching its lights off, how long is left: to the
- *  server's own time, `offAt`. `offAfterMs`: the room's wait, given only while a light in it is on. */
-export function Seen({ sensor, offAfterMs }) {
+ *  server's own time, `offAt`. `offAfterMs`: the room's wait, given only while a light in it is on;
+ *  `off`: its rule, given only while the room is off (`says`). */
+export function Seen({ sensor, offAfterMs, off }) {
   const { reachable, state, offAt } = sensor;
   const at = reachable && state.occupied === false && offAt && offAfterMs ? Date.parse(offAt) : null;
   const left = at - useNow(at !== null);
   return (
     <>
-      {headline(sensor)}
+      {says(sensor, off)}
       {at !== null && left > 0 && ` · off in ${minutes(left)}`}
     </>
   );
@@ -195,7 +218,7 @@ function Feed({ sensor, list }) {
 
 /** A sensor's panel: what it sees now and since when, what it measures and its last hour; then `children`,
  *  what can be set here; then its reports. */
-export function SensorLive({ sensor, offAfterMs, children }) {
+export function SensorLive({ sensor, offAfterMs, off, children }) {
   const list = useHistory(sensor);
   const now = useNow(true, 10_000);
   const measured = sensor.reachable ? listed(sensor) : [];
@@ -204,7 +227,7 @@ export function SensorLive({ sensor, offAfterMs, children }) {
       <section className="now">
         <div>
           <p className="seen">
-            <Seen sensor={sensor} offAfterMs={offAfterMs} />
+            <Seen sensor={sensor} offAfterMs={offAfterMs} off={off} />
           </p>
           {sensor.reachable && sensor.since && <p className="helper">Since {clock(sensor.since)}</p>}
         </div>

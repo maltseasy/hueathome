@@ -6,6 +6,8 @@ import SwiftUI
 struct SeenText: View {
     var sensor: Device
     var offAfterMs: Int?
+    /// Its room's rule, given while the room is off (`SensorLayout.says`).
+    var off: Presence?
 
     var body: some View {
         if let end = SensorLayout.countdownEnd(sensor, offAfterMs: offAfterMs), end > .now {
@@ -13,7 +15,7 @@ struct SeenText: View {
                 Text(SensorLayout.seen(sensor, offAfterMs: offAfterMs, now: context.date))
             }
         } else {
-            Text(SensorLayout.headline(sensor))
+            Text(SensorLayout.says(sensor, off: off))
         }
     }
 }
@@ -51,7 +53,7 @@ struct SensorPanel<Between: View>: View {
     private var now: some View {
         PanelSection {
             VStack(alignment: .leading, spacing: Theme.s02) {
-                SeenText(sensor: sensor, offAfterMs: model.offAfterMs)
+                SeenText(sensor: sensor, offAfterMs: model.offAfterMs, off: model.off)
                     .type(.heading04)
                     .monospacedDigit()
                     .foregroundStyle(Theme.textPrimary.color)

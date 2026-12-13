@@ -537,7 +537,8 @@ function Body({ snap, target, it }) {
   const humidifier = it.kind === 'humidifier';
   const room = snap.groups.find(({ id, deviceIds }) => id === it.id || deviceIds.includes(it.id));
   const inside = snap.devices.filter((device) => room?.deviceIds.includes(device.id));
-  const lit = inside.some((device) => isLight(device) && isLit(device));
+  const here = inside.filter((device) => isLight(device) && device.reachable);
+  const lit = here.some(isLit);
   const lamp = it.reachable && it.parts?.length > 0;
   const controls = (part, name, noEffect) => (
     <Controls
@@ -565,7 +566,11 @@ function Body({ snap, target, it }) {
     <div className="panel-body sheet">
       {!it.reachable && target.device && <Silent device={it} past={past} />}
       {sensor ? (
-        <SensorLive sensor={it} offAfterMs={lit && room.presence?.offAfterMs}>
+        <SensorLive
+          sensor={it}
+          offAfterMs={lit && room.presence?.offAfterMs}
+          off={here.length > 0 && !lit ? room.presence : undefined}
+        >
           {presence}
           {own}
         </SensorLive>

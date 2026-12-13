@@ -85,9 +85,30 @@ enum SensorLayout {
         return sensor.offAt.flatMap(Moments.parse)
     }
 
+    /// What a sensor says, and where someone coming switched nothing on because it is light enough, that too:
+    /// "Someone there · too light to switch on (80 lx)". The server's own conditions (`sensed` in
+    /// src/automations.js). `off`: its room's rule, given only while a light in it answers and none is on.
+    static func says(
+        _ sensor: Device, off: Presence?, now: Date = .now, calendar: Calendar = .current, locale: Locale = .current
+    ) -> String {
+        guard sensor.reachable, sensor.state.occupied == true, let rule = off, rule.on,
+            within(rule.from, rule.to, at: AutomationsLayout.clock(now, calendar: calendar)),
+            let limit = rule.darkBelowLx, let lux = sensor.state.illuminance, lux >= limit
+        else { return headline(sensor) }
+        // Rounded as the readings are.
+        let level = Words.whole(Int((lux + 0.5).rounded(.down)), locale: locale)
+        return "\(headline(sensor)) · too light to switch on (\(level) lx)"
+    }
+
+    /// Whether a time of day is between two "HH:MM" times, also across midnight. Without both it always is.
+    static func within(_ from: String?, _ to: String?, at time: String) -> Bool {
+        guard let from, let to, !from.isEmpty, !to.isEmpty else { return true }
+        return from <= to ? from <= time && time < to : time >= from || time < to
+    }
+
     /// "Someone there", "No one there · off in 4:32", "CO₂ 520 ppm".
-    static func seen(_ sensor: Device, offAfterMs: Int?, now: Date) -> String {
-        var text = headline(sensor)
+    static func seen(_ sensor: Device, offAfterMs: Int?, off: Presence? = nil, now: Date) -> String {
+        var text = says(sensor, off: off, now: now)
         if let end = countdownEnd(sensor, offAfterMs: offAfterMs), end > now {
             text += " · off in " + minutes(end.timeIntervalSince(now) * 1000)
         }
@@ -101,8 +122,8 @@ enum SensorLayout {
 
     /// A sensor's Home tile as VoiceOver reads it: its name, what it says first, its other readings and since
     /// when (`SensorTile` in web/Tile.jsx). The countdown, which changes each second, is left out.
-    static func spoken(_ sensor: Device) -> String {
-        var words = [sensor.name, headline(sensor)]
+    static func spoken(_ sensor: Device, off: Presence? = nil) -> String {
+        var words = [sensor.name, says(sensor, off: off)]
         if sensor.reachable {
             words += listed(of: sensor).map { "\($0.label) \($0.value)" }
             if let since = sensor.since.flatMap(Moments.parse) { words.append("since \(Moments.clock(since))") }

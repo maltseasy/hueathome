@@ -50,6 +50,30 @@ struct SensorLayoutTests {
         #expect(SensorLayout.seen(sensor(occupied: nil), offAfterMs: 300_000, now: now) == "No reading yet")
     }
 
+    @Test func aRoomTooLightToSwitchOnSaysSoWhileSomeoneIsThere() {
+        let rule = Presence(on: true, darkBelowLx: 50)
+        func says(_ sensor: Device, _ off: Presence?) -> String {
+            SensorLayout.seen(sensor, offAfterMs: nil, off: off, now: now)
+        }
+        #expect(says(sensor(lux: 80.4), rule) == "Someone there · too light to switch on (80 lx)")
+        #expect(says(sensor(lux: 50), rule) == "Someone there · too light to switch on (50 lx)")
+        // Dark enough, no limit, no reading, a rule that switches nothing on, no one there, or the room not off.
+        #expect(says(sensor(lux: 49.9), rule) == "Someone there")
+        #expect(says(sensor(lux: 80), Presence(on: true)) == "Someone there")
+        #expect(says(sensor(lux: nil), rule) == "Someone there")
+        #expect(says(sensor(lux: 80), Presence(darkBelowLx: 50)) == "Someone there")
+        #expect(says(sensor(occupied: false, lux: 80), rule) == "No one there")
+        #expect(says(sensor(lux: 80), nil) == "Someone there")
+        #expect(SensorLayout.spoken(sensor(lux: 80), off: rule).hasPrefix("Bedroom sensor, Someone there · too light to switch on (80 lx), "))
+    }
+
+    @Test func theHoursOfARuleMayCrossMidnight() {
+        #expect(SensorLayout.within(nil, nil, at: "12:00") && SensorLayout.within("07:00", nil, at: "03:00"))
+        #expect(SensorLayout.within("07:00", "23:00", at: "07:00") && !SensorLayout.within("07:00", "23:00", at: "23:00"))
+        #expect(SensorLayout.within("22:00", "06:00", at: "23:30") && SensorLayout.within("22:00", "06:00", at: "05:59"))
+        #expect(!SensorLayout.within("22:00", "06:00", at: "12:00"))
+    }
+
     @Test func theCountdownEndsWhenTheRoomWillSwitchOffAndIsWrittenInMinutesAndSeconds() throws {
         let end = try #require(SensorLayout.countdownEnd(sensor(occupied: false, offAt: moment(-240)), offAfterMs: 300_000))
         #expect(end == now.addingTimeInterval(240))

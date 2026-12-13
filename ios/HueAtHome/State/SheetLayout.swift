@@ -101,6 +101,8 @@ struct SheetModel: Equatable {
 struct SensorModel: Equatable {
     var device: Device
     var offAfterMs: Int?
+    /// Its room's rule, while a light in it answers and none is on.
+    var off: Presence?
 }
 
 struct AboutRow: Equatable, Identifiable {
@@ -128,8 +130,8 @@ enum SheetLayout {
             snapshot.devices.contains { $0.isPresence && room.deviceIds.contains($0.id) }
         } ?? false
         // A light of the room that is on, as the page has it: never a sensor's night light, nor a humidifier.
-        let lit =
-            room.map { room in snapshot.devices.contains { room.deviceIds.contains($0.id) && $0.isLight && $0.isLit } } ?? false
+        let here = room.map { room in snapshot.devices.filter { room.deviceIds.contains($0.id) && $0.isLight && $0.reachable } } ?? []
+        let lit = here.contains(where: \.isLit)
         let integration = snapshot.integrations.first { $0.id == device?.integration }
         let via = integration?.name
         let own = controls(for: target, name: sensor ? "Night light" : nil)
@@ -161,7 +163,13 @@ enum SheetLayout {
             reachable: target.reachable,
             isOn: target.state.on,
             glow: Glow(device.map { [$0] } ?? target.members),
-            sensor: device.flatMap { $0.isSensor ? SensorModel(device: $0, offAfterMs: lit ? room?.presence?.offAfterMs : nil) : nil },
+            sensor: device.flatMap {
+                $0.isSensor
+                    ? SensorModel(
+                        device: $0, offAfterMs: lit ? room?.presence?.offAfterMs : nil,
+                        off: !here.isEmpty && !lit ? room?.presence : nil)
+                    : nil
+            },
             humidifier: device.flatMap { $0.isHumidifier && $0.reachable ? HumidifierModel($0) : nil },
             switchOff: target.reachable && target.state.on && !sensor && device?.isHumidifier != true
                 ? SwitchOffModel(

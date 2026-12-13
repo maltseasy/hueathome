@@ -57,6 +57,7 @@ function Room({ id, name, devices, presence, automations, open, picked }) {
         key={sensor.id}
         sensor={sensor}
         offAfterMs={here.some(isLit) && presence?.offAfterMs}
+        off={here.length > 0 && !here.some(isLit) ? presence : undefined}
         onOpen={() => open({ device: sensor.id })}
         picked={picked === sensor.id}
       />

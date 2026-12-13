@@ -106,7 +106,7 @@ private struct WatchedBlock: View {
                         } else {
                             Rectangle().fill(Theme.supportError.color).frame(width: 8, height: 8)
                         }
-                        SeenText(sensor: watched.sensor, offAfterMs: watched.offAfterMs)
+                        SeenText(sensor: watched.sensor, offAfterMs: watched.offAfterMs, off: watched.off)
                             .type(.bodyCompact01)
                             .foregroundStyle(Theme.textPrimary.color)
                             .multilineTextAlignment(.trailing)

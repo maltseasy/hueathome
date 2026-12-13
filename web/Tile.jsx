@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { average, clock, isLit, isPresence } from './api.js';
 import { Power, useHeld } from './controls.jsx';
 import { cx, glow } from './look.jsx';
-import { headline, listed, Seen } from './Sensor.jsx';
+import { listed, says, Seen } from './Sensor.jsx';
 
 /** A sensor's tile is one button: a tap, or Enter or Space on it, opens its panel. */
 const opens = (onOpen) => ({
@@ -93,9 +93,10 @@ export function Tile({ name, about, lights, set, onOpen, dims = true, big, picke
 /**
  * A sensor as a tile of its own: its sign, and beside it what it sees (or, measuring the air, its main
  * reading) large with its other readings under that, then its name. A tap opens its panel.
- * `offAfterMs`: its room's wait, given while a light in the room is on.
+ * `offAfterMs`: its room's wait, given while a light in the room is on; `off`: its rule, given while the
+ * room is off.
  */
-export function SensorTile({ sensor, offAfterMs, onOpen, picked }) {
+export function SensorTile({ sensor, offAfterMs, off, onOpen, picked }) {
   const { name, model, reachable, state, since } = sensor;
   const someone = reachable && state.occupied === true;
   const Icon = isPresence(sensor) ? Pedestrian : Sensor;
@@ -103,7 +104,7 @@ export function SensorTile({ sensor, offAfterMs, onOpen, picked }) {
   // The name leads: the countdown, which changes each second, is left out.
   const spoken = [
     name,
-    headline(sensor),
+    says(sensor, off),
     ...more.map(({ label, value }) => `${label} ${value}`),
     reachable && since && `since ${clock(since)}`,
   ];
@@ -119,7 +120,7 @@ export function SensorTile({ sensor, offAfterMs, onOpen, picked }) {
         </span>
         <div className="home-tile__seen">
           <span className="home-tile__headline">
-            <Seen sensor={sensor} offAfterMs={offAfterMs} />
+            <Seen sensor={sensor} offAfterMs={offAfterMs} off={off} />
           </span>
           {more.length > 0 && (
             <span className="home-tile__readings">
