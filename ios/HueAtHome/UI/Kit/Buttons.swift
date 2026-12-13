@@ -122,6 +122,8 @@ struct ConfirmButton: View {
                 .padding(.vertical, Theme.s02)
         }
         .buttonStyle(.carbon(armed ? .danger : kind, size: size, fill: fill))
+        // Armed is felt, as it is seen: the next tap does it.
+        .sensoryFeedback(.warning, trigger: armed) { _, armed in armed }
         .task(id: armed) {
             guard armed else { return }
             try? await Task.sleep(for: .seconds(3))

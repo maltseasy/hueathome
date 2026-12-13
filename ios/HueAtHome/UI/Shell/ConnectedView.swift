@@ -36,6 +36,7 @@ struct ConnectedView: View {
             LightSheet(store: store, ref: ref)
         }
         .modifier(SiriNames(store: store))
+        .haptics(store, front: sheet == nil)
         .onAppear {
             if scenePhase == .active { store.start() }
         }

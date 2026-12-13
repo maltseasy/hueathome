@@ -2,6 +2,12 @@ import Foundation
 import Observation
 import os
 
+/// What a hand did that the phone should be felt to answer, counted so that the same twice is felt twice.
+struct Felt: Equatable {
+    var haptic: Haptic
+    var count: Int
+}
+
 /// An error shown at the bottom of the screen for a few seconds.
 struct ToastMessage: Equatable, Identifiable {
     let id: Int
@@ -32,6 +38,7 @@ final class LiveStore {
     /// The server sent a snapshot this build cannot read: the app and the server are of different versions.
     private(set) var unreadable = false
     private(set) var toast: ToastMessage?
+    private(set) var felt: Felt?
 
     private var holds = HoldBook()
 
@@ -167,6 +174,7 @@ final class LiveStore {
     /// server, so a change to something that shows off switches it on as well.
     func set(_ change: Change, on ref: TargetRef) {
         guard canSend, let shown, let target = Display.target(ref, in: shown, holds: holds, at: Date()) else { return }
+        if let haptic = Haptic(change, on: target) { felt = Felt(haptic: haptic, count: (felt?.count ?? 0) + 1) }
         let full = ChangeRules.withPower(change, for: target)
         hold(Display.holds(for: full, to: ref, in: shown), sentTo: ref)
         queue.push(full, to: ref)
