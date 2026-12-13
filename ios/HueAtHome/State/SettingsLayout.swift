@@ -66,7 +66,7 @@ enum SettingsLayout {
             return (SensorLayout.headline(device), device.state.occupied == true ? .ok : device.isPresence ? .quiet : .none)
         }
         if device.isHumidifier {
-            return (Humidifier.doing(device), Glow([device]).solid.map(Mark.glow) ?? .quiet)
+            return (Humidifier.doing(device), Glow([device]).solid.map(Mark.glow) ?? (device.isLit ? .plain : .quiet))
         }
         if !device.isLit { return ("Off", .quiet) }
         let on = device.state.brightness.map { "On · \($0)%" } ?? "On"

@@ -32,8 +32,11 @@ struct TileModel: Identifiable, Equatable {
         return Int((Double(total) / Double(lit.count)).rounded())
     }
 
-    /// "Off", "70%", or "On" for a light that cannot be dimmed.
-    var levelText: String { level == 0 ? "Off" : dims ? "\(level)%" : "On" }
+    /// "Off", "70%", or "On" for a light that cannot be dimmed; a humidifier that is on with an empty tank says
+    /// "Add water" instead.
+    var levelText: String {
+        level == 0 ? "Off" : lit.contains(where: \.state.tankEmpty) ? "Add water" : dims ? "\(level)%" : "On"
+    }
 }
 
 /// A room's block on Home (`Room` in web/Home.jsx), or the lights that are in no room.
@@ -186,10 +189,12 @@ enum HomeLayout {
     }
 
     /// A light or a humidifier as a tile of its own: a humidifier says what it is doing where a light says
-    /// which bulb it is, unless that is "Off", which its level says already (`about` in web/Home.jsx). A light a
-    /// timer will switch off says when (`until`).
+    /// which bulb it is, unless that is "Off", which its level says already (`about` in web/Home.jsx); on with an
+    /// empty tank the level says "Add water", which leaves the humidity. A light a timer will switch off says when
+    /// (`until`).
     static func tile(_ device: Device, until: String? = nil) -> TileModel {
-        let doing = device.isHumidifier ? Humidifier.doing(device) : "Off"
+        var doing = device.isHumidifier ? Humidifier.doing(device) : "Off"
+        if device.isHumidifier && device.isLit && device.state.tankEmpty { doing = Humidifier.humidity(device) ?? "Off" }
         return TileModel(
             id: device.id + ":" + device.capabilities.keys.sorted().joined(separator: ","), ref: .device(device.id),
             opens: .device(device.id), name: device.name,

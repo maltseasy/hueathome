@@ -69,12 +69,13 @@ struct Glow: Equatable {
     /// At most this many colours, in the order of the lights.
     static let most = 4
 
-    /// The colours of the lights that are on, each once; empty when none is.
+    /// The colours of the lights that are on, each once; empty when none is. A humidifier with an empty tank is on
+    /// and makes nothing: it gives none.
     var colors: [String]
 
     init(_ lights: [Device]) {
         var seen: [String] = []
-        for light in lights where light.isLit {
+        for light in lights where light.isLit && !light.state.tankEmpty {
             let color =
                 light.isHumidifier
                 ? Self.mist : (light.state.kelvin ?? 0) > Self.coolAbove ? Self.cool : (light.state.color ?? Self.warm)

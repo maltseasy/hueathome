@@ -34,6 +34,7 @@ const Words = ({ name, about, ...rest }) => (
 export function Tile({ name, about, lights, set, onOpen, dims = true, big, picked }) {
   const lit = lights.filter(isLit);
   const on = lit.length > 0;
+  const dry = on && lit.some(({ state }) => state.tankEmpty); // a humidifier: its own tile says so, unlit
   const [level, hold, sent] = useHeld(on ? average(lit) : 0);
   const send = useThrottledCallback(
     (brightness) => sent(set(on ? { brightness } : { on: true, brightness })),
@@ -56,14 +57,14 @@ export function Tile({ name, about, lights, set, onOpen, dims = true, big, picke
     if (drag.current.moved) event.stopPropagation(); // the end of a drag is no tap
     drag.current.moved = false;
   };
-  const says = level === 0 ? 'Off' : dims ? `${level}%` : 'On';
+  const says = level === 0 ? 'Off' : dry ? 'Add water' : dims ? `${level}%` : 'On';
   return (
     <div
       ref={useMergedRef(box, ref)}
       className={cx(
         'home-tile',
         big && 'big',
-        on && 'on',
+        on && !dry && 'on',
         dims && 'dims',
         active && 'dragging',
         picked && 'picked',

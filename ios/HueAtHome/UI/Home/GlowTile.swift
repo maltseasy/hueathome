@@ -59,7 +59,7 @@ struct GlowTile: View {
 
     private func top(_ glow: Glow, ink: Color) -> some View {
         HStack(alignment: .top) {
-            PowerButton(name: tile.name, isOn: tile.isOn, glow: glow, onGlow: tile.isOn) { on in
+            PowerButton(name: tile.name, isOn: tile.isOn, glow: glow, onGlow: glow.isLit) { on in
                 store.set(["on": .bool(on)], on: tile.ref)
             }
             Spacer(minLength: 0)

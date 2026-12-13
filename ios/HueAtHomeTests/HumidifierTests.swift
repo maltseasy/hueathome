@@ -24,6 +24,17 @@ struct HumidifierTests {
         #expect(Humidifier.doing(.humidifier("h", on: false, humidity: nil, tankEmpty: true)) == "Add water")
     }
 
+    @Test func onWithAnEmptyTankItsTileAsksForWaterAndDoesNotGlow() {
+        let dry = HomeLayout.tile(.humidifier("h", tankEmpty: true))
+        #expect(dry.isOn && dry.levelText == "Add water" && dry.about == "Humidity 44%" && !dry.glow.isLit)
+        #expect(HomeLayout.tile(.humidifier("h", humidity: nil, tankEmpty: true)).about == "Dreo DR-HHM001S")
+        // Off, its level says so and the line under its name asks for the water.
+        let off = HomeLayout.tile(.humidifier("h", on: false, tankEmpty: true))
+        #expect(off.levelText == "Off" && off.about == "Add water · 44%")
+        let filled = HomeLayout.tile(.humidifier("h"))
+        #expect(filled.levelText == "On" && filled.about == "44% · Auto to 50%" && filled.glow.solid == Glow.mist)
+    }
+
     @Test func aMissingLevelLeavesTheModesName() {
         var device = Device.humidifier("h", humidity: nil)
         device.state["targetHumidity"] = nil

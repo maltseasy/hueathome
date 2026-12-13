@@ -6,10 +6,11 @@ const COOL = '#cbdcff'; // a cold white, which as it is would not show on a pale
 const MIST = '#9fd9f5'; // a humidifier that is on
 export const cx = (...names) => names.filter(Boolean).join(' ');
 
-/** The colours of the lights that are on, for what shows them: all of them, the first, and an ink to write on that. */
+/** The colours of the lights that are on, for what shows them: all of them, the first, and an ink to write on that.
+ *  A humidifier with an empty tank is on and makes nothing: it gives none. */
 export function glow(lights) {
   const colours = lights
-    .filter(isLit)
+    .filter((light) => isLit(light) && !light.state.tankEmpty)
     .map(({ kind, state }) =>
       kind === 'humidifier' ? MIST : state.kelvin > 5000 ? COOL : (state.color ?? WARM),
     );

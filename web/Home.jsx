@@ -15,9 +15,12 @@ function summary(lights) {
   return on === 1 ? '1 light on' : `All ${on} lights on`;
 }
 
-/** Under a humidifier's name: what it is doing, or what it is where the tile says "Off" already. */
+/** Under a humidifier's name: what it is doing, or what it is where the tile says "Off" already. On with an
+ *  empty tank the tile says "Add water" itself, which leaves the humidity. */
 const about = (device) => {
   if (device.kind !== 'humidifier') return device.model;
+  const { tankEmpty, humidity } = device.state;
+  if (tankEmpty && isLit(device)) return humidity === undefined ? device.model : `Humidity ${humidity}%`;
   const words = doing(device);
   return words === 'Off' ? device.model : words;
 };

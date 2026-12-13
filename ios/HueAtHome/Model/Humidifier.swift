@@ -20,13 +20,18 @@ enum Humidifier {
     /// The mode its switch shows: the one it reports, else Auto.
     static func shown(_ state: Values) -> String { state.mode ?? "auto" }
 
+    /// "Humidity 45%", once it has said.
+    static func humidity(_ device: Device) -> String? {
+        device.state.humidity.map { "Humidity " + Words.plain(.number($0)) + "%" }
+    }
+
     /// What it is doing, in a line for its tile and its row in Settings (`doing`): "45% · Auto to 50%",
     /// "45% · Mist 3", "Add water · 45%", "Humidity 45%" or "Off".
     static func doing(_ device: Device) -> String {
         let state = device.state
         let now = state.humidity.map { Words.plain(.number($0)) + "%" }
         if state.tankEmpty { return (["Add water"] + [now].compactMap { $0 }).joined(separator: " · ") }
-        guard state.on else { return now.map { "Humidity \($0)" } ?? "Off" }
+        guard state.on else { return humidity(device) ?? "Off" }
         let how =
             state.mode == "manual"
             ? state.mist.map { "Mist \($0)" } ?? label(state.mode)
