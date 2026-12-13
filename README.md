@@ -127,6 +127,8 @@ memory, readings included (the history leaves them out), and starts with the las
 `/api/v1`: Home (rooms and tiles with power, and dimming by a drag across a tile), the panel for a light, a
 sensor, a room or every light (brightness, white, colour, a lamp's ring and parts, a sensor's readings and
 last hour, presence rules, renaming, rooms, the history), Automations and Settings. It never opens the page.
+Siri and Shortcuts can switch a room or a light, set its brightness or switch everything off, by phrases
+that carry the app's name ("Turn off Kitchen with Lights").
 
 It is not in the App Store: you build it on a Mac and put it on your own iPhone, with Xcode, an iPhone on
 iOS 18 or newer with Tailscale on, and an Apple Account (a free one will do).
