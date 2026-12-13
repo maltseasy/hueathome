@@ -142,6 +142,7 @@ private struct ConnectionList: View {
     var model: ConnectionModel
     var open: OpenSheet
 
+    @Environment(\.dynamicTypeSize) private var textSize
     /// What is typed for the fields of its actions, by the field's name; cleared once an action has worked.
     @State private var fields: [String: String] = [:]
     /// The action whose request is out, and then, for a while, that one has worked.
@@ -149,6 +150,7 @@ private struct ConnectionList: View {
     @State private var ran = false
 
     private var integration: Integration { model.integration }
+    private var large: Bool { textSize.isAccessibilitySize }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -162,20 +164,28 @@ private struct ConnectionList: View {
                 Button {
                     open(.device(line.id))
                 } label: {
+                    // At the largest sizes what it is doing goes under the name, which would else have no room left.
+                    let sides =
+                        large
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.s03))
+                        : AnyLayout(HStackLayout(spacing: Theme.s05))
                     HStack(spacing: Theme.s05) {
-                        VStack(alignment: .leading, spacing: Theme.s01) {
-                            Text(line.name)
-                                .type(.bodyCompact01)
-                                .foregroundStyle(Theme.textPrimary.color)
-                                .lineLimit(1)
-                            Text(line.detail)
-                                .type(.label01)
-                                .foregroundStyle(Theme.textSecondary.color)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
+                        sides {
+                            VStack(alignment: .leading, spacing: Theme.s01) {
+                                Text(line.name)
+                                    .type(.bodyCompact01)
+                                    .foregroundStyle(Theme.textPrimary.color)
+                                    .lineLimit(large ? nil : 2)
+                                    .multilineTextAlignment(.leading)
+                                Text(line.detail)
+                                    .type(.label01)
+                                    .foregroundStyle(Theme.textSecondary.color)
+                                    .lineLimit(large ? nil : 2)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            StateLabel(text: line.state, mark: line.mark)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        StateLabel(text: line.state, mark: line.mark)
                         CarbonIcon(name: .chevronRight, size: 16)
                             .foregroundStyle(Theme.iconSecondary.color)
                     }
@@ -202,7 +212,12 @@ private struct ConnectionList: View {
 
     /// Its name over what it has, and its status at the right.
     private var head: some View {
-        HStack(alignment: .top, spacing: Theme.s05) {
+        // At the largest sizes the state goes under the counts: beside them it would break up the name.
+        let sides =
+            large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.s03))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Theme.s05))
+        return sides {
             VStack(alignment: .leading, spacing: Theme.s02) {
                 Text(integration.name)
                     .type(.headingCompact02)
@@ -211,7 +226,7 @@ private struct ConnectionList: View {
                     .type(.bodyCompact01)
                     .foregroundStyle(Theme.textSecondary.color)
             }
-            Spacer(minLength: Theme.s03)
+            .frame(maxWidth: .infinity, alignment: .leading)
             StateLabel(text: model.word, mark: model.mark)
                 .padding(.top, Theme.s01)
         }

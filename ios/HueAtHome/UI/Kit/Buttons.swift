@@ -115,7 +115,11 @@ struct ConfirmButton: View {
                 AccessibilityNotification.Announcement(armedTitle ?? "Tap again to confirm").post()
             }
         } label: {
+            // Armed it may say much, which has to be read whole: it takes a second line where it needs one.
             Text(armed ? armedTitle ?? "Tap again to confirm" : title)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, Theme.s02)
         }
         .buttonStyle(.carbon(armed ? .danger : kind, size: size, fill: fill))
         .task(id: armed) {

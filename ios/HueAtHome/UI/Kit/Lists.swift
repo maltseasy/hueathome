@@ -90,7 +90,11 @@ struct StateLabel: View {
     var text: String
     var mark: Mark
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var body: some View {
+        // At the largest sizes it wraps: held to one line it would take the room of what it stands beside.
+        let large = textSize.isAccessibilitySize
         HStack(spacing: Theme.s03) {
             if let dot {
                 Rectangle().fill(dot).frame(width: 8, height: 8).accessibilityHidden(true)
@@ -99,9 +103,9 @@ struct StateLabel: View {
                 .type(.bodyCompact01)
                 .monospacedDigit()
                 .foregroundStyle(mark == .quiet ? Theme.textSecondary.color : mark == .error ? Theme.textError.color : Theme.textPrimary.color)
-                .lineLimit(1)
+                .lineLimit(large ? nil : 1)
         }
-        .fixedSize()
+        .fixedSize(horizontal: !large, vertical: true)
         .accessibilityElement(children: .combine)
     }
 
