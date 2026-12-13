@@ -92,6 +92,19 @@ export function alsoDeletes(automations, ids) {
   return uses ? `Tap again: also deletes ${uses} automation${uses === 1 ? '' : 's'}` : undefined;
 }
 
+/** The timers that will switch off just one of `ids` (a light, a room or `all`), the next to ring first. */
+export const offTimers = (automations, ...ids) =>
+  automations
+    .filter(
+      ({ enabled, when, actions: [step, ...more] }) =>
+        enabled &&
+        when.at &&
+        !more.length &&
+        step?.set.on === false &&
+        ids.includes(step.device ?? step.group),
+    )
+    .sort((a, b) => a.when.at.localeCompare(b.when.at));
+
 /** A time of day as this device writes it, on 12 or 24 hours, from an instant or from "HH:MM". */
 export function clock(at, seconds = false) {
   const date = new Date(/^\d\d:\d\d$/.test(at) ? `2000-01-01T${at}` : at);

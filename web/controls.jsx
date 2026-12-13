@@ -141,15 +141,16 @@ export function Sheet({ opened, onClose, title, subtitle, actions, children, bes
 
 /**
  * A few choices, all in view and one tap each, as Carbon's tiles in a grid: one of them, or with `multiple`,
- * any number. `wide` gives each tile more room, for long names.
+ * any number. `wide` gives each tile more room, for long names. Anything else names the group for a screen
+ * reader, where it has no `label` of its own.
  */
-export function Choice({ label, data, value, onChange, multiple = false, wide = false }) {
+export function Choice({ label, data, value, onChange, multiple = false, wide = false, ...rest }) {
   const name = useId();
   if (multiple) {
     const flip = (one) =>
       onChange(value.includes(one) ? value.filter((each) => each !== one) : [...value, one]);
     return (
-      <fieldset className={cx('choice', wide && 'wide')}>
+      <fieldset {...rest} className={cx('choice', wide && 'wide')}>
         {label && <legend>{label}</legend>}
         <div className="choices">
           {data.map((each) => (
@@ -169,7 +170,13 @@ export function Choice({ label, data, value, onChange, multiple = false, wide = 
   }
   return (
     <div className={cx('choice', wide && 'wide')}>
-      <TileGroup legend={label} name={name} valueSelected={value} onChange={(chosen) => onChange(chosen)}>
+      <TileGroup
+        {...rest}
+        legend={label}
+        name={name}
+        valueSelected={value}
+        onChange={(chosen) => onChange(chosen)}
+      >
         {data.map((each) => (
           <RadioTile key={each.value} id={`${name}-${each.value}`} value={each.value}>
             {each.label}

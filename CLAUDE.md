@@ -97,7 +97,9 @@ nothing isolated, because SwiftUI draws off the main thread while something anim
   answering as names on a line below. A tile glows with its lights' colours (`look.jsx`) and says what bulb it is; its
   square button is power, a drag across it dims it (throttled; up and down still scrolls), a tap opens the
   panel: over the page on a phone, at the right on a laptop (`useWide`, Carbon's lg, 66rem) with the page still
-  in use beside it. A sensor's tile shows what it sees ("Someone there", "No one there"), since when, the
+  in use beside it. What is on there has "Switch off in": a timer like any other (Automations lists it), one per
+  light, room or All lights, and its tile says "Off at". A sensor's tile shows what it sees ("Someone there",
+  "No one there"), since when, the
   countdown to off and its other readings; its panel shows
   its readings, its last hour as a chart and what it reported, and, like its room's, holds the room's presence
   rule. Automations shows each room that follows its sensor, with its rule to change right there, then what
