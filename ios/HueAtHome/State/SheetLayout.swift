@@ -132,9 +132,9 @@ enum SheetLayout {
             effects.warmth = nil
             effects.canColor = false
             effects.segments = []
+            effects.speed = nil
             after = [effects]
             main.effects = []
-            main.speed = nil
         }
         return SheetModel(
             ref: target.ref,
