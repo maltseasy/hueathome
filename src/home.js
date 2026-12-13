@@ -316,7 +316,7 @@ export function createHome({ db, drivers, log, version, history }) {
   /** The history of one device (a lamp: with its parts), or of all of them. */
   function past({ device, limit }) {
     const parts = data.devices.filter((each) => each.parent === device).map((each) => each.id);
-    return history?.list({ devices: device && [device, ...parts], limit }) ?? [];
+    return history?.list({ device, parts, limit }) ?? [];
   }
   /** What a sensor said over the last hour, oldest first. */
   const hour = (id) => (find('devices', id), hours.get(id) ?? []);

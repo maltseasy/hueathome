@@ -69,7 +69,8 @@ nothing isolated, because SwiftUI draws off the main thread while something anim
   It reports neutral devices (`capabilities`, `state`); brand units never leave the driver. Ids, names and
   rooms belong to the server. A new brand is one new file in `src/drivers/`, added in `main.js`.
 - **`/api/v1` is a contract**: the iPhone app uses it. Do not change the shape of a snapshot, a device, an
-  action result or an error without saying so.
+  action result or an error without saying so. `GET /history?device=<lamp>` also answers its parts' entries
+  (each names its `device`), less their `away` and `back`: a part stops answering only with its lamp.
 - **The saved files are a contract too**: `data/home.json` and `data/config.json` must keep loading.
 - **Zigbee is Zigbee2MQTT's**: the stick, the network and its key, pairing and what every model can do.
   `zigbee.js` only turns the general things it lists (`exposes`: a light, a switch, occupancy, illuminance,

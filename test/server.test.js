@@ -457,21 +457,37 @@ test('a time that is not one is refused in a sentence a person can act on', asyn
   assert.deepEqual(said(await api('POST', '/groups', { name: 'Hall', presence })), [400, ...error]);
 });
 
-test("a lamp's history holds what was done to its parts, which is no change of the lamp", async (t) => {
+test("a lamp's history holds what was done to its parts, and says once that it stopped answering", async (t) => {
   const stick = stubDriver();
   const { api, device, act } = await startApp(t, { extraDrivers: [stick] });
-  const lit = (nativeId, name, parent, on) => ({
-    ...{ nativeId, name, parent, kind: 'light', reachable: true },
+  const lit = (nativeId, name, parent, on, reachable) => ({
+    ...{ nativeId, name, parent, kind: 'light', reachable },
     capabilities: { on: { type: 'boolean' } },
     state: { on },
   });
-  const say = (on) => stick.report([lit('L', 'Lamp', null, on), lit('L/ring', 'Lamp ring', 'L', on)]);
+  // A part answers when its lamp does, as a Govee lamp's parts do.
+  const say = (on, reachable = true) =>
+    stick.report([lit('L', 'Lamp', null, on, reachable), lit('L/ring', 'Lamp ring', 'L', on, reachable)]);
   stick.set = async () => say(true); // as a Govee lamp does: lighting a part lights the lamp
   say(false);
   const [lamp, ring] = [(await device('Lamp')).id, (await device('Lamp ring')).id];
   await act({ device: ring, set: { on: true } });
-  const of = async (id) => (await api('GET', `/history?device=${id}`)).body.history;
-  const told = async (id) => (await of(id)).map((entry) => [entry.device, entry.what]);
+  const told = async (id, limit = 50) =>
+    (await api('GET', `/history?device=${id}&limit=${limit}`)).body.history.map((e) => [e.device, e.what]);
   assert.deepEqual(await told(lamp), [[ring, 'command']]);
   assert.deepEqual(await told(ring), [[ring, 'command']]);
+  say(true, false);
+  say(true);
+  // The part's own going and coming are no rows of the lamp's history, nor do they use up its limit.
+  const gone = [
+    [lamp, 'back'],
+    [lamp, 'away'],
+    [ring, 'command'],
+  ];
+  assert.deepEqual(await told(lamp, 3), gone);
+  assert.deepEqual(await told(ring), [
+    [ring, 'back'],
+    [ring, 'away'],
+    [ring, 'command'],
+  ]);
 });
