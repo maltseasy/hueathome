@@ -76,6 +76,14 @@ function doesText(snap, { group, device, set }) {
   return words.join(' · ');
 }
 
+/** The name an automation gets if it is given none: what it does and, at a time of day, when. No countdown,
+ *  which would be wrong a minute later, and no time where that does not fit in a name's 32 characters (the
+ *  row shows it anyway). */
+function nameFor(does, time) {
+  const full = time ? `${does} at ${time}` : does;
+  return (full.length > 32 ? does : full).slice(0, 32);
+}
+
 /** An automation as the form holds it. A timer keeps its time unless a new one is picked. */
 function formOf(automation) {
   if (!automation) return NEW;
@@ -122,11 +130,6 @@ function Ways({ label, data, value, onChange }) {
 /** A new automation or a saved one in the panel, every choice in view, Save at its foot. */
 function Form({ snap, automation, opened, onClose, from }) {
   const id = useId();
-  const [form, setForm] = useState(() => formOf(automation));
-  const put = (key) => (value) => {
-    const next = value?.currentTarget ? value.currentTarget.value : value; // read now: the event is emptied later
-    setForm((old) => ({ ...old, [key]: next }));
-  };
   const rooms = snap.groups.filter((group) => group.deviceIds.length > 0);
   const places = [{ id: 'all', name: 'All lights' }, ...rooms].map(({ id, name }) => ({
     value: `group:${id}`,
@@ -136,17 +139,30 @@ function Form({ snap, automation, opened, onClose, from }) {
   const pick = (list) => list.map((device) => ({ value: `device:${device.id}`, label: device.name }));
   const lights = pick(tops.filter(isLight));
   const humidifiers = pick(tops.filter((device) => device.kind === 'humidifier'));
+  const labelOf = (value) =>
+    [...places, ...lights, ...humidifiers].find((each) => each.value === value)?.label;
+  const does = (target, what) => `${labelOf(target)} ${what === 'Switch on' ? 'on' : 'off'}`;
+  const [form, setForm] = useState(() => {
+    const saved = formOf(automation);
+    if (!automation) return saved;
+    // A name it would have been given anyway was never typed: it goes on following what is chosen. The time
+    // in one is as this device writes it, or as the server does.
+    const step = does(saved.target, saved.what);
+    const { time } = automation.when; // a timer has none
+    const given = [nameFor(step), nameFor(step, time && clock(time)), nameFor(step, time)];
+    return given.includes(saved.name) ? { ...saved, name: '' } : saved;
+  });
+  const put = (key) => (value) => {
+    const next = value?.currentTarget ? value.currentTarget.value : value; // read now: the event is emptied later
+    setForm((old) => ({ ...old, [key]: next }));
+  };
   const humid = humidifiers.some((each) => each.value === form.target);
   const timer = form.kind === 'Timer';
   const on = form.what === 'Switch on';
-  const target = [...places, ...lights, ...humidifiers].find((each) => each.value === form.target)?.label; // none: removed meanwhile
+  const target = labelOf(form.target); // none: removed meanwhile
   const timed = /^\d\d:\d\d$/.test(form.time); // a whole time: the field is empty until it is one
   const kept = timer && !form.minutes && Date.parse(automation?.when.at) > Date.now(); // its time stays
-  // The name it gets if it is given none: no countdown, which would be wrong a minute later, and no time
-  // where it does not fit in a name's 32 characters (the row shows it anyway).
-  const does = `${target} ${on ? 'on' : 'off'}`;
-  const at = !timer && timed ? ` at ${clock(form.time)}` : '';
-  const named = (does.length + at.length > 32 ? does : does + at).slice(0, 32);
+  const named = nameFor(does(form.target, form.what), !timer && timed && clock(form.time));
   const ready = target && (timer ? form.minutes || kept : timed && form.days.length > 0);
   async function save() {
     const [type, id] = form.target.split(':');
