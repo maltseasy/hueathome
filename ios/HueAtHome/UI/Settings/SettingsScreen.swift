@@ -8,6 +8,8 @@ struct SettingsScreen: View {
 
     @Environment(\.openSheet) private var open
     @State private var newRoom = ""
+    /// The room just added, whose panel opens once the server has told of it.
+    @State private var made: String?
 
     var body: some View {
         let snapshot = store.shown
@@ -44,6 +46,11 @@ struct SettingsScreen: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .underStatusBar()
+        .onChange(of: snapshot?.groups.contains { $0.id == made } == true) { _, there in
+            guard there, let id = made else { return }
+            made = nil
+            open(.group(id))
+        }
     }
 
     /// A fact to a line: what it is, and its value at the right.
@@ -95,7 +102,10 @@ struct SettingsScreen: View {
     private func add() {
         let name = newRoom.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
-        Task { if await store.addRoom(named: name) { newRoom = "" } }
+        Task {
+            guard let id = await store.addRoom(named: name) else { return }
+            (newRoom, made) = ("", id)
+        }
     }
 
     // ---- this phone ----
@@ -134,6 +144,9 @@ private struct ConnectionList: View {
 
     /// What is typed for the fields of its actions, by the field's name; cleared once an action has worked.
     @State private var fields: [String: String] = [:]
+    /// The action whose request is out, and then, for a while, that one has worked.
+    @State private var running: String?
+    @State private var ran = false
 
     private var integration: Integration { model.integration }
 
@@ -171,7 +184,7 @@ private struct ConnectionList: View {
                 .buttonStyle(RowButtonStyle())
                 .accessibilityIdentifier("device-\(line.name)")
             }
-            if !integration.actions.isEmpty { actions }
+            if !integration.actions.isEmpty || ran { actions }
         }
         .background(Theme.layer.color)
         .accessibilityElement(children: .contain)
@@ -213,18 +226,37 @@ private struct ConnectionList: View {
             }
             FlowLayout(spacing: Theme.s05) {
                 ForEach(integration.actions) { action in
-                    if action.confirm != nil {
-                        ConfirmButton(title: action.label) { run(action) }
-                    } else {
-                        Button(action.label) { run(action) }
-                            .buttonStyle(.carbon(.tertiary))
+                    let title = running == action.name ? "Working…" : action.label
+                    Group {
+                        if action.confirm != nil {
+                            ConfirmButton(title: title, armedTitle: action.confirm) { run(action) }
+                        } else {
+                            Button(title) { run(action) }
+                                .buttonStyle(.carbon(.tertiary))
+                        }
                     }
+                    // One thing at a time: a search or a sign-in takes a while.
+                    .disabled(running != nil || !store.canSend)
                 }
+            }
+            // How it went, here by the button: what the connection now says of itself, or that it is done.
+            if ran {
+                let outcome = integration.message.flatMap(\.nonEmpty) ?? "Done"
+                Text(outcome)
+                    .type(.bodyCompact01)
+                    .foregroundStyle(Theme.textSecondary.color)
+                    .onAppear { AccessibilityNotification.Announcement(outcome).post() }
+                    .accessibilityIdentifier("outcome-\(integration.id)")
             }
         }
         .padding(Theme.s05)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .top) { Rectangle().fill(Theme.borderSubtle.color).frame(height: 1) }
+        .task(id: ran) {
+            guard ran else { return }
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { ran = false }
+        }
     }
 
     private func input(_ field: IntegrationAction.Field) -> some View {
@@ -232,15 +264,19 @@ private struct ConnectionList: View {
             label: field.label, text: Binding(get: { fields[field.name] ?? "" }, set: { fields[field.name] = $0 }),
             secure: field.isSecret
         )
-        .keyboardType(field.name == "email" ? .emailAddress : .URL)
+        // A password has every key; an address has its dots at hand.
+        .keyboardType(field.isSecret ? .default : field.name == "email" ? .emailAddress : field.name == "ip" ? .numbersAndPunctuation : .URL)
+        .textContentType(field.isSecret ? .password : field.name == "email" ? .username : nil)
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .accessibilityIdentifier("field-\(field.name)")
     }
 
     private func run(_ action: IntegrationAction) {
+        (running, ran) = (action.name, false)
         Task {
             let done = await store.run(action, of: integration.id, fields: fields)
+            (running, ran) = (nil, done)
             if done && action.fields != nil { fields = [:] }
         }
     }

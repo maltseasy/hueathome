@@ -47,9 +47,12 @@ extension LiveStore {
 
     // ---- rooms ----
 
+    /// The new room's id, for its panel to be opened; nil when no room was made.
     @discardableResult
-    func addRoom(named name: String) async -> Bool {
-        await call("POST", "/groups", .object(["name": .string(name)]))
+    func addRoom(named name: String) async -> String? {
+        struct Made: Decodable { var id: String }
+        guard let data = await answer("POST", "/groups", .object(["name": .string(name)])) else { return nil }
+        return (try? JSONDecoder().decode(Made.self, from: data))?.id
     }
 
     /// Changes a room's `name`, `deviceIds` or `presence` (see `Presence.json`).

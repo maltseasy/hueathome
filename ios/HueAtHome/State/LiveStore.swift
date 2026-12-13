@@ -207,16 +207,20 @@ final class LiveStore {
     /// Returns whether it worked; while nothing can be sent, it does not.
     @discardableResult
     func call(_ method: String, _ path: String, _ body: JSONValue? = nil, timeout: TimeInterval = APIClient.timeout) async -> Bool {
-        guard canSend else { return false }
+        await answer(method, path, body, timeout: timeout) != nil
+    }
+
+    /// The same, with what the server answered; nil when it did not work.
+    func answer(_ method: String, _ path: String, _ body: JSONValue? = nil, timeout: TimeInterval = APIClient.timeout) async -> Data? {
+        guard canSend else { return nil }
         do {
-            try await client.call(method, path, body, timeout: timeout)
-            return true
+            return try await client.call(method, path, body, timeout: timeout)
         } catch is CancellationError {
-            return false
+            return nil
         } catch {
             log.warning("Request failed: \(error.localizedDescription, privacy: .public)")
             complain(error)
-            return false
+            return nil
         }
     }
 
