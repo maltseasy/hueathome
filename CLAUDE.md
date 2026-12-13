@@ -5,7 +5,7 @@ bulbs (through Zigbee2MQTT, which owns the USB stick) and a Dreo humidifier (thr
 Aranet4 air sensors over Bluetooth, and serves a React page to the tailnet and the home network. `ios/` is an
 iPhone app over the same `/api/v1`. Hobby project.
 
-**Keep it small, and use libraries.** The whole source (`src`, `web`, `scripts`) is about 5,800 lines. Never hand-write what a
+**Keep it small, and use libraries.** The whole source (`src`, `web`, `scripts`) is about 6,900 lines. Never hand-write what a
 library already does (HTTP, validation, storage, scheduling, colour, queues, UI components), and where a
 maintained program does a whole job (Zigbee2MQTT for Zigbee), build on it, not on the libraries under it:
 the first Zigbee driver was written on zigbee-herdsman and a new bulb then had no colour. Scenes, colour
@@ -92,7 +92,9 @@ Siri and Shortcuts are App Intents in `ios/HueAtHome/Intents` (in the app, no ex
   `deviceIds`; a room's commands skip it. A **presence sensor** is one that reports `occupied` (`isPresence`), also one with
   a night light; only it drives the room's `presence` (`{on, from, to, offAfterMs, darkBelowLx?}`), run by
   `automations.js`. Presence switches on once per visit and never undoes what a hand switched off during it, and
-  not while the sensor's light is at or over `darkBelowLx` (no light reading, or no limit, holds nothing back).
+  not while the sensor's light is at or over `darkBelowLx` (no light reading, no limit, or a reading from before
+  the room's lights went off holds nothing back). A rule written without `darkBelowLx` keeps the room's; `null`
+  takes it away.
   A sensor that only measures (an Aranet4) leads with its main reading (light, else CO₂) and holds no rule.
 - **The page suits a phone and a laptop alike**, and is one thing on both: Home has a block per room, and in it a
   tile (`Tile.jsx`) for the room and one for each of its lights and sensors, with the lights that are not
@@ -100,7 +102,8 @@ Siri and Shortcuts are App Intents in `ios/HueAtHome/Intents` (in the app, no ex
   its square button is power, a drag across it dims it (throttled; up and down still scrolls), a tap opens the
   panel: over the page on a phone, at the right on a laptop (`useWide`, Carbon's lg, 66rem) with the page still in
   use beside it. The panel of a light, room or All lights that is on has "Switch off in": a timer (Automations
-  lists it), one for each of them, and its tile says "Off at". A sensor's tile shows what it sees ("Someone
+  lists it), one for each of them, and its tile says "Off at"; a room shown as its one light shares its timers
+  with it, and a timer that only switches something off goes once that is off some other way. A sensor's tile shows what it sees ("Someone
   there", "No one there"), since when, the countdown to off and its other readings; its panel shows its readings,
   its last hour as a chart and what it reported, and, like its room's, holds the room's presence rule. Automations
   shows each room that follows its sensor, with its rule to change right there, then what runs at a time as rows

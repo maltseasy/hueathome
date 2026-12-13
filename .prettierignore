@@ -1,4 +1,5 @@
 package-lock.json
 dist/
+.playwright-mcp/
 .claude/
 ios/
