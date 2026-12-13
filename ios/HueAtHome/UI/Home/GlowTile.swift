@@ -81,10 +81,15 @@ struct GlowTile: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
             if !tile.about.isEmpty {
+                // A timer's time ends the line and must never be cut off: that line wraps. On a narrow tile it is
+                // all the line says, and shrinks a little before the time would break in two.
                 Text(tile.about)
                     .type(tile.big ? .bodyCompact01 : .label01)
                     .foregroundStyle(glow.isLit ? ink.opacity(0.78) : Theme.textSecondary.color)
-                    .lineLimit(1)
+                    .lineLimit(tile.timed ? (tile.big ? nil : 2) : 1)
+                    .minimumScaleFactor(tile.timed && !tile.big ? 0.7 : 1)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

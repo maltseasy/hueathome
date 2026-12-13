@@ -11,6 +11,8 @@ struct TileModel: Identifiable, Equatable {
     var name: String
     /// Under the name: the bulb, or how many are on.
     var about: String
+    /// `about` says when a timer switches it off.
+    var timed = false
     /// The lights it shows, that answer.
     var lights: [Device]
     /// False for a tile whose lights cannot be dimmed: no bar, and a drag does nothing.
@@ -165,7 +167,7 @@ enum HomeLayout {
             about = [about, ends].compactMap { $0 }.joined(separator: " · ")
             tile = TileModel(
                 id: "room:" + group.id, ref: .group(group.id), opens: only.map { .device($0.id) } ?? .group(group.id),
-                name: group.name, about: about, lights: here,
+                name: group.name, about: about, timed: ends != nil, lights: here,
                 dims: here.contains { $0.capabilities["brightness"] != nil }, big: true)
         }
         return RoomModel(
@@ -187,7 +189,7 @@ enum HomeLayout {
         return TileModel(
             id: device.id + ":" + device.capabilities.keys.sorted().joined(separator: ","), ref: .device(device.id),
             opens: .device(device.id), name: device.name,
-            about: until ?? (doing == "Off" ? device.model ?? "" : doing), lights: [device],
+            about: until ?? (doing == "Off" ? device.model ?? "" : doing), timed: until != nil, lights: [device],
             dims: device.capabilities["brightness"] != nil, big: false)
     }
 }
