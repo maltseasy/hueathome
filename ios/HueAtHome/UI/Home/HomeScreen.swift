@@ -31,21 +31,37 @@ struct HomeScreen: View {
 
     /// Until the server has answered once: where it is being looked for, and what to do if it is not there.
     private var waiting: some View {
-        ContentUnavailableView {
-            Label(
-                store.offline ? "Can't reach the server" : "Connecting…",
-                systemImage: store.offline ? "wifi.slash" : "lightbulb")
-        } description: {
-            Text(
-                store.offline
-                    ? "\(store.address.text) does not answer. Check that Tailscale is on and the server is running. Still trying."
-                    : store.address.text)
-        } actions: {
-            Button("Use another server", action: onForget)
-                .buttonStyle(.carbon(.tertiary))
+        let (icon, colour, title, detail): (CarbonIcon.Name, Token, String, String) =
+            if store.unreadable {
+                (
+                    .warningAltFilled, Theme.supportWarning, "This server's version is not understood",
+                    "\(store.address.text) answers, but not with anything this app can read. Update the app or the server.")
+            } else if store.offline {
+                (
+                    .errorFilled, Theme.supportError, "Can't reach the server",
+                    "\(store.address.text) does not answer. Check that Tailscale is on and the server is running. Still trying.")
+            } else {
+                (.informationFilled, Theme.supportInfo, "Connecting…", store.address.text)
+            }
+        return VStack(spacing: Theme.s05) {
+            CarbonIcon(name: icon, size: 32)
+                .foregroundStyle(colour.color)
+            VStack(spacing: Theme.s03) {
+                Text(title)
+                    .type(.heading03)
+                    .foregroundStyle(Theme.textPrimary.color)
+                    .accessibilityAddTraits(.isHeader)
+                Text(detail)
+                    .type(.bodyCompact01)
+                    .foregroundStyle(Theme.textSecondary.color)
+            }
+            .multilineTextAlignment(.center)
+            ConfirmButton(title: "Use another server", kind: .tertiary, action: onForget)
         }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("connecting")
-        .padding(.top, 40)
+        .padding(.top, Theme.s09)
     }
 
     /// The title, and at its right what acts on the whole home: the summary, which opens every light, and the
@@ -75,6 +91,7 @@ struct HomeScreen: View {
                     store.set(["on": .bool(!model.allOn)], on: .all)
                 }
                 .buttonStyle(.carbon(model.allOn ? .secondary : .primary, icon: .power))
+                .disabled(!store.canSend)
                 .accessibilityLabel("All lights")
                 .accessibilityValue(model.allOn ? "On" : "Off")
                 .accessibilityIdentifier("power-All lights")
@@ -91,8 +108,10 @@ struct HomeScreen: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 40)
         }
+        // Dimmed while a tap would send nothing: what is shown may be out of date.
         ForEach(model.rooms) { room in
             RoomBlock(store: store, model: room, open: open.callAsFunction)
+                .opacity(store.canSend ? 1 : 0.5)
         }
     }
 }

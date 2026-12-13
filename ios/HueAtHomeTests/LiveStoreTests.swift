@@ -20,11 +20,11 @@ struct LiveStoreTests {
         let stream: ScriptedStream
     }
 
-    private func rig(patience: Duration = LiveStore.patience) -> Rig {
+    private func rig(patience: Duration = LiveStore.patience, retryDelay: Duration = .milliseconds(20)) -> Rig {
         let server = StubServer()
         let stream = ScriptedStream()
         let store = LiveStore(
-            address: server.address, client: server.client, source: stream.source, retryDelay: .milliseconds(20),
+            address: server.address, client: server.client, source: stream.source, retryDelay: retryDelay,
             gaps: CommandQueue.Gaps(device: .milliseconds(1), group: .milliseconds(1)), patience: patience)
         return Rig(store: store, server: server, stream: stream)
     }
@@ -131,6 +131,55 @@ struct LiveStoreTests {
         rig.store.start()
         await until("a new stream opens") { rig.stream.opened == 2 }
         #expect(rig.store.shown != nil)
+    }
+
+    /// What was on screen when the app was left may no longer be so: a tap on it would do the wrong thing.
+    @Test func comingBackSendsNothingUntilTheServerHasSaidHowThingsAre() async {
+        let rig = await connected()
+        rig.store.stop()
+        rig.store.start()
+        await until("a new stream opens") { rig.stream.opened == 2 }
+        #expect(rig.store.stale && !rig.store.canSend)
+        rig.store.set(["on": false], on: desk)
+        #expect(rig.store.target(desk)?.lit == true)
+        let worked = await rig.store.call("POST", "/groups", .object(["name": .string("Study")]))
+        #expect(!worked && rig.server.requests.isEmpty && rig.store.toast == nil)
+
+        rig.stream.send("state", Fixtures.text("state", "json"))
+        await until("the server has spoken") { !rig.store.stale }
+        rig.store.set(["on": false], on: desk)
+        await until("it is sent") { rig.server.actions.count == 1 }
+    }
+
+    @Test func nothingIsSentWhileTheServerCannotBeReached() async {
+        let rig = await connected()
+        rig.stream.drop()
+        await until("the drop is noticed") { rig.store.offline }
+        rig.store.set(["on": false], on: desk)
+        #expect(rig.store.target(desk)?.lit == true)
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(rig.server.requests.isEmpty && rig.store.toast == nil)
+    }
+
+    @Test func tryingNowOpensTheStreamAtOnce() async {
+        let rig = rig(retryDelay: .seconds(60))
+        rig.store.start()
+        await until("the stream opens") { rig.stream.opened == 1 }
+        rig.stream.drop()
+        await until("the drop is noticed") { rig.store.offline }
+        rig.store.retry()
+        await until("a new stream opens") { rig.stream.opened == 2 }
+    }
+
+    @Test func aSnapshotThisBuildCannotReadIsSaidUntilOneItCanComes() async {
+        let rig = rig()
+        rig.store.start()
+        await until("the stream opens") { rig.stream.opened == 1 }
+        rig.stream.send("state", #"{"devices":"not a list"}"#)
+        await until("it is noticed") { rig.store.unreadable }
+        #expect(rig.store.shown == nil)
+        rig.stream.send("state", Fixtures.text("state", "json"))
+        await until("the next one is read") { !rig.store.unreadable && rig.store.shown != nil }
     }
 
     // ---- changing lights ----
@@ -349,7 +398,7 @@ struct LiveStoreTests {
         rig.server.unreachable = true
         rig.store.set(["on": false], on: desk)
         await until("the error shows") { rig.store.toast != nil }
-        #expect(rig.store.toast?.text == "Can't reach the server. Check this device is online.")
+        #expect(rig.store.toast?.text == "Can't reach the server. Check this phone is online.")
         #expect(!rig.store.offline)
     }
 

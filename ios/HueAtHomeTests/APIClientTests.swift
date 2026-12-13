@@ -75,7 +75,7 @@ struct APIClientTests {
         await #expect(throws: ServerError.noAnswer) {
             _ = try await server.client.send(["on": true], to: .device("a"))
         }
-        #expect(ServerError.noAnswer.localizedDescription == "Can't reach the server. Check this device is online.")
+        #expect(ServerError.noAnswer.localizedDescription == "Can't reach the server. Check this phone is online.")
     }
 
     // ---- checking an address ----

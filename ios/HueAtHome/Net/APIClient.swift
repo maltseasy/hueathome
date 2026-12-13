@@ -8,7 +8,7 @@ struct ServerError: LocalizedError, Equatable {
 
     var errorDescription: String? { message }
 
-    static let noAnswer = ServerError(code: "no_answer", message: "Can't reach the server. Check this device is online.")
+    static let noAnswer = ServerError(code: "no_answer", message: "Can't reach the server. Check this phone is online.")
 }
 
 /// One entry of what `POST /actions` answers: whether one device took the change.

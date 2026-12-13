@@ -103,7 +103,7 @@ struct SettingsScreen: View {
         VStack(spacing: 0) {
             ListBlock {
                 fact("Server", store.address.text)
-                fact("Status", store.snapshot == nil || store.offline ? "Not connected" : "Connected")
+                fact("Status", store.snapshot == nil || store.offline ? "Not connected" : store.stale ? "Updating…" : "Connected")
                 fact(
                     "App version",
                     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")

@@ -117,6 +117,12 @@ struct StateLabel: View {
     }
 }
 
+/// Something to do about what a notice says.
+struct NoticeAction {
+    var title: String
+    var run: () -> Void
+}
+
 /// What the app says in a line, in Carbon's inline notification: a rule at its left in the colour of its kind, a
 /// round-cornered-nowhere icon, a title and what it has to say.
 struct Notice: View {
@@ -125,6 +131,7 @@ struct Notice: View {
     var kind: Kind
     var title: String?
     var text: String?
+    var action: NoticeAction?
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.s03) {
@@ -140,13 +147,20 @@ struct Notice: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
+            if let action {
+                Button(action.title, action: action.run)
+                    .buttonStyle(.carbon(.ghost, size: .small))
+                    .fixedSize()
+                    .padding(.vertical, -Theme.s03)
+            }
         }
-        .padding(EdgeInsets(top: 14, leading: Theme.s05, bottom: 14, trailing: Theme.s05))
+        .padding(EdgeInsets(top: 14, leading: Theme.s05, bottom: 14, trailing: action == nil ? Theme.s05 : Theme.s02))
         .frame(maxWidth: .infinity, minHeight: Theme.large, alignment: .leading)
         .background(ground.color)
         .overlay(alignment: .leading) { Rectangle().fill(colour).frame(width: 3) }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: action == nil ? .combine : .contain)
     }
 
     private var colour: Color {

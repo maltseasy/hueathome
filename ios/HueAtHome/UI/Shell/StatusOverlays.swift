@@ -1,12 +1,12 @@
 import SwiftUI
 
 extension View {
-    /// Lays the "can't reach the server" notice and the error toast over the foot of a screen: at the top they
+    /// Lays the notice about the connection and the error toast over the foot of a screen: at the top they
     /// covered its title. Both float: nothing under a finger moves when one of them comes or goes.
     func statusOverlays(_ store: LiveStore) -> some View {
         overlay(alignment: .bottom) {
             VStack(spacing: Theme.s03) {
-                OfflineNotice(store: store)
+                ConnectionNotice(store: store)
                 Toast(store: store)
             }
             .padding(.bottom, Theme.s05)
@@ -14,20 +14,27 @@ extension View {
     }
 }
 
-/// Says the event stream is down and being retried, in Carbon's inline notification. What was last known
-/// stays on screen under it.
-private struct OfflineNotice: View {
+/// What stands between this phone and the server, in Carbon's inline notification: the server is away, what
+/// shows is from before and being brought up to date, or the server says things this app cannot read. What was
+/// last known stays on screen under it, and nothing is sent meanwhile.
+private struct ConnectionNotice: View {
     let store: LiveStore
 
     var body: some View {
         // Before the first answer the screen itself says so.
-        if store.offline && store.snapshot != nil {
-            Notice(kind: .error, text: "Can't reach the server. Retrying…")
-                .accessibilityIdentifier("offline-pill")
+        if store.snapshot != nil, let (kind, text, id) = state {
+            Notice(kind: kind, text: text, action: store.offline ? NoticeAction(title: "Try now", run: store.retry) : nil)
+                .accessibilityIdentifier(id)
                 .padding(.horizontal, Theme.pageMargin)
-                // It only tells: whatever is under it stays usable.
-                .allowsHitTesting(false)
+                .onChange(of: text, initial: true) { AccessibilityNotification.Announcement(text).post() }
         }
+    }
+
+    private var state: (Notice.Kind, String, String)? {
+        if store.unreadable { return (.error, "This server's version is not understood", "version-notice") }
+        if store.offline { return (.error, "Can't reach the server. Retrying…", "offline-pill") }
+        if store.stale { return (.info, "Updating…", "updating-notice") }
+        return nil
     }
 }
 
