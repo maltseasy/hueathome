@@ -40,5 +40,9 @@ final class ShellUITests: DemoTestCase {
         forget.tap()
         XCTAssertTrue(app.textFields["Server address"].waitForExistence(timeout: DemoHome.patience))
         XCTAssertFalse(app.element(id: "home-summary").exists)
+
+        // The server left is not forgotten: it is one tap back.
+        app.element(id: "back-to-server").tap()
+        XCTAssertTrue(app.element(id: "home-summary").waitForExistence(timeout: DemoHome.patience))
     }
 }

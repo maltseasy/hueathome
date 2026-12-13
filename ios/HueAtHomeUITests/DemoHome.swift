@@ -96,11 +96,12 @@ extension XCUIElement {
         XCTFail("\(identifier) never said \(what); it says \"\(label)\"", file: file, line: line)
     }
 
-    /// Drags from one point of the element to another, both given as shares of its size.
+    /// Drags from one point of the element to another, both given as shares of its size. A finger that
+    /// `rests` first is one the colour field takes in any direction.
     @MainActor
-    func drag(from start: CGVector, to end: CGVector) {
+    func drag(from start: CGVector, to end: CGVector, rests: Bool = false) {
         coordinate(withNormalizedOffset: start).press(
-            forDuration: 0.05, thenDragTo: coordinate(withNormalizedOffset: end), withVelocity: .slow,
+            forDuration: rests ? 0.4 : 0.05, thenDragTo: coordinate(withNormalizedOffset: end), withVelocity: .slow,
             thenHoldForDuration: 0.1)
     }
 }
@@ -150,10 +151,13 @@ extension XCUIApplication {
         let bar = self.element(id: "tab-Home")
         var tries = 0
         var last = CGRect.null
-        while tries < 12 {
+        while tries < 16 {
             let clear = element.exists && element.isHittable && !(bar.exists && element.frame.maxY > bar.frame.minY)
             if clear { break }
-            swipeUp()
+            // A third of the screen, held at its end so nothing coasts: a swipe can carry the element past.
+            coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(
+                forDuration: 0.05, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)),
+                withVelocity: .slow, thenHoldForDuration: 0.1)
             // The page keeps moving after the swipe; a touch on a moving page is meant to stop it, not to act.
             RunLoop.current.run(until: Date().addingTimeInterval(0.8))
             tries += 1

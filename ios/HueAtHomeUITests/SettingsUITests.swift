@@ -17,7 +17,7 @@ final class SettingsUITests: DemoTestCase {
         // Unpairing is for the second tap.
         XCTAssertTrue(app.buttons["Unpair"].exists)
         app.buttons["Unpair"].tap()
-        XCTAssertTrue(app.buttons["Tap again to confirm"].exists)
+        XCTAssertTrue(app.buttons["Unpair the Hue bridge?"].exists)
         XCTAssertNotNil(DemoHome.device("Desk lamp"), "One tap unpaired the bridge")
     }
 
@@ -48,17 +48,16 @@ final class SettingsUITests: DemoTestCase {
         field.typeText("Study")
         app.element(id: "add-room").tap()
 
+        // Its panel opens by itself, where it is filled, and can also be deleted.
+        let sheetRemove = app.element(id: "remove")
+        XCTAssertTrue(sheetRemove.waitForExistence(timeout: DemoHome.patience), "The new room's panel did not open")
+        XCTAssertEqual(sheetRemove.label, "Delete room")
+        app.closeSheet()
+
         let study = app.element(id: "room-Study")
         XCTAssertTrue(study.waitForExistence(timeout: DemoHome.patience), "The new room never appeared")
         XCTAssertNotNil(DemoHome.room("Study"))
         XCTAssertNotEqual(field.spokenValue, "Study", "The field kept what was typed")
-
-        // A row opens the room's sheet, where it can also be deleted.
-        study.tap()
-        let sheetRemove = app.element(id: "remove")
-        XCTAssertTrue(sheetRemove.waitForExistence(timeout: DemoHome.patience))
-        XCTAssertEqual(sheetRemove.label, "Delete this room")
-        app.closeSheet()
 
         let remove = app.element(id: "remove-room-Study")
         app.reveal(remove)

@@ -9,7 +9,8 @@ final class HomeUITests: DemoTestCase {
         let app = DemoHome.launch()
         let summary = app.element(id: "home-summary").label
         XCTAssertNotNil(
-            summary.range(of: #"^(\d+ of \d+ lights on|All \d+ lights on|1 light on|All off)$"#, options: .regularExpression),
+            summary.range(
+                of: #"^(\d+ of \d+ lights on|All \d+ lights on|1 light on|No lights on)$"#, options: .regularExpression),
             "Unexpected summary \"\(summary)\"")
         XCTAssertFalse(app.element(id: "connecting").exists)
         XCTAssertFalse(app.element(id: "offline-pill").exists)
@@ -48,11 +49,15 @@ final class HomeUITests: DemoTestCase {
         XCTAssertTrue(app.text("Can't reach the server").waitForExistence(timeout: DemoHome.patience))
         XCTAssertFalse(app.element(id: "home-summary").exists)
 
-        // One tap back to the question, with the address still there to be mended.
+        // A second tap back to the question, with the address still there to be mended, or gone back to.
         app.buttons["Use another server"].tap()
+        XCTAssertFalse(app.textFields["Server address"].exists, "One tap went")
+        app.buttons["Tap again to confirm"].tap()
         let field = app.textFields["Server address"]
         XCTAssertTrue(field.waitForExistence(timeout: DemoHome.patience))
         XCTAssertEqual(field.value as? String, "http://localhost:9")
+        app.buttons["Back to localhost:9"].tap()
+        XCTAssertTrue(app.text("Can't reach the server").waitForExistence(timeout: DemoHome.patience))
     }
 
     // ---- power ----
@@ -110,7 +115,7 @@ final class HomeUITests: DemoTestCase {
 
         all.tap()
         let summary = app.element(id: "home-summary")
-        let off = NSPredicate(format: "label == %@", "All off")
+        let off = NSPredicate(format: "label == %@", "No lights on")
         wait(for: [expectation(for: off, evaluatedWith: summary)], timeout: DemoHome.patience)
         XCTAssertEqual(app.power("Desk lamp").spokenValue, "Off")
 

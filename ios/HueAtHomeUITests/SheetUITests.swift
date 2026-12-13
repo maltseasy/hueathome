@@ -28,8 +28,9 @@ final class SheetUITests: DemoTestCase {
         field.drag(from: CGVector(dx: 0.5, dy: 0.5), to: CGVector(dx: 0.17, dy: 0.2))
         field.waitForValue("yellow") { (55...68).contains($0.hue ?? -1) && ($0.saturation ?? 0) >= 75 }
 
-        // Straight down, which would pull any other part of the sheet shut: cyan and pale, sheet still open.
-        field.drag(from: CGVector(dx: 0.5, dy: 0.3), to: CGVector(dx: 0.5, dy: 0.9))
+        // Rested on and then straight down, which would pull any other part of the sheet shut: cyan and pale,
+        // sheet still open.
+        field.drag(from: CGVector(dx: 0.5, dy: 0.3), to: CGVector(dx: 0.5, dy: 0.9), rests: true)
         field.waitForValue("pale cyan") { (175...185).contains($0.hue ?? -1) && ($0.saturation ?? 100) <= 15 }
         XCTAssertTrue(app.element(id: "close-sheet").exists, "Dragging on the field closed the sheet")
 
@@ -38,8 +39,15 @@ final class SheetUITests: DemoTestCase {
         XCTAssertTrue((175...185).contains(field.spokenValue.hue ?? -1), "Now \(field.spokenValue)")
 
         // Back to the violet the demo starts it in.
-        field.drag(from: CGVector(dx: 0.5, dy: 0.5), to: CGVector(dx: 0.72, dy: 0.02))
+        field.drag(from: CGVector(dx: 0.5, dy: 0.5), to: CGVector(dx: 0.72, dy: 0.02), rests: true)
         field.waitForValue("violet") { (250...265).contains($0.hue ?? -1) }
+
+        // A finger that goes straight up is scrolling past: the panel moves and the colour stays.
+        let violet = field.spokenValue
+        let top = field.frame.minY
+        field.drag(from: CGVector(dx: 0.3, dy: 0.9), to: CGVector(dx: 0.3, dy: 0.1))
+        XCTAssertLessThan(field.frame.minY, top - 40, "The panel did not scroll")
+        XCTAssertEqual(field.spokenValue, violet, "A scroll changed the colour")
     }
 
     // ---- white ----
@@ -112,7 +120,8 @@ final class SheetUITests: DemoTestCase {
         XCTAssertTrue(segment.isSelected, "A tap on a segment chooses it")
         let field = app.control("Floor lamp ring colour")
         app.reveal(field)
-        field.drag(from: CGVector(dx: 0.5, dy: 0.5), to: CGVector(dx: 0.0, dy: 0.0))
+        // From low on the field: scrolled down to the ring, its top is under the sheet's header.
+        field.drag(from: CGVector(dx: 0.5, dy: 0.85), to: CGVector(dx: 0.0, dy: 0.0), rests: true)
 
         DemoHome.waitUntil("the first segment is red and the other seven are alike") {
             let now = ringColours()

@@ -3,6 +3,8 @@ import XCTest
 /// The Automations tab against the demo server: a room that follows its sensor, an automation at a
 /// time, and a new one made and taken away again.
 final class AutomationsUITests: DemoTestCase {
+    /// How the demo's own automation is told of, up to when next: the time as the phone writes it.
+    private let nightly = #"^(23:30|11:30.PM), Every day, "#
     @MainActor
     func testAutomationsListsTheRoomThatFollowsItsSensorAndWhatRunsAtATime() {
         let app = DemoHome.launch()
@@ -17,7 +19,8 @@ final class AutomationsUITests: DemoTestCase {
         // What runs at a time: its time, days, name, what it does and when next.
         let row = app.element(id: "automation-Bedroom off at night")
         app.reveal(row)
-        XCTAssertTrue(row.label.hasPrefix("23:30, Every day, Bedroom off at night, Bedroom off, Next "), row.label)
+        XCTAssertNotNil(
+            row.label.range(of: nightly + "Bedroom off at night, Bedroom off, Next: ", options: .regularExpression), row.label)
     }
 
     @MainActor
@@ -57,8 +60,8 @@ final class AutomationsUITests: DemoTestCase {
         bedroom.tap()
         save.tap()
 
-        // A timer has no days, and says how long is left.
-        let row = app.element(id: "automation-Bedroom off in 10 min")
+        // A timer has no days, and says how long is left; its name says only what it does.
+        let row = app.element(id: "automation-Bedroom off")
         app.reveal(row)
         XCTAssertTrue(row.waitForExistence(timeout: DemoHome.patience), "The new automation never appeared")
         XCTAssertFalse(save.exists, "Saving closes the form")
@@ -118,6 +121,6 @@ final class AutomationsUITests: DemoTestCase {
             let when = DemoHome.automations().first { $0["name"] as? String == "Bedroom off at night" }?["when"] as? [String: Any]
             return when?["days"] == nil || when?["days"] is NSNull
         }
-        row.waitForLabel("every day") { $0.hasPrefix("23:30, Every day, ") }
+        row.waitForLabel("every day") { $0.range(of: self.nightly, options: .regularExpression) != nil }
     }
 }
