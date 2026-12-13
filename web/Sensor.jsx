@@ -242,19 +242,32 @@ const AFTER = [null, 10, 30, 60, 120, 300, 600, 900, 1800, 3600].map((seconds) =
   label: seconds ? duration(seconds * 1000) : 'Never',
 }));
 
+/** How dark the room must be to switch it on: the sensor's light under so many lux, or whatever it is. */
+const DARK = [
+  { value: 'any', label: 'Any brightness' },
+  { value: '50', label: 'Dim (under 50 lx)' },
+  { value: '10', label: 'Dark (under 10 lx)' },
+];
+
 /** What a room does when its sensor sees someone come, and no one for a while, in a line. */
-export function presenceText({ on, from, to, offAfterMs } = {}) {
+export function presenceText({ on, from, to, offAfterMs, darkBelowLx } = {}) {
+  const hours = from && to ? ` between ${clock(from)} and ${clock(to)}` : '';
+  const dark = darkBelowLx ? ` and it is under ${darkBelowLx} lx` : '';
   const does = [
-    on && `On when someone comes in${from && to ? ` between ${clock(from)} and ${clock(to)}` : ''}`,
+    on && `On when someone comes in${hours}${dark}`,
     offAfterMs && `${on ? 'off' : 'Off'} after ${duration(offAfterMs)} with no one`,
   ].filter(Boolean);
   return does.join(', ') || 'Does nothing when someone comes or goes';
 }
 
-/** A room's presence rule, every choice in view: on when someone comes (at any hour or between two times),
- *  and off after no one for a while. */
-export function Presence({ room }) {
+/** A room's presence rule, every choice in view: on when someone comes (at any hour or between two times,
+ *  and, where its sensor in `devices` says how light it is, only in the dark), and off after no one for a
+ *  while. */
+export function Presence({ room, devices }) {
   const id = useId();
+  const lux = devices.some(
+    (each) => room.deviceIds.includes(each.id) && isPresence(each) && each.capabilities.illuminance,
+  );
   // Held: a second change starts from the first, also before the server has answered.
   const [rule, hold, sent] = useHeld({
     on: false,
@@ -313,6 +326,16 @@ export function Presence({ room }) {
           {time('from', 'From')}
           {time('to', 'Until')}
         </div>
+      )}
+      {rule.on && lux && (
+        <Choice
+          wide
+          label="When the room is"
+          data={DARK}
+          value={String(rule.darkBelowLx ?? 'any')}
+          // Any brightness is `null`, which takes the limit away: a rule sent without the key keeps it.
+          onChange={(value) => save({ darkBelowLx: value === 'any' ? null : Number(value) })}
+        />
       )}
       <Choice
         label="Switch off after no one for"

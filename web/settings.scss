@@ -125,6 +125,17 @@
   min-block-size: $spacing-08;
 }
 
+// What happened lately: each on a row, its time at the right on the name's line.
+.settings .recent .row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  // Where the keyboard goes from "Show more": outlined square, the browser's own ring being round.
+  &:focus-visible {
+    outline: 2px solid $focus;
+    outline-offset: 2px;
+  }
+}
+
 // A fact about this server: its name, and its value at the right.
 .settings .fact {
   display: flex;

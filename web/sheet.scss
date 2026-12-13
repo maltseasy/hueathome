@@ -16,6 +16,11 @@
   // A section's heading sits closer to what it heads than the controls do to each other.
   > section > h3.label {
     margin-block-end: calc(#{$spacing-05} - #{$spacing-06});
+    // "Switch off in" takes the keyboard from its Cancel button.
+    &:focus-visible {
+      outline: 2px solid $focus;
+      outline-offset: 2px;
+    }
   }
   // In the panel a choice is one field among others: its legend is a field's label, as a slider's is.
   .choice legend,
@@ -217,22 +222,16 @@
       overflow-wrap: anywhere;
     }
   }
-  // A small square of the colour a step set.
-  .dot {
-    display: inline-block;
-    inline-size: 0.75rem;
-    block-size: 0.75rem;
-    margin-inline-end: $spacing-03;
-    vertical-align: -0.0625rem;
-    background: var(--swatch);
-    box-shadow: inset 0 0 0 1px $border-subtle-01;
-  }
 }
 
 // A room's presence rule, in the panel and on Automations: one field under another.
 .presence {
   display: grid;
   gap: $spacing-06;
+  // How dark: its names are long, so they go one to a line where two would break them.
+  .choice.wide .cds--tile-group > div {
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  }
   .times {
     display: grid;
     grid-template-columns: 1fr 1fr;

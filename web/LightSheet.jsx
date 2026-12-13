@@ -1,4 +1,5 @@
 import {
+  Button,
   ContentSwitcher,
   InlineNotification,
   StructuredListBody,
@@ -10,7 +11,7 @@ import {
 } from '@carbon/react';
 import { useMove, useThrottledCallback } from '@mantine/hooks';
 import chroma from 'chroma-js';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   act,
   alsoDeletes,
@@ -19,10 +20,13 @@ import {
   call,
   clock,
   count,
+  duration,
   isLight,
   isLit,
   isPresence,
+  offTimers,
   setter,
+  timedIds,
 } from './api.js';
 import { Choice, Confirm, Level, NameField, Sheet, useHeld } from './controls.jsx';
 import { HumidifierControls, MODES } from './Humidifier.jsx';
@@ -40,6 +44,11 @@ const SWATCHES = {
   Indigo: '#5e5ce6',
   Pink: '#ff2d92',
 };
+/** How long "Switch off in" offers. */
+const OFF_IN = [15, 30, 60, 120].map((minutes) => ({
+  value: String(minutes * 60_000),
+  label: duration(minutes * 60_000),
+}));
 const writable = (capability) => Boolean(capability) && capability.access !== 'r';
 const titled = (word) => word[0].toUpperCase() + word.slice(1).replaceAll('_', ' ');
 const same = (one, other) => one.toLowerCase() === other.toLowerCase();
@@ -176,7 +185,7 @@ function Effect({ capabilities, state, set }) {
 /**
  * A control for each thing the target can do. A change to something that is off switches it on too. With
  * a `name` it is one part of something bigger: its own section, its controls only while it is on. `noEffect`
- * leaves the effects out, for a lamp whose come after its parts.
+ * leaves the effects out, where the panel has them further down.
  */
 function Controls({ target, capabilities, state, name, noEffect }) {
   const set = setter(target, state.on);
@@ -259,6 +268,59 @@ function Controls({ target, capabilities, state, name, noEffect }) {
   );
 }
 
+/** Switches what the panel is about off after a while: a timer of the server's, which Automations lists too.
+ *  A new choice replaces the timer there is. */
+function SwitchOff({ snap, target, name }) {
+  const [asked, hold, sent] = useHeld(''); // the choice whose timer is on its way
+  const timers = offTimers(snap.automations, ...timedIds(snap, target));
+  const [next, ...more] = timers;
+  const cancel = (timer) => call('DELETE', `/automations/${timer.id}`);
+  const section = useRef(null);
+  const heading = useRef(null);
+  // The section goes when what it switches off does (its timer rang, say): the keyboard, if it was in here,
+  // goes to the panel's first control, its power, not nowhere.
+  useLayoutEffect(() => {
+    const node = section.current;
+    return () => {
+      if (node.contains(document.activeElement)) node.parentElement.querySelector('button, input')?.focus();
+    };
+  }, []);
+  const start = (inMs) => {
+    if (asked) return;
+    hold(inMs);
+    const timer = {
+      name: `${name} off`.slice(0, 32),
+      when: { inMs: Number(inMs) },
+      actions: [{ ...target, set: { on: false } }],
+    };
+    const made = next ? call('PATCH', `/automations/${next.id}`, timer) : call('POST', '/automations', timer);
+    sent(Promise.all([made, ...more.map(cancel)]));
+  };
+  return (
+    <section ref={section}>
+      <h3 className="label" aria-live="polite" ref={heading} tabIndex={-1}>
+        {next ? `Switches off at ${clock(next.when.at)}` : 'Switch off in'}
+      </h3>
+      <Choice wide data={OFF_IN} value={asked} onChange={start} aria-label="Switch off in" />
+      {/* Under the choices, which then stay where the finger is. */}
+      {next && (
+        <div>
+          <Button
+            kind="tertiary"
+            size="md"
+            onClick={() => {
+              heading.current.focus({ preventScroll: true }); // the button is about to go
+              timers.forEach(cancel);
+            }}
+          >
+            Cancel timer
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** The room a light is in, or a sensor watches: every room is in view, one tap moves it. */
 function Where({ snap, device }) {
   const rooms = snap.groups.map((group) => ({ value: group.id, label: group.name }));
@@ -302,7 +364,8 @@ function said(set = {}) {
   return words.join(', ') || 'Changed';
 }
 
-function told({ what, by, set, error }, capabilities) {
+/** What happened in one entry of the history, and who did it. */
+export function told({ what, by, set, error }, capabilities) {
   if (what === 'away') return 'Stopped answering';
   if (what === 'back') return 'Answering again';
   if (what !== 'changed') return `${said(set)} ${WHO[by] ?? `by ${by}`}${error ? ': failed' : ''}`;
@@ -311,7 +374,8 @@ function told({ what, by, set, error }, capabilities) {
   return own ? said(set) : `${said(set)}, changed elsewhere`;
 }
 
-function when(at, yesterday = 'Yesterday') {
+/** When that was: the time, after "Yesterday" or the date for an earlier day. */
+export function when(at, yesterday = 'Yesterday') {
   const date = new Date(at);
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5);
   if (days === 0) return clock(date);
@@ -486,11 +550,11 @@ function Body({ snap, target, it }) {
     it.reachable &&
     !humidifier &&
     Object.values(it.capabilities).some(writable) &&
-    controls(it, sensor ? 'Night light' : undefined, lamp);
+    controls(it, sensor ? 'Night light' : undefined, !sensor);
   const presence = (isPresence(it) || target.group) && inside.some(isPresence) && (
     <section>
       <h3 className="label">When someone comes in</h3>
-      <Presence key={room.id} room={room} />
+      <Presence key={room.id} room={room} devices={inside} />
     </section>
   );
   const history = target.device && <History device={it} past={past} />;
@@ -513,8 +577,12 @@ function Body({ snap, target, it }) {
             </>
           )}
           {own}
+          {/* Under brightness and colour, not below a lamp's parts or the long list of effects. */}
+          {it.reachable && it.state.on === true && !humidifier && (
+            <SwitchOff snap={snap} target={target} name={it.name} />
+          )}
           {lamp && it.parts.map((part) => controls(part, partName(it, part)))}
-          {lamp && writable(it.capabilities.effect) && (
+          {own && writable(it.capabilities.effect) && (
             <section>
               <Effect capabilities={it.capabilities} state={it.state} set={setter(target, it.state.on)} />
             </section>

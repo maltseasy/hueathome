@@ -48,12 +48,15 @@ const When = z.union([
   z.strictObject({ at: z.iso.datetime() }),
   z.strictObject({ inMs: z.int().min(1000).max(2_592_000_000) }),
 ]);
-/** How a room follows the presence sensor in it: on when someone comes (between two times, if given), off after no one. */
+/** How a room follows the presence sensor in it: on when someone comes (between two times, if given, and only
+ *  while the sensor's light is under `darkBelowLx`, if given), off after no one. A rule written without
+ *  `darkBelowLx` keeps the room's; `null` takes it away. */
 const Presence = z.strictObject({
   on: z.boolean(),
   from: time.nullable(),
   to: time.nullable(),
   offAfterMs: z.int().min(0).max(3_600_000).nullable(),
+  darkBelowLx: z.number().positive().nullable().optional(),
 });
 /** What a client may write to each collection; a POST may leave out what the second list names. */
 const WRITES = {
