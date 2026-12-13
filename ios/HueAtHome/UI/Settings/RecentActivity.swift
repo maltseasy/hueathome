@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The latest things that happened anywhere at home, and by whom (`Recent` in web/Settings.jsx): asked for each
-/// time Settings is opened, ten of them, or with "Show more" fifty.
+/// time Settings is opened, ten of them, or with "Show more" fifty, and again once a lost server is back.
 struct RecentActivity: View {
     let store: LiveStore
     /// Whether Settings is the page in view: every page of the app stays alive.
@@ -40,6 +40,9 @@ struct RecentActivity: View {
         .accessibilityIdentifier("recent-activity")
         .task(id: visible) {
             if visible { await load(HistoryLayout.recent) }
+        }
+        .onChange(of: store.canSend) { _, back in
+            if back && visible { Task { await load(past?.rows ?? HistoryLayout.recent) } }
         }
     }
 
