@@ -10,6 +10,8 @@ struct AutomationSheet: View {
     var onDone: () -> Void
 
     @State private var form: AutomationForm
+    /// The form as it opened: with anything changed since, a swipe does not throw the sheet away.
+    @State private var opened: AutomationForm
     @State private var saving = false
 
     init(store: LiveStore, automation: String?, onDone: @escaping () -> Void) {
@@ -17,7 +19,9 @@ struct AutomationSheet: View {
         self.automation = automation
         self.onDone = onDone
         let saved = automation.flatMap { id in store.shown?.automations.first { $0.id == id } }
-        _form = State(initialValue: saved.map(AutomationForm.init) ?? AutomationForm())
+        let form = saved.map(AutomationForm.init) ?? AutomationForm()
+        _form = State(initialValue: form)
+        _opened = State(initialValue: form)
     }
 
     var body: some View {
@@ -40,6 +44,7 @@ struct AutomationSheet: View {
         .presentationDragIndicator(.hidden) // the system draws it as a round pill
         .presentationBackground(Theme.layer.color)
         .presentationCornerRadius(0)
+        .interactiveDismissDisabled(form != opened)
         // Removed, here or by someone else: there is nothing left to edit.
         .onChange(of: automation != nil && saved == nil && shown != nil, initial: true) { _, gone in
             if gone { onDone() }
@@ -85,10 +90,7 @@ struct AutomationSheet: View {
                 }
                 PanelSection {
                     ConfirmButton(title: "Delete", fill: true) {
-                        Task {
-                            await store.removeAutomation(saved.id)
-                            onDone()
-                        }
+                        Task { if await store.removeAutomation(saved.id) { onDone() } }
                     }
                     .accessibilityIdentifier("delete-automation")
                 }
@@ -153,10 +155,7 @@ struct AutomationSheet: View {
                     if let saved {
                         PanelSection {
                             ConfirmButton(title: "Delete", fill: true) {
-                                Task {
-                                    await store.removeAutomation(saved.id)
-                                    onDone()
-                                }
+                                Task { if await store.removeAutomation(saved.id) { onDone() } }
                             }
                             .accessibilityIdentifier("delete-automation")
                         }

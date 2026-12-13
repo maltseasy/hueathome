@@ -139,28 +139,44 @@ private struct ScheduleRowView: View {
     var automation: Automation
     var onOpen: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var textSize
+    /// What the switch was just put to: it moves at once, and shows the server's word when that is in.
+    @State private var asked: Bool?
+    /// The time's column and a day's letter in it grow with the type.
+    @ScaledMetric(relativeTo: .title2) private var timeWidth: CGFloat = 112
+    @ScaledMetric private var dayWidth: CGFloat = 12
+
     var body: some View {
         // Every 30 seconds: a timer's "In 9 min" and "today" move on.
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let row = AutomationsLayout.row(automation, in: snapshot, now: context.date)
+            let enabled = asked ?? row.enabled
+            // At the largest sizes the time stands over the words, which would else have no width left.
+            let large = textSize.isAccessibilitySize
+            let sides =
+                large
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.s05))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: Theme.s05))
             HStack(alignment: .top, spacing: Theme.s03) {
                 Button(action: onOpen) {
-                    HStack(alignment: .top, spacing: Theme.s05) {
+                    sides {
                         VStack(alignment: .leading, spacing: Theme.s03) {
                             Text(row.clock)
                                 .type(.heading04)
                                 .monospacedDigit()
-                                .foregroundStyle(row.enabled ? Theme.textPrimary.color : Theme.textSecondary.color)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .foregroundStyle(enabled ? Theme.textPrimary.color : Theme.textSecondary.color)
                             if let days = row.days {
                                 HStack(spacing: Theme.s02) {
                                     ForEach(days) { day in
                                         Text(day.letter)
                                             .type(.label01)
                                             .fontWeight(day.set ? .semibold : .regular)
-                                            .frame(width: 12)
+                                            .frame(width: dayWidth)
                                             .foregroundStyle(
                                                 day.set
-                                                    ? (row.enabled ? Theme.textPrimary.color : Theme.textSecondary.color)
+                                                    ? (enabled ? Theme.textPrimary.color : Theme.textSecondary.color)
                                                     : Theme.textDisabled.color)
                                     }
                                 }
@@ -170,16 +186,16 @@ private struct ScheduleRowView: View {
                                     .foregroundStyle(Theme.textSecondary.color)
                             }
                         }
-                        .frame(width: 112, alignment: .leading)
+                        .frame(width: large ? nil : timeWidth, alignment: .leading)
                         VStack(alignment: .leading, spacing: Theme.s02) {
                             Text(row.name)
                                 .type(.headingCompact02)
-                                .foregroundStyle(row.enabled ? Theme.textPrimary.color : Theme.textSecondary.color)
-                                .lineLimit(2)
+                                .foregroundStyle(enabled ? Theme.textPrimary.color : Theme.textSecondary.color)
+                                .lineLimit(large ? nil : 2)
                             Text(row.does)
                                 .type(.bodyCompact01)
                                 .foregroundStyle(Theme.textSecondary.color)
-                                .lineLimit(3)
+                                .lineLimit(large ? nil : 3)
                             if let status = row.status {
                                 Text(status)
                                     .type(.label01)
@@ -202,9 +218,18 @@ private struct ScheduleRowView: View {
                 )
                 .accessibilityIdentifier("automation-\(row.name)")
                 .accessibilityAddTraits(.isButton)
-                CarbonToggle(label: "Run \(row.name)", isOn: row.enabled, small: true) { on in
-                    Task { await store.setAutomation(automation.id, enabled: on) }
+                CarbonToggle(label: "Run \(row.name)", isOn: enabled, small: true) { on in
+                    asked = on
+                    Task {
+                        // Its echo comes on the other connection, so it is given a moment; a refusal shows at once.
+                        if await store.setAutomation(automation.id, enabled: on) {
+                            try? await Task.sleep(for: .seconds(HoldBook.echo))
+                        }
+                        asked = nil
+                    }
                 }
+                // One at a time, and none while nothing can be sent: it would move and move back.
+                .allowsHitTesting(asked == nil && store.canSend)
                 .padding(.top, Theme.s05)
                 .padding(.trailing, Theme.s05)
                 .accessibilityIdentifier("run-\(row.name)")
