@@ -18,11 +18,12 @@ struct SeenText: View {
     }
 }
 
-/// A sensor's panel: what it sees now and since when, what it measures, its last hour, and what it
-/// reported (`SensorLive` in web/Sensor.jsx).
-struct SensorPanel: View {
+/// A sensor's panel: what it sees now and since when, what it measures, its last hour, then what is set
+/// for it (`between`), and what it reported (`SensorLive` in web/Sensor.jsx).
+struct SensorPanel<Between: View>: View {
     let store: LiveStore
     var model: SensorModel
+    @ViewBuilder var between: Between
 
     /// What the sensor said over the last hour: from the server, then as it changes here.
     @State private var list: [HourPoint] = []
@@ -33,6 +34,7 @@ struct SensorPanel: View {
         PanelBody {
             now
             lastHour
+            between
             reported
         }
         .task(id: sensor.id) {
@@ -87,7 +89,7 @@ struct SensorPanel: View {
             TimelineView(.periodic(from: .now, by: 10)) { context in
                 HourChart(
                     points: SensorLayout.chart(list, key: SensorLayout.mainKey(of: sensor), now: context.date),
-                    now: context.date, presence: sensor.isPresence, line: SensorLayout.chartLabel(of: sensor) ?? "",
+                    now: context.date, presence: sensor.isPresence, line: SensorLayout.chartLabel(of: sensor),
                     summary: SensorLayout.headline(sensor))
             }
         }
@@ -108,8 +110,8 @@ private struct HourChart: View {
     var now: Date
     /// Whether it sees people: a sensor that only measures has no bands.
     var presence: Bool
-    /// The line's name in the legend: "Light (lx)".
-    var line: String
+    /// The line's name in the legend: "Light (lx)"; nil for a sensor that measures no number.
+    var line: String?
     /// What it says now: what it sees, or for a sensor that only measures, its main reading.
     var summary: String
 
@@ -132,17 +134,20 @@ private struct HourChart: View {
                 .foregroundStyle(by: .value("Series", Self.someone))
                 .opacity(0.5)
             }
-            ForEach(points.indices.filter { points[$0].value != nil }, id: \.self) { index in
-                LineMark(
-                    x: .value("Time", points[index].at), y: .value("Reading", (points[index].value ?? 0) / top),
-                    series: .value("Series", line)
-                )
-                .interpolationMethod(.stepEnd)
-                .foregroundStyle(by: .value("Series", line))
+            if let line {
+                ForEach(points.indices.filter { points[$0].value != nil }, id: \.self) { index in
+                    LineMark(
+                        x: .value("Time", points[index].at), y: .value("Reading", (points[index].value ?? 0) / top),
+                        series: .value("Series", line)
+                    )
+                    .interpolationMethod(.stepEnd)
+                    .foregroundStyle(by: .value("Series", line))
+                }
             }
         }
         .chartForegroundStyleScale(
-            domain: presence ? [Self.someone, line] : [line], range: presence ? [Self.purple, Self.cyan] : [Self.purple])
+            domain: (presence ? [Self.someone] : []) + (line.map { [$0] } ?? []),
+            range: presence && line != nil ? [Self.purple, Self.cyan] : [Self.purple])
         .chartXScale(domain: now.addingTimeInterval(-SensorLayout.hour)...now)
         .chartYScale(domain: 0...1)
         .chartXAxis {
@@ -154,7 +159,7 @@ private struct HourChart: View {
             }
         }
         .chartYAxis {
-            AxisMarks(position: .trailing, values: [0, 0.5, 1]) { value in
+            AxisMarks(position: .trailing, values: line == nil ? [] : [0, 0.5, 1]) { value in
                 AxisValueLabel {
                     if let share = value.as(Double.self) { Text(String(Int((share * top).rounded()))) }
                 }
@@ -168,13 +173,12 @@ private struct HourChart: View {
     }
 }
 
-/// Each change the sensor reported, newest first, saying only what changed: as tall as it is, up to a
-/// few rows, then it scrolls.
+/// Each change the sensor reported, newest first, saying only what changed: the last few, in the panel's own
+/// scroll.
 private struct Feed: View {
     var rows: [SensorLayout.FeedRow]
 
-    @State private var height: CGFloat = 0
-    private static let tallest: CGFloat = 240
+    private static let most = 8
 
     var body: some View {
         if rows.isEmpty {
@@ -182,22 +186,17 @@ private struct Feed: View {
                 .type(.bodyCompact01)
                 .foregroundStyle(Theme.textSecondary.color)
         } else {
-            ScrollView {
-                StructuredRows(count: rows.count, secondTrailing: false) { index in
-                    Text(Moments.clock(rows[index].at, seconds: true))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.textSecondary.color)
-                        .frame(minWidth: 88, alignment: .leading)
-                } second: { index in
-                    Text(rows[index].words)
-                        .font(rows[index].big ? TypeStyle.headingCompact01.font : TypeStyle.bodyCompact01.font)
-                        .foregroundStyle(Theme.textPrimary.color)
-                        .multilineTextAlignment(.leading)
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            StructuredRows(count: min(rows.count, Self.most), secondTrailing: false) { index in
+                Text(Moments.clock(rows[index].at, seconds: true))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.textSecondary.color)
+                    .frame(minWidth: 88, alignment: .leading)
+            } second: { index in
+                Text(rows[index].words)
+                    .font(rows[index].big ? TypeStyle.headingCompact01.font : TypeStyle.bodyCompact01.font)
+                    .foregroundStyle(Theme.textPrimary.color)
+                    .multilineTextAlignment(.leading)
             }
-            .frame(height: min(height, Self.tallest))
-            .scrollIndicators(.hidden)
         }
     }
 }

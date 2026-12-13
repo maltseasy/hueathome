@@ -9,24 +9,27 @@ struct LightSheet: View {
     @Environment(\.dismiss) private var dismiss
     /// What happened to the device lately: fetched here, not by the block, which is there only when it has some.
     @State private var past: [HistoryEntry] = []
+    /// Whose it is: a lamp's holds its parts' entries too.
+    @State private var pastOf: String?
 
-    /// What changes a device's history: it says something new, or stops or starts answering.
+    /// What changes a device's history: it or a part of it says something new, or stops or starts answering.
     private struct HistoryKey: Equatable {
         var id: String?
         var reachable: Bool
-        var state: Values
+        var states: [Values]
     }
 
     var body: some View {
         let shown = store.shown
         let target = store.target(ref)
         let model = target.flatMap { target in shown.map { SheetLayout.sheet(for: target, in: $0) } }
+        let states = model?.device.map { device in [device.state] + (target?.parts.map(\.state) ?? []) } ?? []
         VStack(spacing: 0) {
             header(model)
             ScrollView {
                 if let model, let shown {
                     // Keyed: the panel can go from one light straight to the next, and nothing half-done goes along.
-                    content(model, shown).id(model.ref)
+                    content(model, shown, parts: target?.parts ?? []).id(model.ref)
                 }
             }
             .scrollIndicators(.hidden)
@@ -41,15 +44,15 @@ struct LightSheet: View {
             // Removed, here or by someone else: there is nothing left to show.
             if gone { dismiss() }
         }
-        .task(id: HistoryKey(id: model?.device?.id, reachable: model?.device?.reachable ?? false, state: model?.device?.state ?? [:])) {
+        .task(id: HistoryKey(id: model?.device?.id, reachable: model?.device?.reachable ?? false, states: states)) {
             await loadHistory(of: model?.device?.id)
         }
     }
 
     private func loadHistory(of id: String?) async {
-        guard let id else { return past = [] }
         // Another device's past is not this one's while this one's is on its way.
-        if past.first?.device != id { past = [] }
+        if pastOf != id { (past, pastOf) = ([], id) }
+        guard let id else { return }
         // After a drag has settled.
         try? await Task.sleep(for: .milliseconds(600))
         guard !Task.isCancelled else { return }
@@ -90,38 +93,39 @@ struct LightSheet: View {
 
     // ---- the sections ----
 
-    private func content(_ model: SheetModel, _ shown: Snapshot) -> some View {
+    private func content(_ model: SheetModel, _ shown: Snapshot, parts: [Device]) -> some View {
         VStack(alignment: .leading, spacing: Theme.s07) {
-            if model.notAnswering {
-                Notice(kind: .warning, title: "Not answering", text: model.trouble)
+            if model.notAnswering, let device = model.device {
+                Notice(kind: .warning, title: "Not answering", text: SheetLayout.awayText(device, trouble: model.trouble, past: past))
             }
             PanelBody {
                 if let sensor = model.sensor {
-                    SensorPanel(store: store, model: sensor)
-                }
-                if let humidifier = model.humidifier {
-                    PanelSection {
-                        CarbonToggle(label: "Power", isOn: model.isOn) { on in
-                            store.set(["on": .bool(on)], on: model.ref)
+                    // Its rule and night light come between what it sees now and what it has reported.
+                    SensorPanel(store: store, model: sensor) {
+                        presence(model)
+                        controls(model)
+                    }
+                } else {
+                    if let humidifier = model.humidifier {
+                        PanelSection {
+                            CarbonToggle(label: "Power", isOn: model.isOn) { on in
+                                store.set(["on": .bool(on)], on: model.ref)
+                            }
+                            .accessibilityIdentifier("sheet-power")
                         }
-                        .accessibilityIdentifier("sheet-power")
+                        HumidifierBlock(store: store, model: humidifier)
                     }
-                    HumidifierBlock(store: store, model: humidifier)
-                }
-                ForEach(model.controls) { controls in
-                    ControlsBlock(store: store, model: controls)
-                }
-                if let room = model.presence {
-                    PanelSection(heading: "When someone comes in") {
-                        PresenceBlock(store: store, room: room).id(room.id)
-                    }
+                    controls(model)
+                    presence(model)
                 }
                 if let room = model.room {
                     RoomSettings(store: store, room: room, shown: shown)
                 }
                 if let device = model.device {
+                    // A sensor's history is more of what it reported; a light's comes under what can be set.
+                    if model.isSensor { history(of: device, parts: parts) }
                     DeviceSettings(store: store, device: device, rooms: shown.groups, inRoom: model.inRoom)
-                    if !past.isEmpty { HistoryBlock(entries: past) }
+                    if !model.isSensor { history(of: device, parts: parts) }
                     if !model.aboutRows.isEmpty { AboutRows(rows: model.aboutRows) }
                 }
                 if let removal = model.removal {
@@ -135,6 +139,25 @@ struct LightSheet: View {
         .padding(.horizontal, Theme.s05)
         .padding(.top, Theme.s03)
         .padding(.bottom, Theme.s09)
+    }
+
+    private func controls(_ model: SheetModel) -> some View {
+        ForEach(model.controls) { controls in
+            ControlsBlock(store: store, model: controls)
+        }
+    }
+
+    @ViewBuilder private func presence(_ model: SheetModel) -> some View {
+        if let room = model.presence {
+            PanelSection(heading: "When someone comes in") {
+                PresenceBlock(store: store, room: room).id(room.id)
+            }
+        }
+    }
+
+    @ViewBuilder private func history(of device: Device, parts: [Device]) -> some View {
+        let rows = HistoryLayout.rows(past, of: device, parts: parts)
+        if !rows.isEmpty { HistoryBlock(rows: rows) }
     }
 
     private func remove(_ model: SheetModel) {

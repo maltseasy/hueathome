@@ -28,12 +28,28 @@ enum HistoryLayout {
         return words.isEmpty ? "Changed" : words.joined(separator: ", ")
     }
 
-    /// One line of the history: "On, 80% from the page", "Stopped answering".
-    static func told(_ entry: HistoryEntry, locale: Locale = .current) -> String {
+    /// The rows of a device's history: what happened to it, and to a lamp's parts, each starting with the
+    /// part's name. A part stops and starts answering with its lamp, which is said once.
+    static func rows(_ entries: [HistoryEntry], of device: Device, parts: [Device]) -> [(entry: HistoryEntry, words: String)] {
+        entries.compactMap { entry in
+            guard let part = parts.first(where: { $0.id == entry.device }) else {
+                return (entry, told(entry, of: device))
+            }
+            if entry.what == "away" || entry.what == "back" { return nil }
+            return (entry, "\(Words.partName(part, of: device.name)): \(told(entry, of: part))")
+        }
+    }
+
+    /// One line of the history: "On, 80% from the page", "Stopped answering". What only the device itself can
+    /// say (someone there, an empty tank) was not changed from elsewhere.
+    static func told(_ entry: HistoryEntry, of device: Device? = nil, locale: Locale = .current) -> String {
         switch entry.what {
         case "away": return "Stopped answering"
         case "back": return "Answering again"
-        case "changed": return "\(said(entry.set, locale: locale)), changed elsewhere"
+        case "changed":
+            let keys = entry.set.map { Array($0.keys) } ?? []
+            let own = !keys.isEmpty && keys.allSatisfy { device?.capabilities[$0]?.access == "r" }
+            return said(entry.set, locale: locale) + (own ? "" : ", changed elsewhere")
         default:
             let by = entry.by.map { who[$0] ?? "by \($0)" } ?? "by nobody"
             return "\(said(entry.set, locale: locale)) \(by)\(entry.error != nil ? ": failed" : "")"

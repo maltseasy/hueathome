@@ -23,11 +23,13 @@ struct ControlsBlock: View {
 
     var body: some View {
         PanelSection(heading: model.name) {
-            CarbonToggle(label: "Power", isOn: model.isOn) { on in
-                store.set(["on": .bool(on)], on: model.ref)
+            if model.showsPower {
+                CarbonToggle(label: "Power", isOn: model.isOn) { on in
+                    store.set(["on": .bool(on)], on: model.ref)
+                }
+                .accessibilityLabel(model.name.map { "\($0) power" } ?? "Power")
+                .accessibilityIdentifier("sheet-power" + (model.name.map { "-" + $0 } ?? ""))
             }
-            .accessibilityLabel(model.name.map { "\($0) power" } ?? "Power")
-            .accessibilityIdentifier("sheet-power" + (model.name.map { "-" + $0 } ?? ""))
             if model.name == nil || model.isOn { controls }
         }
         .releasing($pin)

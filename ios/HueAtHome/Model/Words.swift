@@ -19,6 +19,11 @@ enum Words {
         return occupied ? "Someone there" : "No one there"
     }
 
+    /// What a part of a lamp is called beside its lamp: "Floor lamp ring" is "Ring".
+    static func partName(_ part: Device, of lamp: String) -> String {
+        capitalised(part.name.replacingOccurrences(of: lamp + " ", with: ""))
+    }
+
     /// "1 light", "3 lights".
     static func plural(_ count: Int, _ word: String) -> String { "\(count) \(word)\(count == 1 ? "" : "s")" }
 

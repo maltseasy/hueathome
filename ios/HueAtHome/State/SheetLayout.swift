@@ -40,8 +40,10 @@ struct ControlsModel: Identifiable, Equatable {
     var effects: [ChoiceOption]
     var effect: String
     var speed: NumberField?
+    /// False for a lamp's effects, listed by themselves after its parts.
+    var showsPower = true
 
-    var id: String { ref.kind.rawValue + ":" + ref.id }
+    var id: String { ref.kind.rawValue + ":" + ref.id + (showsPower ? "" : ":effects") }
     var hasRing: Bool { !segments.isEmpty }
     /// White and Colour are both offered.
     var picksMode: Bool { warmth != nil && canColor }
@@ -118,10 +120,22 @@ enum SheetLayout {
         // A night light that only switches still has its switch (`Controls` in web/LightSheet.jsx).
         let switches = own.name != nil && target.capabilities["on"].isWritable
         let parts = target.reachable ? target.parts.map { part in
-            controls(
-                for: resolvedPart(part, lamp: target),
-                name: Words.capitalised(part.name.replacingOccurrences(of: target.name + " ", with: "")))
+            controls(for: resolvedPart(part, lamp: target), name: Words.partName(part, of: target.name))
         } : []
+        // A lamp's effects come after its parts, which would else be screens down under them.
+        var main = own
+        var after: [ControlsModel] = []
+        if !parts.isEmpty && !own.effects.isEmpty {
+            var effects = own
+            effects.showsPower = false
+            effects.brightness = nil
+            effects.warmth = nil
+            effects.canColor = false
+            effects.segments = []
+            after = [effects]
+            main.effects = []
+            main.speed = nil
+        }
         return SheetModel(
             ref: target.ref,
             title: target.name,
@@ -133,8 +147,10 @@ enum SheetLayout {
             sensor: device.flatMap { $0.isSensor ? SensorModel(device: $0, offAfterMs: lit ? room?.presence?.offAfterMs : nil) : nil },
             humidifier: device.flatMap { $0.isHumidifier && $0.reachable ? HumidifierModel($0) : nil },
             notAnswering: device != nil && !target.reachable,
-            trouble: device != nil && !target.reachable ? integration?.message.flatMap { $0.isEmpty ? nil : $0 } : nil,
-            controls: target.reachable && (!own.isEmpty || switches) ? [own] + parts : parts,
+            // Only what a connection that is not working says: else its note is about something else.
+            trouble: device != nil && !target.reachable && integration?.status != "ok"
+                ? integration?.message.flatMap { $0.isEmpty ? nil : $0 } : nil,
+            controls: target.reachable && (!own.isEmpty || switches) ? [main] + parts + after : parts,
             presence: (device?.isPresence == true || target.group != nil) && watched ? room : nil,
             room: target.group,
             device: device,
@@ -155,6 +171,28 @@ enum SheetLayout {
             }
         }
         return lost == 0 ? nil : "Tap again: also deletes \(Words.plural(lost, "automation"))"
+    }
+
+    // ---- a device that does not answer ----
+
+    /// What the notice says of a device that does not answer. For a light: since when, if the history says,
+    /// and what to look at: what its connection says is wrong, else where the trouble with a light usually is.
+    static func awayText(
+        _ device: Device, trouble: String?, past: [HistoryEntry], now: Date = .now, calendar: Calendar = .current,
+        locale: Locale = .current
+    ) -> String? {
+        guard device.isLight else { return trouble }
+        // The latest word on whether it answers: an `away` before a `back` was another absence.
+        let last = past.first { $0.device == device.id && ($0.what == "away" || $0.what == "back") }
+        var since: String?
+        if let last, last.what == "away" {
+            var when = HistoryLayout.when(last.at, now: now, calendar: calendar, locale: locale)
+            if when.hasPrefix("Yesterday") { when = "y" + when.dropFirst() }
+            since = "Since \(when)."
+        }
+        let wired = ["hue", "zigbee"].contains(device.integration)
+        let hint = trouble ?? (wired ? "Check its wall switch is on." : "Check it has power and is on the Wi-Fi.")
+        return [since, hint].compactMap { $0 }.joined(separator: " ")
     }
 
     // ---- what a room holds ----
