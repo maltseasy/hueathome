@@ -194,7 +194,23 @@ body {
   fill: currentColor;
 }
 
-// What went wrong: Carbon's toasts at the top right, under the header.
+// The server is lost: the note saying so stays in view, and what is under it is dimmed (and inert).
+.lost.cds--inline-notification {
+  position: sticky;
+  inset-block-start: $spacing-09; // under the header
+  z-index: 3;
+  max-inline-size: none;
+  margin-block-end: $spacing-05;
+}
+.c4p--side-panel .lost.cds--inline-notification {
+  inset-block-start: 0;
+}
+.stale {
+  opacity: 0.5;
+}
+
+// What went wrong: Carbon's toasts at the top right, under the header. On a phone, where that is the panel's
+// close button, at the foot, and over the panel's own buttons.
 .told {
   position: fixed;
   z-index: 9000;
@@ -202,6 +218,16 @@ body {
   inset-inline-end: $spacing-03;
   display: grid;
   gap: $spacing-03;
+  @include breakpoint-down(md) {
+    inset-block: auto calc(#{$spacing-05} + env(safe-area-inset-bottom));
+    inset-inline: $spacing-03;
+    justify-items: center;
+  }
+}
+@include breakpoint-down(md) {
+  body:has(.c4p--side-panel__actions-container button) .told {
+    inset-block-end: calc(#{$spacing-11} + #{$spacing-05});
+  }
 }
 
 // A slider across the whole width it is given, without Carbon's range numbers or the tip over its thumb:

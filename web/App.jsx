@@ -11,10 +11,10 @@ import {
   ToastNotification,
 } from '@carbon/react';
 import { useHash } from '@mantine/hooks';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { forget, useLive, useTold } from './api.js';
 import { Automations } from './Automations.jsx';
-import { useWide } from './controls.jsx';
+import { Live, Lost, Offline, useWide } from './controls.jsx';
 import { Home } from './Home.jsx';
 import { LightSheet } from './LightSheet.jsx';
 import { Settings } from './Settings.jsx';
@@ -25,7 +25,7 @@ const TABS = [
   ['settings', 'Settings', SettingsIcon],
 ];
 
-/** What went wrong, at the top right until closed: Carbon's toast notifications. */
+/** What went wrong, until closed, at the top right (on a phone at the foot): Carbon's toast notifications. */
 function Told() {
   const list = useTold();
   return (
@@ -46,12 +46,17 @@ function Told() {
 
 /** The page: Carbon's header and side navigation (a menu on a phone), three pages, and the one panel. */
 export function App() {
-  const snap = useLive();
+  const { snap, offline } = useLive();
   const [hash, setHash] = useHash();
   const wide = useWide();
   const [menu, setMenu] = useState(false);
   const [sheet, setSheet] = useState(null); // {device: id} or {group: id}: what the panel shows
   const picked = sheet?.device ?? sheet?.group; // the tile the panel is about
+  const opener = useRef(null); // what opened the panel, for the keyboard to go back to
+  const open = (target, from = document.activeElement) => {
+    opener.current = from;
+    setSheet(target);
+  };
   // The panel takes room from the tiles, which then move: the one it is about stays in view.
   useEffect(() => {
     document.querySelector('.picked')?.scrollIntoView({ block: 'nearest' });
@@ -94,18 +99,29 @@ export function App() {
           </SideNavItems>
         </SideNav>
       </Header>
-      <Content id="main-content">
-        {!snap ? (
-          <Loading withOverlay={false} description="Connecting to the lights" />
-        ) : (
-          <>
-            {tab === 'home' && <Home snap={snap} open={setSheet} picked={picked} />}
-            {tab === 'automations' && <Automations snap={snap} open={setSheet} />}
-            {tab === 'settings' && <Settings snap={snap} open={setSheet} />}
-          </>
-        )}
-      </Content>
-      {snap && <LightSheet snap={snap} target={sheet} onClose={() => setSheet(null)} />}
+      <Offline value={offline}>
+        <Content id="main-content">
+          {offline && <Lost />}
+          {!snap ? (
+            <Loading withOverlay={false} description="Connecting to the lights" />
+          ) : (
+            <>
+              {tab === 'home' && (
+                <Live>
+                  <Home snap={snap} open={open} picked={picked} />
+                </Live>
+              )}
+              {tab === 'automations' && <Automations snap={snap} open={open} />}
+              {tab === 'settings' && (
+                <Live>
+                  <Settings snap={snap} open={open} />
+                </Live>
+              )}
+            </>
+          )}
+        </Content>
+        {snap && <LightSheet snap={snap} target={sheet} onClose={() => setSheet(null)} from={opener} />}
+      </Offline>
       <Told />
     </>
   );

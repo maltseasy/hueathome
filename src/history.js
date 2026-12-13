@@ -27,10 +27,15 @@ export function createHistory({ dir }) {
         update.run(at, JSON.stringify(merged), before.id);
       } else insert.run(at, device, what, by, JSON.stringify({ set, error }));
     },
-    /** The latest first: of one device, or of all of them. */
-    list({ device, limit = 50 }) {
+    /** The latest first: of one device, or of all of them. A lamp's `parts` come along, less their `away`
+     *  and `back`: a part stops and starts answering only with its lamp, which is said once. */
+    list({ device, parts = [], limit = 50 }) {
+      const theirs = `WHERE device = ? OR
+        (device IN (SELECT value FROM json_each(?)) AND what NOT IN ('away', 'back'))`;
       const rows = device
-        ? db.prepare('SELECT * FROM events WHERE device = ? ORDER BY id DESC LIMIT ?').all(device, limit)
+        ? db
+            .prepare(`SELECT * FROM events ${theirs} ORDER BY id DESC LIMIT ?`)
+            .all(device, JSON.stringify(parts), limit)
         : db.prepare('SELECT * FROM events ORDER BY id DESC LIMIT ?').all(limit);
       return rows.map(({ at, device: id, what, by, detail }) => ({
         at: new Date(at).toISOString(),

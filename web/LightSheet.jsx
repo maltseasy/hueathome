@@ -10,8 +10,20 @@ import {
 } from '@carbon/react';
 import { useMove, useThrottledCallback } from '@mantine/hooks';
 import chroma from 'chroma-js';
-import { useEffect, useId, useState } from 'react';
-import { act, call, isLight, isLit, isPresence } from './api.js';
+import { useEffect, useId, useRef, useState } from 'react';
+import {
+  act,
+  alsoDeletes,
+  average,
+  byName,
+  call,
+  clock,
+  count,
+  isLight,
+  isLit,
+  isPresence,
+  setter,
+} from './api.js';
 import { Choice, Confirm, Level, NameField, Sheet, useHeld } from './controls.jsx';
 import { HumidifierControls, MODES } from './Humidifier.jsx';
 import { cx } from './look.jsx';
@@ -31,14 +43,18 @@ const SWATCHES = {
 const writable = (capability) => Boolean(capability) && capability.access !== 'r';
 const titled = (word) => word[0].toUpperCase() + word.slice(1).replaceAll('_', ' ');
 const same = (one, other) => one.toLowerCase() === other.toLowerCase();
+/** A lamp's part by its own name, without the lamp's in front. */
+const partName = (lamp, part) => titled(part.name.replace(`${lamp.name} `, ''));
 
 /** What the panel is about: a device with its parts, or a group with what its lights can do together. */
 function subject(snap, target) {
   if (target.device) {
     const device = snap.devices.find((each) => each.id === target.device);
-    const { name: via, message } = snap.integrations.find((each) => each.id === device?.integration) ?? {};
+    const { name: via, status, message } = snap.integrations.find((e) => e.id === device?.integration) ?? {};
     const parts = snap.devices.filter((part) => part.parent === device?.id);
-    return device && { ...device, parts, via, trouble: message, about: device.model ?? via };
+    // `trouble`: why nothing of its connection answers, when that is so.
+    const trouble = status !== 'ok' && message;
+    return device && { ...device, parts, via, trouble, about: device.model ?? via };
   }
   const lights = snap.devices.filter(isLight);
   const all = {
@@ -50,30 +66,32 @@ function subject(snap, target) {
   };
   const group = target.group === 'all' ? all : snap.groups.find((each) => each.id === target.group);
   if (!group) return null;
-  const mine = lights.filter((device) => device.reachable && group.deviceIds.includes(device.id));
+  const inside = lights.filter((device) => group.deviceIds.includes(device.id));
+  const mine = inside.filter((device) => device.reachable);
   const capabilities = {};
   for (const [key, capability] of mine.flatMap((device) => Object.entries(device.capabilities))) {
     if (!writable(capabilities[key])) capabilities[key] = capability;
   }
-  const shown = mine.find(isLit) ?? mine[0];
-  const about = mine.length ? `${mine.filter(isLit).length} of ${mine.length} on` : 'No light answers here';
   const lit = mine.filter(isLit);
-  // A room's brightness is its lit lights' average, as its tile shows it.
-  const brightness =
-    lit.length > 0
-      ? Math.round(lit.reduce((sum, light) => sum + (light.state.brightness ?? 100), 0) / lit.length)
-      : shown?.state.brightness;
-  const state = { ...shown?.state, on: lit.length > 0, brightness };
-  return { ...group, capabilities, about, state, reachable: mine.length > 0 };
+  const shown = lit[0] ?? mine[0];
+  const running = lit.find(({ state }) => state.effect && state.effect !== 'none');
+  const state = {
+    ...shown?.state,
+    on: lit.length > 0,
+    // A room's brightness is its lit lights' average, as its tile shows it.
+    brightness: lit.length > 0 ? average(lit) : shown?.state.brightness,
+    effect: running?.state.effect ?? 'none',
+  };
+  return { ...group, capabilities, about: count(inside), state, reachable: mine.length > 0 };
 }
 
 /** Its power, as Carbon's toggle: it shows what the finger set until the server says so too. */
 function OnOff({ on, onSend }) {
   const id = useId();
-  const [shown, hold] = useHeld(on);
+  const [shown, hold, sent] = useHeld(on);
   const flip = (next) => {
     hold(next);
-    onSend(next);
+    sent(onSend(next));
   };
   return (
     <Toggle id={id} size="md" labelText="Power" labelA="Off" labelB="On" toggled={shown} onToggle={flip} />
@@ -137,23 +155,45 @@ function Segments({ colours, chosen, onChoose }) {
   );
 }
 
+/** The effects a light can run, every one in view. */
+function Effect({ capabilities, state, set }) {
+  const [effect, hold, sent] = useHeld(state.effect ?? 'none');
+  if (!writable(capabilities.effect)) return null;
+  return (
+    <Choice
+      wide
+      label="Effect"
+      data={capabilities.effect.values.map((value) => ({ value, label: titled(value) }))}
+      value={effect}
+      onChange={(next) => {
+        hold(next);
+        sent(set({ effect: next }));
+      }}
+    />
+  );
+}
+
 /**
  * A control for each thing the target can do. A change to something that is off switches it on too. With
- * a `name` it is one part of something bigger: its own section, its controls only while it is on.
+ * a `name` it is one part of something bigger: its own section, its controls only while it is on. `noEffect`
+ * leaves the effects out, for a lamp whose come after its parts.
  */
-function Controls({ target, capabilities, state, name }) {
-  const set = (change) =>
-    act({ ...target, set: state.on || 'on' in change ? change : { on: true, ...change } });
+function Controls({ target, capabilities, state, name, noEffect }) {
+  const set = setter(target, state.on);
   const colourful = writable(capabilities.color);
   const [mode, setMode] = useState(state.kelvin || !colourful ? 'White' : 'Colour');
-  const [color, holdColor] = useHeld(state.color ?? '#ffffff');
-  const sendColor = useThrottledCallback((next) => set({ color: next }), 250);
+  const [color, holdColor, sentColor] = useHeld(state.color ?? '#ffffff');
+  const sendColor = useThrottledCallback((next) => sentColor(set({ color: next })), 250);
   const ringed = writable(capabilities.segments);
   const [chosen, choose] = useState([]); // the segments a colour goes to; none, all of it
-  const [segments, holdSegments] = useHeld(
+  const [segments, holdSegments, sentSegments] = useHeld(
     state.segments ?? Array(capabilities.segments?.count ?? 0).fill(state.color ?? '#ffffff'),
   );
-  const sendSegments = useThrottledCallback((next) => set({ segments: next }), 250);
+  const sendSegments = useThrottledCallback((next) => {
+    const request = set({ segments: next });
+    sentSegments(request);
+    sentColor(request);
+  }, 250);
   const pick = (next) => {
     holdColor(next);
     if (!ringed || chosen.length === 0) return sendColor(next);
@@ -161,7 +201,6 @@ function Controls({ target, capabilities, state, name }) {
     holdSegments(painted);
     sendSegments(painted);
   };
-  const effects = writable(capabilities.effect) ? capabilities.effect.values : [];
   return (
     <section>
       {name && <h3 className="label">{name}</h3>}
@@ -203,15 +242,7 @@ function Controls({ target, capabilities, state, name }) {
           )}
           {colourful && mode === 'Colour' && <Colour value={color} onPick={pick} />}
           {ringed && mode === 'Colour' && <Segments colours={segments} chosen={chosen} onChoose={choose} />}
-          {effects.length > 0 && (
-            <Choice
-              wide
-              label="Effect"
-              data={effects.map((value) => ({ value, label: titled(value) }))}
-              value={state.effect ?? 'none'}
-              onChange={(effect) => set({ effect })}
-            />
-          )}
+          {!noEffect && <Effect capabilities={capabilities} state={state} set={set} />}
           {writable(capabilities.speed) && (
             <Level
               label="Speed"
@@ -233,16 +264,18 @@ function Where({ snap, device }) {
   const rooms = snap.groups.map((group) => ({ value: group.id, label: group.name }));
   const now = snap.groups.find((group) => group.deviceIds.includes(device.id));
   const without = (group) => group.deviceIds.filter((id) => id !== device.id);
+  const [chosen, hold, sent] = useHeld(now?.id ?? 'none');
   const move = (id) => {
+    hold(id);
     const to = snap.groups.find((group) => group.id === id);
-    if (to) return call('PATCH', `/groups/${id}`, { deviceIds: [...to.deviceIds, device.id] });
-    return now && call('PATCH', `/groups/${now.id}`, { deviceIds: without(now) });
+    if (to) return sent(call('PATCH', `/groups/${id}`, { deviceIds: [...to.deviceIds, device.id] }));
+    sent(now && call('PATCH', `/groups/${now.id}`, { deviceIds: without(now) }));
   };
   return (
     <Choice
       label={isPresence(device) ? 'Room it watches' : 'Room'}
       data={[...rooms, { value: 'none', label: 'None' }]}
-      value={now?.id ?? 'none'}
+      value={chosen}
       onChange={move}
     />
   );
@@ -269,20 +302,21 @@ function said(set = {}) {
   return words.join(', ') || 'Changed';
 }
 
-function told({ what, by, set, error }) {
+function told({ what, by, set, error }, capabilities) {
   if (what === 'away') return 'Stopped answering';
   if (what === 'back') return 'Answering again';
-  if (what === 'changed') return `${said(set)}, changed elsewhere`;
-  return `${said(set)} ${WHO[by] ?? `by ${by}`}${error ? ': failed' : ''}`;
+  if (what !== 'changed') return `${said(set)} ${WHO[by] ?? `by ${by}`}${error ? ': failed' : ''}`;
+  // What only the device itself can say (someone there, an empty tank) nobody changed elsewhere.
+  const own = Object.keys(set ?? {}).every((key) => capabilities[key]?.access === 'r');
+  return own ? said(set) : `${said(set)}, changed elsewhere`;
 }
 
-function when(at) {
+function when(at, yesterday = 'Yesterday') {
   const date = new Date(at);
-  const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5);
-  if (days === 0) return time;
-  if (days === 1) return `Yesterday ${time}`;
-  return `${date.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time}`;
+  if (days === 0) return clock(date);
+  if (days === 1) return `${yesterday} ${clock(date)}`;
+  return `${date.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${clock(date)}`;
 }
 
 /** Rows of two cells, as Carbon's structured list: condensed, and flush with the panel's edge. */
@@ -301,32 +335,65 @@ function Rows({ label, rows }) {
   );
 }
 
-/** What happened to a light lately and who did it, the latest first: the server's history. */
-function History({ device }) {
+/** What happened to a device lately, a lamp's parts included, the latest first: the server's history. */
+function usePast(device) {
   const [past, setPast] = useState([]);
-  const now = JSON.stringify([device.state, device.reachable]);
+  const id = device?.id;
+  const now = JSON.stringify([device?.state, device?.reachable, device?.parts.map((part) => part.state)]);
   useEffect(() => {
+    if (!id) return undefined;
     const ask = new AbortController();
     const timer = setTimeout(() => {
-      fetch(`/api/v1/history?device=${device.id}&limit=8`, { signal: ask.signal })
+      fetch(`/api/v1/history?device=${id}`, { signal: ask.signal })
         .then((res) => res.json())
         .then((json) => setPast(json.history ?? []))
         .catch(() => {});
     }, 600); // after a drag has settled
     return () => (clearTimeout(timer), ask.abort());
-  }, [device.id, now]);
+  }, [id, now]);
+  return past;
+}
+
+/** That a device does not answer: since when, as its history has it, and the one thing to look at. */
+function Silent({ device, past }) {
+  const last = past.find(
+    (entry) => entry.device === device.id && (entry.what === 'away' || entry.what === 'back'),
+  );
+  const wired = device.integration === 'hue' || device.integration === 'zigbee';
+  const check = wired ? 'Check its wall switch is on.' : 'Check it has power and is on the Wi-Fi.';
+  const words = [
+    last?.what === 'away' && `Since ${when(last.at, 'yesterday')}.`,
+    device.trouble || (device.kind !== 'sensor' && check),
+  ];
+  return (
+    <InlineNotification
+      kind="warning"
+      lowContrast
+      hideCloseButton
+      title="Not answering"
+      subtitle={words.filter(Boolean).join(' ')}
+    />
+  );
+}
+
+/** The latest of that history, and who did each thing. */
+function History({ device, past }) {
   if (past.length === 0) return null;
-  const rows = past.map((entry, n) => [
-    `${entry.at}-${n}`,
-    <>
-      {entry.set?.color && !entry.set.kelvin && (
-        <span className="dot" style={{ '--swatch': entry.set.color }} />
-      )}
-      {told(entry)}
-    </>,
-    when(entry.at),
-    'num quiet when',
-  ]);
+  const rows = past.slice(0, 8).map((entry, n) => {
+    const part = device.parts.find((each) => each.id === entry.device);
+    return [
+      `${entry.at}-${n}`,
+      <>
+        {entry.set?.color && !entry.set.kelvin && (
+          <span className="dot" style={{ '--swatch': entry.set.color }} />
+        )}
+        {part && `${partName(device, part)}: `}
+        {told(entry, (part ?? device).capabilities)}
+      </>,
+      when(entry.at),
+      'num quiet when',
+    ];
+  });
   return (
     <section>
       <h3 className="label">History</h3>
@@ -359,11 +426,24 @@ function About({ device: { model, via, address, capabilities } }) {
 
 /** A room's name and what is in it. */
 function RoomSettings({ snap, room }) {
+  const roomOf = (groups, id) => groups.find((group) => group.deviceIds.includes(id));
+  // In this room, then in none, then elsewhere: as it was on opening, so that nothing moves under a finger.
+  const [before] = useState(snap.groups);
+  const rank = ({ id }) => {
+    const home = roomOf(before, id);
+    if (!home) return 1;
+    return home.id === room.id ? 0 : 2;
+  };
   const devices = snap.devices
     .filter((device) => !device.parent)
-    .map((device) => ({ value: device.id, label: device.name }));
+    .sort((a, b) => rank(a) - rank(b) || byName(a, b))
+    .map((device) => {
+      const other = roomOf(snap.groups, device.id);
+      const elsewhere = other && other.id !== room.id;
+      return { value: device.id, label: elsewhere ? `${device.name} · ${other.name}` : device.name };
+    });
   const patch = (change) => call('PATCH', `/groups/${room.id}`, change);
-  const [inside, hold] = useHeld(room.deviceIds);
+  const [inside, hold, sent] = useHeld(room.deviceIds);
   return (
     <section>
       <h3 className="label">Details</h3>
@@ -376,51 +456,54 @@ function RoomSettings({ snap, room }) {
         value={inside}
         onChange={(deviceIds) => {
           hold(deviceIds);
-          patch({ deviceIds });
+          sent(patch({ deviceIds }));
         }}
       />
     </section>
   );
 }
 
-/** The one panel: everything a light, sensor, room or `all` can do beyond its switch and brightness. */
-export function LightSheet({ snap, target, onClose }) {
-  const it = target && subject(snap, target);
-  const sensor = it?.kind === 'sensor';
-  const humidifier = it?.kind === 'humidifier';
-  const room = it && snap.groups.find(({ id, deviceIds }) => id === it.id || deviceIds.includes(it.id));
-  const watched = snap.devices.some((device) => isPresence(device) && room?.deviceIds.includes(device.id));
-  const lit = snap.devices.some(
-    (device) => room?.deviceIds.includes(device.id) && isLight(device) && isLit(device),
-  );
-  const gone = Boolean(target) && !it; // removed, here or by someone else
-  useEffect(() => {
-    if (gone) onClose();
-  }, [gone, onClose]);
-  const controls = (part, name) => (
+/** Everything about what the panel shows, section by section. */
+function Body({ snap, target, it }) {
+  const past = usePast(target.device ? it : null);
+  const sensor = it.kind === 'sensor';
+  const humidifier = it.kind === 'humidifier';
+  const room = snap.groups.find(({ id, deviceIds }) => id === it.id || deviceIds.includes(it.id));
+  const inside = snap.devices.filter((device) => room?.deviceIds.includes(device.id));
+  const lit = inside.some((device) => isLight(device) && isLit(device));
+  const lamp = it.reachable && it.parts?.length > 0;
+  const controls = (part, name, noEffect) => (
     <Controls
       key={part.id}
       target={part === it ? target : { device: part.id }}
       capabilities={part.capabilities}
       state={part.state}
       name={name}
+      noEffect={noEffect}
     />
   );
+  const own =
+    it.reachable &&
+    !humidifier &&
+    Object.values(it.capabilities).some(writable) &&
+    controls(it, sensor ? 'Night light' : undefined, lamp);
+  const presence = (isPresence(it) || target.group) && inside.some(isPresence) && (
+    <section>
+      <h3 className="label">When someone comes in</h3>
+      <Presence key={room.id} room={room} />
+    </section>
+  );
+  const history = target.device && <History device={it} past={past} />;
   return (
-    <Sheet beside opened={Boolean(it)} onClose={onClose} title={it?.name} subtitle={it?.about}>
-      {it && (
-        // Keyed: the panel can go from one light straight to the next, and nothing half-done goes along.
-        <div key={it.id} className="panel-body sheet">
-          {!it.reachable && target.device && (
-            <InlineNotification
-              kind="warning"
-              lowContrast
-              hideCloseButton
-              title="Not answering"
-              subtitle={it.trouble ?? undefined}
-            />
-          )}
-          {sensor && <SensorLive sensor={it} offAfterMs={lit && room.presence?.offAfterMs} />}
+    <div className="panel-body sheet">
+      {!it.reachable && target.device && <Silent device={it} past={past} />}
+      {sensor ? (
+        <SensorLive sensor={it} offAfterMs={lit && room.presence?.offAfterMs}>
+          {presence}
+          {own}
+        </SensorLive>
+      ) : (
+        <>
           {it.reachable && humidifier && (
             <>
               <section>
@@ -429,45 +512,65 @@ export function LightSheet({ snap, target, onClose }) {
               <HumidifierControls target={target} state={it.state} />
             </>
           )}
-          {it.reachable &&
-            !humidifier &&
-            Object.keys(it.capabilities).some((key) => writable(it.capabilities[key])) &&
-            controls(it, sensor ? 'Night light' : undefined)}
-          {it.reachable &&
-            it.parts?.map((part) => controls(part, titled(part.name.replace(`${it.name} `, ''))))}
-          {(isPresence(it) || target.group) && room && watched && (
+          {own}
+          {lamp && it.parts.map((part) => controls(part, partName(it, part)))}
+          {lamp && writable(it.capabilities.effect) && (
             <section>
-              <h3 className="label">When someone comes in</h3>
-              <Presence key={room.id} room={room} />
+              <Effect capabilities={it.capabilities} state={it.state} set={setter(target, it.state.on)} />
             </section>
           )}
-          {target.group && room && <RoomSettings snap={snap} room={room} />}
-          {target.device && (
-            <>
-              <section>
-                <h3 className="label">Details</h3>
-                <NameField name={it.name} onSave={(name) => call('PATCH', `/devices/${it.id}`, { name })} />
-                <Where snap={snap} device={it} />
-              </section>
-              <History device={it} />
-              <About device={it} />
-              {/* A humidifier comes back with the next word from Dreo: it leaves by leaving the Dreo account. */}
-              {!humidifier && (
-                <section>
-                  <Confirm onConfirm={() => call('DELETE', `/devices/${it.id}`)}>
-                    Remove this {sensor ? 'sensor' : 'light'}
-                  </Confirm>
-                </section>
-              )}
-            </>
-          )}
-          {target.group && room && (
-            <section>
-              <Confirm onConfirm={() => call('DELETE', `/groups/${room.id}`)}>Delete this room</Confirm>
-            </section>
-          )}
-        </div>
+          {presence}
+        </>
       )}
+      {target.group && room && <RoomSettings snap={snap} room={room} />}
+      {sensor && history}
+      {target.device && (
+        <section>
+          <h3 className="label">Details</h3>
+          <NameField name={it.name} onSave={(name) => call('PATCH', `/devices/${it.id}`, { name })} />
+          <Where snap={snap} device={it} />
+        </section>
+      )}
+      {!sensor && history}
+      {target.device && <About device={it} />}
+      {/* A humidifier comes back with the next word from Dreo: it leaves by leaving the Dreo account. */}
+      {target.device && !humidifier && (
+        <section>
+          <Confirm
+            armedLabel={alsoDeletes(snap.automations, [it.id, ...it.parts.map((part) => part.id)])}
+            onConfirm={() => call('DELETE', `/devices/${it.id}`)}
+          >
+            Remove this {sensor ? 'sensor' : 'light'}
+          </Confirm>
+        </section>
+      )}
+      {target.group && room && (
+        <section>
+          <Confirm
+            armedLabel={alsoDeletes(snap.automations, [room.id])}
+            onConfirm={() => call('DELETE', `/groups/${room.id}`)}
+          >
+            Delete room
+          </Confirm>
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** The one panel: everything a light, sensor, room or `all` can do beyond its switch and brightness. */
+export function LightSheet({ snap, target, onClose, from }) {
+  const it = target && subject(snap, target);
+  // It closes when what it is about is removed, here or by someone else; a new room may still be on its way.
+  const found = useRef(null);
+  useEffect(() => {
+    if (it) found.current = target;
+    else if (target && found.current === target) onClose();
+  }, [it, target, onClose]);
+  return (
+    <Sheet beside from={from} opened={Boolean(it)} onClose={onClose} title={it?.name} subtitle={it?.about}>
+      {/* Keyed: the panel can go from one light straight to the next, and nothing half-done goes along. */}
+      {it && <Body key={it.id} snap={snap} target={target} it={it} />}
     </Sheet>
   );
 }

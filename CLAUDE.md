@@ -69,7 +69,8 @@ nothing isolated, because SwiftUI draws off the main thread while something anim
   It reports neutral devices (`capabilities`, `state`); brand units never leave the driver. Ids, names and
   rooms belong to the server. A new brand is one new file in `src/drivers/`, added in `main.js`.
 - **`/api/v1` is a contract**: the iPhone app uses it. Do not change the shape of a snapshot, a device, an
-  action result or an error without saying so.
+  action result or an error without saying so. `GET /history?device=<lamp>` also answers its parts' entries
+  (each names its `device`), less their `away` and `back`: a part stops answering only with its lamp.
 - **The saved files are a contract too**: `data/home.json` and `data/config.json` must keep loading.
 - **Zigbee is Zigbee2MQTT's**: the stick, the network and its key, pairing and what every model can do.
   `zigbee.js` only turns the general things it lists (`exposes`: a light, a switch, occupancy, illuminance,
@@ -99,9 +100,15 @@ nothing isolated, because SwiftUI draws off the main thread while something anim
   countdown to off and its other readings; its panel shows
   its readings, its last hour as a chart and what it reported, and, like its room's, holds the room's presence
   rule. Automations shows each room that follows its sensor, with its rule to change right there, then what
-  runs at a time as rows (the time large, its days, what it does, when next, a switch) that open to edit.
-  Settings lists each connection with every device it has and what that device is doing, the rooms (each
-  with its lights, its rule and Remove), and the server. Removing sits behind a second tap. British spelling.
+  runs at a time as rows (the time large, its days, what it does, when next, a switch), in order of the time
+  of day (a timer for a later day after all of today's), that open to edit. Settings lists each connection
+  with every device it has and what that device is doing, the rooms (each with its lights, its rule and Delete
+  room), and the server. Removing sits behind a second tap, which says how many automations go too. British
+  spelling.
+- **One way of saying things**, here and in the app: a count is `count` in `api.js` ("All 3 on", "2 of 3 on",
+  "Off"), a time of day is written as the device writes it (`clock`), and a control shows what was set until
+  the request for it has returned (`useHeld`). While the server is lost the page says so and nothing on it
+  can be tapped.
 - **The look is IBM Carbon**, a vetted design system, as it comes: its components, icons, type (IBM Plex Sans),
   spacing and themes (g10 by day, g100 by night); the page's own styles use its tokens. On top, the owner's:
   no rounded corners anywhere (`styles.scss` makes every corner square; never add one back), and a tile that is

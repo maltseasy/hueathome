@@ -1,29 +1,54 @@
 import { SidePanel } from '@carbon/ibm-products';
 import { Power as PowerIcon } from '@carbon/icons-react';
-import { Button, IconButton, RadioTile, SelectableTile, Slider, TextInput, TileGroup } from '@carbon/react';
+import {
+  Button,
+  IconButton,
+  InlineNotification,
+  RadioTile,
+  SelectableTile,
+  Slider,
+  TextInput,
+  TileGroup,
+} from '@carbon/react';
 import { useMediaQuery, useThrottledCallback } from '@mantine/hooks';
-import { useEffect, useId, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
+import { refocus } from './api.js';
 import { cx } from './look.jsx';
 
-/** A control shows what the finger set for a moment, then the server's value again. The third value says
- *  whether the finger's is the one shown. */
+/** A held value is let go after this long, should its request never return. */
+const HOLD_MS = 10_000;
+
+/**
+ * A control shows what the finger set until the request for it has returned (the server's word of the change
+ * arrives first), then the server's value again. `hold(next)` shows it; `sent(request)` lets go when that
+ * request returns, unless the finger has moved since. The last value says whether the finger's is shown.
+ */
 export function useHeld(value) {
   const [held, setHeld] = useState(null);
+  const moves = useRef(0);
   useEffect(() => {
     if (held === null) return undefined;
-    const timer = setTimeout(() => setHeld(null), 2000);
+    const timer = setTimeout(() => setHeld(null), HOLD_MS);
     return () => clearTimeout(timer);
   }, [held]);
-  return [held ?? value, setHeld, held !== null];
+  const hold = (next) => {
+    moves.current += 1;
+    setHeld(next);
+  };
+  const sent = (request) => {
+    const then = moves.current;
+    Promise.resolve(request).finally(() => then === moves.current && setHeld(null));
+  };
+  return [held ?? value, hold, sent, held !== null];
 }
 
 /** The square power button, lit in the colour of what it switches (the `--solid` and `--ink` around it). */
 export function Power({ name, on, onSend }) {
-  const [shown, hold] = useHeld(on);
+  const [shown, hold, sent] = useHeld(on);
   const press = (event) => {
     event.stopPropagation(); // not also a tap on the tile it sits on
     hold(!shown);
-    onSend(!shown);
+    sent(onSend(!shown));
   };
   return (
     <IconButton
@@ -44,12 +69,38 @@ export function Power({ name, on, onSend }) {
 /** Carbon's large breakpoint, where its side navigation stays open: room for the panel beside the page. */
 export const useWide = () => useMediaQuery('(min-width: 66rem)');
 
+/** Whether the server is lost. */
+export const Offline = createContext(false);
+
+/** That the server is lost: what is shown may be old, and nothing can be changed until it is back. */
+export const Lost = () => (
+  <InlineNotification
+    className="lost"
+    kind="error"
+    lowContrast
+    hideCloseButton
+    title="Can't reach the server. Trying again…"
+  />
+);
+
+/** What may be old while the server is lost, and cannot be changed: dimmed, and inert until it is back. */
+export function Live({ children }) {
+  const offline = useContext(Offline);
+  return (
+    <div inert={offline} className={cx(offline && 'stale')}>
+      {children}
+    </div>
+  );
+}
+
 /**
  * The panel, Carbon's side panel: over the page on a phone (all of its width), and on a laptop, with
- * `beside`, next to the page, which stays in use, so a tap on another tile shows that one.
+ * `beside`, next to the page, which stays in use, so a tap on another tile shows that one. `from` holds
+ * what opened it, where the keyboard goes back to.
  */
-export function Sheet({ opened, onClose, title, subtitle, actions, children, beside = false }) {
+export function Sheet({ opened, onClose, title, subtitle, actions, children, beside = false, from }) {
   const wide = useWide();
+  const offline = useContext(Offline);
   const slide = wide && beside;
   // Beside the page the panel narrows it; if the window narrows meanwhile, the page gets its width back.
   useEffect(() => {
@@ -62,6 +113,8 @@ export function Sheet({ opened, onClose, title, subtitle, actions, children, bes
     document.addEventListener('keydown', key, true); // first: a slider under focus keeps Escape to itself
     return () => document.removeEventListener('keydown', key, true);
   }, [opened, slide, onClose]);
+  // Carbon hands the keyboard back with a bare `focus()`, which also scrolls: it is given this to call instead.
+  const opener = { current: { focus: () => refocus(from?.current) } };
   return (
     <SidePanel
       open={opened}
@@ -73,13 +126,15 @@ export function Sheet({ opened, onClose, title, subtitle, actions, children, bes
       selectorPageContent={slide ? '#main-content' : undefined}
       includeOverlay={!slide}
       preventCloseOnClickOutside={slide}
-      actions={actions}
+      actions={actions?.map((action) => ({ ...action, disabled: offline || action.disabled }))}
+      launcherButtonRef={opener}
       closeIconDescription="Close"
       selectorPrimaryFocus=".panel-start"
     >
       {/* Where focus starts, so it is not on the close button with its tooltip showing. */}
       <span className="panel-start" tabIndex={-1} />
-      {children}
+      {offline && !slide && <Lost />}
+      <Live>{children}</Live>
     </SidePanel>
   );
 }
@@ -128,8 +183,8 @@ export function Choice({ label, data, value, onChange, multiple = false, wide = 
 /** Carbon's slider, following the finger and sending about five values a second while it moves.
  *  `hint` says the value in words after the label ("Brightness · 60%"). */
 export function Level({ label, hint, value, onSend, className, min, max, step = 1 }) {
-  const [shown, hold, holding] = useHeld(value ?? min);
-  const send = useThrottledCallback(onSend, 200);
+  const [shown, hold, sent, holding] = useHeld(value ?? min);
+  const send = useThrottledCallback((next) => sent(onSend(next)), 200);
   // While the finger's value is held, Carbon's slider keeps its own: handing it each value back would race
   // its own state one step behind, forever. It takes the server's again once nothing is held.
   const given = useRef(shown);
@@ -165,8 +220,16 @@ export function Level({ label, hint, value, onSend, className, min, max, step = 
   );
 }
 
-/** A button that asks once more before it acts: Carbon's danger tertiary (or the `kind` given), then danger. */
-export function Confirm({ onConfirm, children, size = 'md', kind = 'danger--tertiary', className }) {
+/** A button that asks once more before it acts: Carbon's danger tertiary (or the `kind` given), then danger,
+ *  saying `armedLabel`. */
+export function Confirm({
+  onConfirm,
+  children,
+  armedLabel = 'Tap again to confirm',
+  size = 'md',
+  kind = 'danger--tertiary',
+  className,
+}) {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     if (!armed) return undefined;
@@ -184,17 +247,30 @@ export function Confirm({ onConfirm, children, size = 'md', kind = 'danger--tert
         else setArmed(true);
       }}
     >
-      {armed ? 'Tap again to confirm' : children}
+      {armed ? armedLabel : children}
     </Button>
   );
 }
 
-/** A name that is saved when the field is left. */
+/** A name, saved when the field is left or on Enter. Left empty, or refused, the saved one comes back. */
 export function NameField({ name, onSave }) {
   const id = useId();
-  const save = (event) => {
-    const typed = event.currentTarget.value.trim();
-    if (typed && typed !== name) onSave(typed);
+  const [typed, setTyped] = useState(null); // what is in the field while that is not the saved name
+  const save = async () => {
+    const next = typed?.trim();
+    // A name the server refuses stays in the field, to be put right.
+    if (next && next !== name && !(await onSave(next))) return;
+    setTyped((now) => (now === typed ? null : now)); // unless typing went on meanwhile
   };
-  return <TextInput key={name} id={id} labelText="Name" defaultValue={name} maxLength={32} onBlur={save} />;
+  return (
+    <TextInput
+      id={id}
+      labelText="Name"
+      maxLength={32}
+      value={typed ?? name}
+      onChange={(event) => setTyped(event.currentTarget.value)}
+      onBlur={save}
+      onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+    />
+  );
 }

@@ -1,4 +1,5 @@
 import { Cron } from 'croner';
+import { fail } from './color.js';
 import { switchedWithRoom } from './home.js';
 
 /** Someone seen again sooner than this never left: the room is not switched on a second time. */
@@ -129,9 +130,14 @@ export function createAutomations({ home, log }) {
     const automation = id
       ? home.find('automations', id)
       : { id: home.newId(), enabled: true, lastRunAt: null };
-    Object.assign(automation, patch);
     // A timer is stored as the instant it rings at.
-    if (when) automation.when = when.inMs ? { at: new Date(Date.now() + when.inMs).toISOString() } : when;
+    const then = when?.inMs
+      ? { at: new Date(Date.now() + when.inMs).toISOString() }
+      : (when ?? automation.when);
+    // One whose time has passed would never ring: switching it off is all there is still to do with it.
+    if (then.at && Date.parse(then.at) <= Date.now() && patch.enabled !== false)
+      throw fail(409, 'conflict', 'That timer’s time has passed. Set a new time.');
+    Object.assign(automation, patch, { when: then });
     if (!id) data.automations.push(automation);
     schedule(automation);
     home.emit('automations', automation.id, serve(automation));

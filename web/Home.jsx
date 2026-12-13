@@ -1,43 +1,43 @@
-import { Power } from '@carbon/icons-react';
+import { Power, Settings as SettingsIcon } from '@carbon/icons-react';
 import { Button } from '@carbon/react';
-import { act, isLight, isLit } from './api.js';
+import { act, byName, count, isLight, isLit } from './api.js';
 import { useHeld } from './controls.jsx';
 import './home.scss';
 import { doing } from './Humidifier.jsx';
 import { cx } from './look.jsx';
 import { SensorTile, Tile } from './Tile.jsx';
 
-const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
-
-/** "Off", "On", "All 3 on" or "2 of 5 on". */
-function count(lights) {
-  const on = lights.filter(isLit).length;
-  if (on === 0) return 'Off';
-  if (on < lights.length) return `${on} of ${lights.length} on`;
-  return on === 1 ? 'On' : `All ${on} on`;
-}
-
-/** The whole home in a few words: "11 of 13 lights on", "All 13 lights on" or "All off". */
+/** The whole home in a few words: "11 of 13 lights on", "All 13 lights on" or "No lights on". */
 function summary(lights) {
   const on = lights.filter(isLit).length;
-  if (on === 0) return 'All off';
+  if (on === 0) return 'No lights on';
   if (on < lights.length) return `${on} of ${lights.length} lights on`;
   return on === 1 ? '1 light on' : `All ${on} lights on`;
 }
 
+/** Under a humidifier's name: what it is doing, or what it is where the tile says "Off" already. */
+const about = (device) => {
+  if (device.kind !== 'humidifier') return device.model;
+  const words = doing(device);
+  return words === 'Off' ? device.model : words;
+};
+
 /**
  * A room: the room itself as a big tile, a tile for each of its lights, sensors and humidifiers, and on a line
- * at the end the ones that are not answering. A room with one light is that light. Without an id (or without a light),
- * its name as a heading over its tiles: the devices in no room.
+ * at the end the ones that are not answering. A room with one light that answers, or one light in all, is that
+ * light. Without an id (or without a light), its name as a heading over its tiles: the devices in no room.
  */
 function Room({ id, name, devices, presence, open, picked }) {
   const lights = devices.filter(isLight).sort(byName);
   const sensors = devices.filter((device) => device.kind === 'sensor').sort(byName);
   const humidifiers = devices.filter((device) => device.kind === 'humidifier').sort(byName);
   const here = lights.filter((light) => light.reachable);
-  const only = id && lights.length === 1 ? lights[0] : null;
+  const only = id && (here.length === 1 ? here[0] : lights.length === 1 ? lights[0] : null);
   const away = [...lights, ...humidifiers].filter((each) => !each.reachable && each !== only);
-  const say = here.length === 0 && lights.length > 0 ? 'Not answering' : count(here);
+  const say = count(lights);
+  // An off tile says "Off" at its top: under its name it then says which light it is, or how many.
+  const which = only ? only.name : `${here.length} lights`;
+  const under = say === 'Off' ? which : only ? `${only.name} · ${say}` : say;
   // A humidifier has a tile like a light's, but no room's power switches it.
   const others = [...(only ? [] : here), ...humidifiers.filter((each) => each.reachable)];
   // A sensor first, under its room: what it sees is the room's news. It takes two places in the grid.
@@ -55,7 +55,7 @@ function Room({ id, name, devices, presence, open, picked }) {
       <Tile
         key={device.id}
         name={device.name}
-        about={device.kind === 'humidifier' ? doing(device) : device.model}
+        about={about(device)}
         lights={[device]}
         dims={Boolean(device.capabilities.brightness)}
         set={(set) => act({ device: device.id, set })}
@@ -71,7 +71,7 @@ function Room({ id, name, devices, presence, open, picked }) {
         <Tile
           big
           name={name}
-          about={only ? `${only.name} · ${say}` : say}
+          about={under}
           lights={here}
           dims={here.some((light) => light.capabilities.brightness)}
           set={(set) => act({ group: id, set })}
@@ -107,37 +107,48 @@ export function Home({ snap, open, picked }) {
   const tops = snap.devices.filter((device) => !device.parent);
   const of = (room) => tops.filter((device) => room.deviceIds.includes(device.id));
   const loose = tops.filter((device) => !snap.groups.some((room) => room.deviceIds.includes(device.id)));
-  const all = tops.filter((device) => device.kind === 'light' && device.reachable);
+  const lamps = tops.filter((device) => device.kind === 'light');
+  const all = lamps.filter((device) => device.reachable);
   const rooms = snap.groups.map((room) => ({ ...room, devices: of(room) }));
   // Held: the button says what was asked at once, then what the lights say.
-  const [any, hold] = useHeld(all.some(isLit));
+  const [any, hold, sent] = useHeld(all.some(isLit));
   const every = (on) => {
     hold(on);
-    act({ group: 'all', set: { on } });
+    sent(act({ group: 'all', set: { on } }));
   };
   return (
     <>
       <div className="page-head">
         <h1>Home</h1>
-        <div className="home-head__actions">
-          <Button
-            kind="ghost"
-            className={cx(picked === 'all' && 'picked')}
-            onClick={() => open({ group: 'all' })}
-          >
-            {summary(all)}
-          </Button>
-          {any ? (
-            <Button kind="secondary" renderIcon={Power} onClick={() => every(false)}>
-              All off
+        {lamps.length > 0 && (
+          <div className="home-head__actions">
+            <Button
+              kind="ghost"
+              className={cx(picked === 'all' && 'picked')}
+              onClick={() => open({ group: 'all' })}
+            >
+              {summary(all)}
             </Button>
-          ) : (
-            <Button kind="primary" renderIcon={Power} onClick={() => every(true)}>
-              All on
-            </Button>
-          )}
-        </div>
+            {any ? (
+              <Button kind="secondary" renderIcon={Power} onClick={() => every(false)}>
+                All off
+              </Button>
+            ) : (
+              <Button kind="primary" renderIcon={Power} onClick={() => every(true)}>
+                All on
+              </Button>
+            )}
+          </div>
+        )}
       </div>
+      {snap.groups.length === 0 && !tops.some(isLight) && (
+        <div className="home-empty">
+          <p>No rooms yet. Connect a bridge or a lamp in Settings.</p>
+          <Button href="#settings" renderIcon={SettingsIcon}>
+            Open Settings
+          </Button>
+        </div>
+      )}
       <div className="home-rooms">
         {rooms
           .filter((room) => room.devices.length > 0)

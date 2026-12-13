@@ -10,7 +10,7 @@ import {
 } from '@carbon/react';
 import { useMediaQuery } from '@mantine/hooks';
 import { lazy, Suspense, useEffect, useId, useState } from 'react';
-import { call, duration, isPresence, sees } from './api.js';
+import { call, clock, duration, isPresence, sees } from './api.js';
 import { Choice, useHeld } from './controls.jsx';
 import './sheet.scss';
 
@@ -22,12 +22,6 @@ const ComboChart = lazy(() =>
 );
 
 const HOUR = 3_600_000;
-const time = (at, seconds) =>
-  new Date(at).toLocaleTimeString([], {
-    hour: 'numeric',
-    minute: '2-digit',
-    ...(seconds && { second: '2-digit' }),
-  });
 const minutes = (ms) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
 /** The time now, again every `ms` while `on`. */
@@ -55,7 +49,7 @@ export function readings({ capabilities }, state) {
     .map(([key, { label, unit }]) => ({
       key,
       label: SHORT[key] ?? label,
-      value: `${Math.round(state[key]).toLocaleString()}${unit ? ` ${unit}` : ''}`,
+      value: `${Math.round(state[key]).toLocaleString()}${unit === '%' ? '%' : unit ? ` ${unit}` : ''}`,
     }));
 }
 
@@ -152,7 +146,7 @@ function Hour({ sensor, list, now }) {
         domain: [new Date(start), new Date(now)],
         ticks: {
           values: [3, 2, 1, 0].map((quarters) => new Date(now - (quarters * HOUR) / 4)),
-          formatter: (tick) => time(tick),
+          formatter: (tick) => clock(tick),
           rotation: 'never',
         },
       },
@@ -189,7 +183,7 @@ function Feed({ sensor, list }) {
           {rows.reverse().map(({ at, words, big }, i) => (
             <StructuredListRow key={i}>
               <StructuredListCell noWrap className="num quiet">
-                {time(at, true)}
+                {clock(at, true)}
               </StructuredListCell>
               <StructuredListCell className={big ? 'big' : undefined}>{words}</StructuredListCell>
             </StructuredListRow>
@@ -200,8 +194,9 @@ function Feed({ sensor, list }) {
   );
 }
 
-/** A sensor's panel: what it sees now and since when, what it measures, its last hour, and its reports. */
-export function SensorLive({ sensor, offAfterMs }) {
+/** A sensor's panel: what it sees now and since when, what it measures and its last hour; then `children`,
+ *  what can be set here; then its reports. */
+export function SensorLive({ sensor, offAfterMs, children }) {
   const list = useHistory(sensor);
   const now = useNow(true, 10_000);
   const measured = sensor.reachable ? listed(sensor) : [];
@@ -212,7 +207,7 @@ export function SensorLive({ sensor, offAfterMs }) {
           <p className="seen">
             <Seen sensor={sensor} offAfterMs={offAfterMs} />
           </p>
-          {sensor.reachable && sensor.since && <p className="helper">Since {time(sensor.since)}</p>}
+          {sensor.reachable && sensor.since && <p className="helper">Since {clock(sensor.since)}</p>}
         </div>
         {measured.length > 0 && (
           <dl className="readings">
@@ -233,6 +228,7 @@ export function SensorLive({ sensor, offAfterMs }) {
           </Suspense>
         </div>
       </section>
+      {children}
       <section>
         <h3 className="label">What it reported</h3>
         <Feed sensor={sensor} list={list} />
@@ -249,7 +245,7 @@ const AFTER = [null, 10, 30, 60, 120, 300, 600, 900, 1800, 3600].map((seconds) =
 /** What a room does when its sensor sees someone come, and no one for a while, in a line. */
 export function presenceText({ on, from, to, offAfterMs } = {}) {
   const does = [
-    on && `On when someone comes in${from && to ? ` between ${from} and ${to}` : ''}`,
+    on && `On when someone comes in${from && to ? ` between ${clock(from)} and ${clock(to)}` : ''}`,
     offAfterMs && `${on ? 'off' : 'Off'} after ${duration(offAfterMs)} with no one`,
   ].filter(Boolean);
   return does.join(', ') || 'Does nothing when someone comes or goes';
@@ -260,11 +256,17 @@ export function presenceText({ on, from, to, offAfterMs } = {}) {
 export function Presence({ room }) {
   const id = useId();
   // Held: a second change starts from the first, also before the server has answered.
-  const [rule, hold] = useHeld({ on: false, from: null, to: null, offAfterMs: null, ...room.presence });
+  const [rule, hold, sent] = useHeld({
+    on: false,
+    from: null,
+    to: null,
+    offAfterMs: null,
+    ...room.presence,
+  });
   const save = (change) => {
     const presence = { ...rule, ...change };
     hold(presence);
-    call('PATCH', `/groups/${room.id}`, { presence });
+    sent(call('PATCH', `/groups/${room.id}`, { presence }));
   };
   const hours = Boolean(rule.from && rule.to);
   // Saved when the field is left: a time is typed, or wheeled, one part at a time.

@@ -38,7 +38,8 @@ const by = (req) =>
     : /HueAtHome/.test(req.headers['user-agent'] ?? '')
       ? 'iPhone app'
       : 'API';
-const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const NOT_A_TIME = 'That is not a time. Use 07:30, for example.';
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, NOT_A_TIME);
 const When = z.union([
   z.strictObject({
     time,
@@ -93,8 +94,11 @@ export function registerApi(app, { home, automations, webDir, hostname }) {
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof z.ZodError) {
-      const field = err.issues[0].path.join('.');
-      return reply.code(400).send({ error: { code: 'bad_request', message: z.prettifyError(err), field } });
+      const [issue] = err.issues;
+      // A time a person typed is answered in words they can act on, not with the pattern it has to match.
+      const message = issue.message === NOT_A_TIME ? NOT_A_TIME : z.prettifyError(err);
+      const field = issue.path.join('.');
+      return reply.code(400).send({ error: { code: 'bad_request', message, field } });
     }
     const status = err.statusCode ?? 500;
     if (status === 500) app.log.error(err);

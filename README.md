@@ -99,7 +99,8 @@ The page uses `/api/v1`, and so can anything else on the network.
 in, Auto or Sleep) and `mist` (1–6, in Manual). `segments` is a colour for each segment, for a light with a `colors` capability of that
 `count` (the floor lamp's ring: 8, from the one facing the room, clockwise seen from above); `null` in its
 state while it shows one colour. A group is a room's id, or `all`. Changing a light that is
-off answers 409 unless the change says `on`; in a group such lights are left alone. Errors are
+off answers 409 unless the change says `on`; in a group such lights are left alone. Turning on or saving a timer
+whose time has passed, or giving a room a name another room has, answers 409 too. Errors are
 `{error: {code, message, field?}}`.
 
 A device says which one it is: `model`, its make and model (`null` if unknown), and `address`, its hardware
@@ -108,7 +109,8 @@ address.
 The history (`data/history.db`, kept for good) holds each command with who sent it (`by`: `page`, `iPhone
 app`, `API`, an automation or a room's presence) and what it set, a change a device reported that no command
 here made (`changed`), and each time a device stopped or started answering (`away`, `back`). Steps from the
-same place within 3 seconds are one entry. Each entry is `{at, device, what, by, set, error}`.
+same place within 3 seconds are one entry. Each entry is `{at, device, what, by, set, error}`. Asked for a lamp
+with parts, it gives its parts' entries too (each says which), less their `away` and `back`: those are the lamp's.
 
 A room may carry `presence: {on, from, to, offAfterMs}`: `on` switches the room on when its presence sensor (a
 device of `kind: "sensor"` with `occupied`, among its `deviceIds`) sees someone, between `from` and `to` (`"HH:MM"`, or

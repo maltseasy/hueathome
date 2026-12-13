@@ -3,12 +3,13 @@ import {
   Button,
   ContainedList,
   ContainedListItem,
+  InlineLoading,
   InlineNotification,
   Layer,
   TextInput,
 } from '@carbon/react';
-import { useId, useState } from 'react';
-import { call, isLight, isLit, isPresence } from './api.js';
+import { useEffect, useId, useRef, useState } from 'react';
+import { alsoDeletes, call, count, isLight, isLit, isPresence } from './api.js';
 import { Confirm } from './controls.jsx';
 import { doing as humidifierDoing } from './Humidifier.jsx';
 import { cx, glow } from './look.jsx';
@@ -72,7 +73,9 @@ function DeviceItem({ snap, device, open }) {
 function Action({ action, fields, setFields, run }) {
   const id = useId();
   const button = action.confirm ? (
-    <Confirm onConfirm={() => run(action)}>{action.label}</Confirm>
+    <Confirm armedLabel={action.confirm} onConfirm={() => run(action)}>
+      {action.label}
+    </Confirm>
   ) : (
     <Button
       kind="tertiary"
@@ -110,14 +113,27 @@ function Action({ action, fields, setFields, run }) {
 /** One connection: whether it works and what it has, each device with its state, and what it can do. */
 function Integration({ snap, integration, open }) {
   const [fields, setFields] = useState({});
+  const [progress, setProgress] = useState(); // 'active' while an action is on its way, then 'finished'
+  const note = useRef(null);
   const run = async (action) => {
+    if (progress === 'active') return;
+    setProgress('active');
     const done = await call(
       'POST',
       `/integrations/${integration.id}/${action.name}`,
       action.fields ? fields : {},
     );
     if (done && action.fields) setFields({});
+    setProgress(done ? 'finished' : undefined);
   };
+  // What came of it is the connection's message, where it has one, brought into view; else it is just done,
+  // and said to be for a moment: not later, when a message that was there goes.
+  useEffect(() => {
+    if (progress !== 'finished') return undefined;
+    note.current?.scrollIntoView({ block: 'nearest' });
+    const timer = setTimeout(() => setProgress(), 5000);
+    return () => clearTimeout(timer);
+  }, [progress]);
   const devices = snap.devices.filter((device) => device.integration === integration.id && top(device));
   const lights = devices.filter(isLight);
   const sensors = devices.filter((device) => device.kind === 'sensor').length;
@@ -144,18 +160,24 @@ function Integration({ snap, integration, open }) {
       >
         {integration.message && (
           <ContainedListItem className="note">
-            <InlineNotification kind={kind} lowContrast hideCloseButton subtitle={integration.message} />
+            <div ref={note}>
+              <InlineNotification kind={kind} lowContrast hideCloseButton subtitle={integration.message} />
+            </div>
           </ContainedListItem>
         )}
         {devices.map((device) => (
           <DeviceItem key={device.id} snap={snap} device={device} open={open} />
         ))}
       </ContainedList>
-      {integration.actions.length > 0 && (
+      {(integration.actions.length > 0 || progress) && (
         <div className="actions">
           {integration.actions.map((action) => (
             <Action key={action.name} action={action} fields={fields} setFields={setFields} run={run} />
           ))}
+          {progress === 'active' && <InlineLoading description="Working…" />}
+          {progress === 'finished' && !integration.message && (
+            <InlineLoading status="finished" description="Done" />
+          )}
         </div>
       )}
     </Layer>
@@ -167,29 +189,34 @@ function RoomItem({ snap, room, open }) {
   const inside = snap.devices.filter((device) => room.deviceIds.includes(device.id));
   const lights = inside.filter(isLight);
   const watched = inside.some(isPresence);
-  const on = lights.filter(isLit).length;
   return (
     <ContainedListItem
       className="room"
       onClick={() => open({ group: room.id })}
       action={
-        <Confirm size="sm" kind="danger--ghost" onConfirm={() => call('DELETE', `/groups/${room.id}`)}>
-          Remove
+        <Confirm
+          size="sm"
+          kind="danger--ghost"
+          armedLabel={alsoDeletes(snap.automations, [room.id])}
+          onConfirm={() => call('DELETE', `/groups/${room.id}`)}
+        >
+          Delete room
         </Confirm>
       }
     >
       <span className="row">
         <span className="what">
           <span className="name">{room.name}</span>
-          <span className="about">{lights.map((light) => light.name).join(', ') || 'No lights'}</span>
+          <span className="about">{lights.map((light) => light.name).join(', ') || count(lights)}</span>
           {watched && <span className="about">Sensor: {presenceText(room.presence)}</span>}
         </span>
-        {lights.length > 0 &&
-          (on ? (
-            <Doing words={`${on} of ${lights.length} on`} look="status" colour={glow(lights)['--solid']} />
-          ) : (
-            <Doing words="Off" look="quiet" />
-          ))}
+        {lights.length > 0 && (
+          <Doing
+            words={count(lights)}
+            look={lights.some(isLit) ? 'status' : 'quiet'}
+            colour={glow(lights)['--solid']}
+          />
+        )}
       </span>
     </ContainedListItem>
   );
@@ -199,7 +226,14 @@ function RoomItem({ snap, room, open }) {
 export function Settings({ snap, open }) {
   const id = useId();
   const [name, setName] = useState('');
-  const add = () => call('POST', '/groups', { name: name.trim() }).then((room) => room && setName(''));
+  const field = useRef(null);
+  // The new room opens, to put its lights in it.
+  const add = () =>
+    call('POST', '/groups', { name: name.trim() }).then((room) => {
+      if (!room) return;
+      setName('');
+      open({ group: room.id }, field.current);
+    });
   const devices = snap.devices.filter(top);
   const away = devices.filter((device) => !device.reachable).length;
   const facts = [
@@ -240,6 +274,7 @@ export function Settings({ snap, open }) {
         >
           <TextInput
             id={id}
+            ref={field}
             labelText="New room"
             maxLength={32}
             value={name}
