@@ -197,6 +197,40 @@ function Effect({ capabilities, state, set }) {
  * a `name` it is one part of something bigger: its own section, its controls only while it is on. `noEffect`
  * leaves the effects out, where the panel has them further down.
  */
+/** Whites for a purpose, one tap each, by the names Hue gives them: a white and how bright. */
+const PRESETS = [
+  ['Daylight', 6500, 100],
+  ['Cool bright', 4000, 100],
+  ['Bright', 2700, 100],
+  ['Concentrate', 4300, 100],
+  ['Read', 2900, 100],
+  ['Relax', 2200, 56],
+  ['Dimmed', 2700, 30],
+  ['Nightlight', 2000, 1],
+];
+
+/** The presets, with the one the light shows now marked: its brightness, and the white nearest it can show. */
+function Presets({ capabilities, state, set, onSet }) {
+  const { min, max } = capabilities.kelvin;
+  const shows = ([, kelvin, brightness]) =>
+    state.brightness === brightness && Math.abs(state.kelvin - Math.min(max, Math.max(min, kelvin))) <= 60;
+  const [shown, hold, sent] = useHeld(PRESETS.find(shows)?.[0]);
+  const choose = (name) => {
+    const [, kelvin, brightness] = PRESETS.find(([each]) => each === name);
+    hold(name);
+    onSet();
+    sent(set({ kelvin, brightness }));
+  };
+  return (
+    <Choice
+      label="Preset"
+      data={PRESETS.map(([each]) => ({ value: each, label: each }))}
+      value={shown}
+      onChange={choose}
+    />
+  );
+}
+
 function Controls({ target, capabilities, state, name, noEffect }) {
   const set = setter(target, state.on);
   const colourful = writable(capabilities.color);
@@ -235,6 +269,9 @@ function Controls({ target, capabilities, state, name, noEffect }) {
               value={state.brightness}
               onSend={(brightness) => set({ brightness })}
             />
+          )}
+          {writable(capabilities.kelvin) && (
+            <Presets capabilities={capabilities} state={state} set={set} onSet={() => setMode('White')} />
           )}
           {capabilities.kelvin && colourful && (
             <ContentSwitcher
