@@ -43,7 +43,7 @@ export function useHeld(value) {
 }
 
 /** The square power button, lit in the colour of what it switches (the `--solid` and `--ink` around it). */
-export function Power({ name, on, onSend }) {
+export function Power({ name, on, onSend, disabled }) {
   const [shown, hold, sent] = useHeld(on);
   const press = (event) => {
     event.stopPropagation(); // not also a tap on the tile it sits on
@@ -59,6 +59,7 @@ export function Power({ name, on, onSend }) {
       label={`${name}: ${shown ? 'switch off' : 'switch on'}`}
       role="switch"
       aria-checked={shown}
+      disabled={disabled}
       onClick={press}
     >
       <PowerIcon size={20} />

@@ -1,3 +1,4 @@
+import { ArrowLeft } from '@carbon/icons-react';
 import {
   Button,
   ContentSwitcher,
@@ -33,6 +34,7 @@ import { HumidifierControls, MODES } from './Humidifier.jsx';
 import { cx } from './look.jsx';
 import { Presence, SensorLive } from './Sensor.jsx';
 import './sheet.scss';
+import { Tiles } from './Tile.jsx';
 
 const SWATCHES = {
   Red: '#ff3b30',
@@ -539,12 +541,13 @@ function RoomSettings({ snap, room }) {
 }
 
 /** Everything about what the panel shows, section by section. */
-function Body({ snap, target, it }) {
+function Body({ snap, target, it, open }) {
   const past = usePast(target.device ? it : null);
   const sensor = it.kind === 'sensor';
   const humidifier = it.kind === 'humidifier';
   const room = snap.groups.find(({ id, deviceIds }) => id === it.id || deviceIds.includes(it.id));
   const inside = snap.devices.filter((device) => room?.deviceIds.includes(device.id));
+  const tops = inside.filter((device) => !device.parent);
   const here = inside.filter((device) => isLight(device) && device.reachable);
   const lit = here.some(isLit);
   const lamp = it.reachable && it.parts?.length > 0;
@@ -570,8 +573,20 @@ function Body({ snap, target, it }) {
     </section>
   );
   const history = target.device && <History device={it} past={past} />;
+  // From a room to one of its lights, or back: the panel starts at its top again.
+  const top = useRef(null);
+  useLayoutEffect(() => {
+    top.current.closest('.c4p--side-panel__inner-content')?.scrollTo(0, 0);
+  }, []);
   return (
-    <div className="panel-body sheet">
+    <div className="panel-body sheet" ref={top}>
+      {/* From a light back to its room, where the others are. */}
+      {target.device && tops.length > 1 && (
+        <Button kind="ghost" size="sm" className="sheet-back" onClick={() => open({ group: room.id })}>
+          <ArrowLeft size={16} />
+          {room.name}
+        </Button>
+      )}
       {!it.reachable && target.device && <Silent device={it} past={past} />}
       {sensor ? (
         <SensorLive
@@ -601,6 +616,12 @@ function Body({ snap, target, it }) {
           {own && writable(it.capabilities.effect) && (
             <section>
               <Effect capabilities={it.capabilities} state={it.state} set={setter(target, it.state.on)} />
+            </section>
+          )}
+          {target.group && room && (
+            <section>
+              <h3 className="label">In this room</h3>
+              <Tiles devices={tops} presence={room.presence} automations={snap.automations} open={open} />
             </section>
           )}
           {presence}
@@ -643,7 +664,7 @@ function Body({ snap, target, it }) {
 }
 
 /** The one panel: everything a light, sensor, room or `all` can do beyond its switch and brightness. */
-export function LightSheet({ snap, target, onClose, from }) {
+export function LightSheet({ snap, target, onClose, from, open }) {
   const it = target && subject(snap, target);
   // It closes when what it is about is removed, here or by someone else; a new room may still be on its way.
   const found = useRef(null);
@@ -654,7 +675,9 @@ export function LightSheet({ snap, target, onClose, from }) {
   return (
     <Sheet beside from={from} opened={Boolean(it)} onClose={onClose} title={it?.name} subtitle={it?.about}>
       {/* Keyed: the panel can go from one light straight to the next, and nothing half-done goes along. */}
-      {it && <Body key={it.id} snap={snap} target={target} it={it} />}
+      {it && (
+        <Body key={it.id} snap={snap} target={target} it={it} open={(next) => open(next, from.current)} />
+      )}
     </Sheet>
   );
 }

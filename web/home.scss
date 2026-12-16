@@ -1,5 +1,5 @@
-// Home: a block per room, side by side where there is room, each a big tile for the room and a grid of tiles
-// for its sensors and lights. A tile is Carbon's layer while off; while on, it is filled with its lights' colours.
+// Home: a block per room, side by side where there is room, each a big tile for the room with a line under it
+// for each sensor and humidifier; a tile for each light is in the room's panel. A tile is Carbon's layer while off; while on, it is filled with its lights' colours.
 @use '@carbon/react/scss/theme' as *;
 @use '@carbon/react/scss/spacing' as *;
 @use '@carbon/react/scss/type';
@@ -30,9 +30,8 @@ $ease: motion(standard, productive);
   gap: $spacing-03;
   margin-inline-start: auto; // at the right, also on a line of its own under the title
 }
-// A button whose panel is open (the summary, a light that is not answering) stays marked while it is.
-.home-head__actions .picked,
-.home-room__away .picked {
+// A button whose panel is open (the summary) stays marked while it is.
+.home-head__actions .picked {
   background: $background-selected;
 }
 
@@ -65,14 +64,55 @@ $ease: motion(standard, productive);
   grid-template-columns: repeat(auto-fill, minmax(min(10rem, calc(50% - #{$spacing-01})), 1fr));
   gap: $spacing-01;
 }
-.home-room__away {
+// A room's news under its tile: a sensor's or a humidifier's sign and what it says, in a line that opens the room.
+.home-news {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: $spacing-02;
-  padding-block-start: $spacing-03;
-  .helper {
-    margin-inline-end: $spacing-03;
+  gap: $spacing-04;
+  min-block-size: $spacing-09;
+  padding: $spacing-03 $spacing-05;
+  border: 0;
+  background: $layer-01;
+  color: $text-secondary;
+  text-align: start;
+  cursor: pointer;
+  @include type.type-style('body-compact-01');
+  font-variant-numeric: tabular-nums;
+  svg {
+    flex: none;
+    fill: $icon-secondary;
+  }
+  // What it says, and under that its other readings.
+  > span {
+    display: grid;
+    gap: $spacing-01;
+    min-inline-size: 0;
+  }
+  strong {
+    color: $text-primary;
+    font-weight: 600;
+  }
+  span span:empty {
+    display: none;
+  }
+  @media (hover: hover) {
+    &:hover {
+      background: $layer-hover-01;
+    }
+  }
+  &:active {
+    background: $layer-active-01;
+  }
+  &:focus-visible {
+    outline: 2px solid $focus;
+    outline-offset: -2px;
+  }
+  // Someone there: a green line down its side, and its sign green.
+  &.someone {
+    box-shadow: inset $spacing-02 0 0 $support-success;
+    svg {
+      fill: $support-success;
+    }
   }
 }
 
@@ -300,4 +340,11 @@ $ease: motion(standard, productive);
 }
 .home-tile.sensor.away .home-tile__headline {
   color: $text-secondary;
+}
+// A light that is not answering: its tile as ever, greyed, with nothing on it to press but the tile itself.
+.home-tile.away:not(.sensor) {
+  color: $text-disabled;
+  .home-tile__about {
+    color: $text-disabled;
+  }
 }

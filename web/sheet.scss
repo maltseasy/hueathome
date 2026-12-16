@@ -238,3 +238,15 @@
     gap: $spacing-05;
   }
 }
+
+// From a light's panel back to its room: a small button at the panel's top, out to its edge.
+.sheet-back.cds--btn {
+  justify-self: start;
+  gap: $spacing-03;
+  margin-inline-start: -$spacing-05;
+}
+// A room's lights, sensors and humidifiers in its panel: on the panel's layer, a step lighter than it.
+.panel-body .home-tile:not(.on),
+.panel-body .home-tile.sensor {
+  background: $layer-02;
+}

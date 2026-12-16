@@ -1,8 +1,9 @@
-import { Pedestrian, Sensor } from '@carbon/icons-react';
+import { Humidity, Pedestrian, Sensor } from '@carbon/icons-react';
 import { useDrag, useMergedRef, useThrottledCallback } from '@mantine/hooks';
 import { useRef } from 'react';
-import { average, clock, isLit, isPresence } from './api.js';
+import { act, average, byName, clock, isLight, isLit, isPresence, offTimers } from './api.js';
 import { Power, useHeld } from './controls.jsx';
+import { doing } from './Humidifier.jsx';
 import { cx, glow } from './look.jsx';
 import { listed, says, Seen } from './Sensor.jsx';
 
@@ -31,7 +32,7 @@ const Words = ({ name, about, ...rest }) => (
  * bright it is. Its square button is power, a drag across it dims it, and a tap anywhere else opens it: that
  * is a button of its own over all the tile shows, under the power button, so that neither is inside the other.
  */
-export function Tile({ name, about, lights, set, onOpen, dims = true, big, picked }) {
+export function Tile({ name, about, lights, set, onOpen, dims = true, big, picked, away }) {
   const lit = lights.filter(isLit);
   const on = lit.length > 0;
   const dry = on && lit.some(({ state }) => state.tankEmpty); // a humidifier: its own tile says so, unlit
@@ -57,7 +58,8 @@ export function Tile({ name, about, lights, set, onOpen, dims = true, big, picke
     if (drag.current.moved) event.stopPropagation(); // the end of a drag is no tap
     drag.current.moved = false;
   };
-  const says = level === 0 ? 'Off' : dry ? 'Add water' : dims ? `${level}%` : 'On';
+  // One that is not answering is the same tile, greyed: it says so under its name, and its button is still.
+  const says = away ? '' : level === 0 ? 'Off' : dry ? 'Add water' : dims ? `${level}%` : 'On';
   return (
     <div
       ref={useMergedRef(box, ref)}
@@ -68,6 +70,7 @@ export function Tile({ name, about, lights, set, onOpen, dims = true, big, picke
         dims && 'dims',
         active && 'dragging',
         picked && 'picked',
+        away && 'away',
       )}
       style={{ ...glow(lit), '--level': level }}
       onPointerDownCapture={() => (drag.current.moved = false)}
@@ -80,7 +83,7 @@ export function Tile({ name, about, lights, set, onOpen, dims = true, big, picke
         aria-label={[name, about, says].filter(Boolean).join(', ')}
       />
       <div className="home-tile__top">
-        <Power name={name} on={on} onSend={(next) => set({ on: next })} />
+        <Power name={name} on={on} onSend={(next) => set({ on: next })} disabled={away} />
         <span className="home-tile__level" aria-hidden="true">
           {says}
         </span>
@@ -137,6 +140,88 @@ export function SensorTile({ sensor, offAfterMs, off, onOpen, picked }) {
         <Words name={name} about={model} />
         {reachable && since && <span className="home-tile__since">Since {clock(since)}</span>}
       </div>
+    </div>
+  );
+}
+
+/** "Off at 23:45" while a timer will switch one of `ids` off. */
+export const offAt = (automations, ...ids) => {
+  const [timer] = offTimers(automations, ...ids);
+  return timer && `Off at ${clock(timer.when.at)}`;
+};
+
+/** Under a humidifier's name: what it is doing, or what it is where the tile says "Off" already. On with an
+ *  empty tank the tile says "Add water" itself, which leaves the humidity. */
+const about = (device) => {
+  if (!device.reachable) return 'Not answering';
+  if (device.kind !== 'humidifier') return device.model;
+  const { tankEmpty, humidity } = device.state;
+  if (tankEmpty && isLit(device)) return humidity === undefined ? device.model : `Humidity ${humidity}%`;
+  const words = doing(device);
+  return words === 'Off' ? device.model : words;
+};
+
+/** A room's news in a line, on Home under its tile: what a sensor sees with its readings, what a humidifier
+ *  is doing. A tap opens the room, where each has a tile of its own. */
+export function News({ device, offAfterMs, off, onOpen }) {
+  const sensor = device.kind === 'sensor';
+  const Icon = !sensor ? Humidity : isPresence(device) ? Pedestrian : Sensor;
+  const more = sensor && device.reachable ? listed(device) : [];
+  return (
+    <button
+      type="button"
+      className={cx('home-news', device.reachable && device.state.occupied === true && 'someone')}
+      onClick={onOpen}
+    >
+      <Icon size={20} />
+      <span>
+        <strong>{sensor ? <Seen sensor={device} offAfterMs={offAfterMs} off={off} /> : device.name}</strong>
+        <span>
+          {sensor
+            ? more.map(({ label, value }) => `${label} ${value}`).join(' · ')
+            : device.reachable
+              ? doing(device)
+              : 'Not answering'}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/**
+ * A tile for each thing in a room: its sensors first, then its lights and humidifiers by name. One that is
+ * not answering keeps its tile, greyed. In a room's panel, and on Home for what has no room tile to be under.
+ */
+export function Tiles({ devices, presence, automations, open, picked }) {
+  const sensors = devices.filter((device) => device.kind === 'sensor').sort(byName);
+  const lights = devices.filter(isLight).sort(byName);
+  const here = lights.filter((light) => light.reachable);
+  const others = [...lights, ...devices.filter((device) => device.kind === 'humidifier').sort(byName)];
+  return (
+    <div className="home-room__tiles">
+      {sensors.map((sensor) => (
+        <SensorTile
+          key={sensor.id}
+          sensor={sensor}
+          offAfterMs={here.some(isLit) && presence?.offAfterMs}
+          off={here.length > 0 && !here.some(isLit) ? presence : undefined}
+          onOpen={() => open({ device: sensor.id })}
+          picked={picked === sensor.id}
+        />
+      ))}
+      {others.map((device) => (
+        <Tile
+          key={device.id}
+          name={device.name}
+          about={(isLit(device) && isLight(device) && offAt(automations, device.id)) || about(device)}
+          lights={[device]}
+          dims={device.reachable && Boolean(device.capabilities.brightness)}
+          away={!device.reachable}
+          set={(set) => act({ device: device.id, set })}
+          onOpen={() => open({ device: device.id })}
+          picked={picked === device.id}
+        />
+      ))}
     </div>
   );
 }

@@ -129,7 +129,9 @@ export function App() {
             </>
           )}
         </Content>
-        {snap && <LightSheet snap={snap} target={sheet} onClose={() => setSheet(null)} from={opener} />}
+        {snap && (
+          <LightSheet snap={snap} target={sheet} onClose={() => setSheet(null)} from={opener} open={open} />
+        )}
       </Offline>
       <Told />
     </>

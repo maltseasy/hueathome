@@ -98,10 +98,13 @@ Siri and Shortcuts are App Intents in `ios/HueAtHome/Intents` (in the app, no ex
   the room's lights went off holds nothing back). A rule written without `darkBelowLx` keeps the room's; `null`
   takes it away.
   A sensor that only measures (an Aranet4) leads with its main reading (light, else CO₂) and holds no rule.
-- **The page suits a phone and a laptop alike**, and is one thing on both: Home has a block per room, and in it a
-  tile (`Tile.jsx`) for the room and one for each of its lights and sensors, with the lights that are not
-  answering as names on a line below. A tile glows with its lights' colours (`look.jsx`) and says what bulb it is;
-  its square button is power, a drag across it dims it (throttled; up and down still scrolls), a tap opens the
+- **The page suits a phone and a laptop alike**, and is one thing on both: Home has a block per room, collapsed:
+  one tile (`Tile.jsx`) for the room, and under it a line for each sensor and humidifier with what it says. The
+  room's lights, sensors and humidifiers each have a tile inside the room's panel ("In this room"), and a
+  light's panel leads back to its room; one that is not answering keeps its tile there, greyed, never a name on
+  a line, and the room's tile counts it. A tile glows with its lights' colours (`look.jsx`), a gradient where
+  they differ, and says what bulb it is; its square button is power, a drag across it dims it (throttled; up
+  and down still scrolls), a tap opens the
   panel: over the page on a phone, at the right on a laptop (`useWide`, Carbon's lg, 66rem) with the page still in
   use beside it. The panel of a light, room or All lights that is on has "Switch off in": a timer (Automations
   lists it), one for each of them, and its tile says "Off at"; a room shown as its one light shares its timers

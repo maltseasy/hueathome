@@ -1,11 +1,10 @@
 import { Power, Settings as SettingsIcon } from '@carbon/icons-react';
 import { Button } from '@carbon/react';
-import { act, byName, clock, count, isLight, isLit, offTimers, onlyLight } from './api.js';
+import { act, byName, count, isLight, isLit, onlyLight } from './api.js';
 import { useHeld } from './controls.jsx';
 import './home.scss';
-import { doing } from './Humidifier.jsx';
 import { cx } from './look.jsx';
-import { SensorTile, Tile } from './Tile.jsx';
+import { News, offAt, Tile, Tiles } from './Tile.jsx';
 
 /** The whole home in a few words: "11 of 13 lights on", "All 13 lights on" or "No lights on". */
 function summary(lights) {
@@ -15,108 +14,66 @@ function summary(lights) {
   return on === 1 ? '1 light on' : `All ${on} lights on`;
 }
 
-/** Under a humidifier's name: what it is doing, or what it is where the tile says "Off" already. On with an
- *  empty tank the tile says "Add water" itself, which leaves the humidity. */
-const about = (device) => {
-  if (device.kind !== 'humidifier') return device.model;
-  const { tankEmpty, humidity } = device.state;
-  if (tankEmpty && isLit(device)) return humidity === undefined ? device.model : `Humidity ${humidity}%`;
-  const words = doing(device);
-  return words === 'Off' ? device.model : words;
-};
-
-/** "Off at 23:45" while a timer will switch one of `ids` off. */
-const offAt = (automations, ...ids) => {
-  const [timer] = offTimers(automations, ...ids);
-  return timer && `Off at ${clock(timer.when.at)}`;
-};
-
 /**
- * A room: the room itself as a big tile, a tile for each of its lights, sensors and humidifiers, and on a line
- * at the end the ones that are not answering. A room with one light that answers, or one light in all, is that
- * light. Without an id (or without a light), its name as a heading over its tiles: the devices in no room.
+ * A room, collapsed: one big tile in its lights' colours, which switches and dims them all and opens the room,
+ * and under it a line for each sensor and humidifier with what it says. Its lights have their tiles in the
+ * room's panel. A room that is one light and nothing else opens that light. Without an id, or without a light,
+ * there is no such tile: its name is a heading over a tile for each thing in it.
  */
 function Room({ id, name, devices, presence, automations, open, picked }) {
   const lights = devices.filter(isLight).sort(byName);
-  const sensors = devices.filter((device) => device.kind === 'sensor').sort(byName);
-  const humidifiers = devices.filter((device) => device.kind === 'humidifier').sort(byName);
+  if (!id || lights.length === 0) {
+    return (
+      <section className={cx('home-room', devices.length > 4 && 'wide')} aria-label={name}>
+        <h2 className="home-room__name">{name}</h2>
+        <Tiles {...{ devices, presence, automations, open, picked }} />
+      </section>
+    );
+  }
+  // A sensor first: what it sees is the room's news.
+  const news = devices
+    .filter((device) => !isLight(device))
+    .sort((a, b) => a.kind.localeCompare(b.kind) * -1 || byName(a, b));
   const here = lights.filter((light) => light.reachable);
-  const only = id && onlyLight(lights);
-  const away = [...lights, ...humidifiers].filter((each) => !each.reachable && each !== only);
+  const only = onlyLight(lights);
+  const away = lights.length - here.length;
   const say = count(lights);
   // An off tile says "Off" at its top: under its name it then says which light it is, or how many.
   const which = only ? only.name : `${here.length} lights`;
   // A timer for the room, or for its one light, is said on the room's tile.
-  const until = id && offAt(automations, id, only?.id);
+  const until = offAt(automations, id, only?.id);
   // One light that is on needs no "On" beside when it goes off.
   const named = say === 'Off' || (say === 'On' && until);
   const under = named ? which : only ? `${only.name} · ${say}` : say;
-  // A humidifier has a tile like a light's, but no room's power switches it.
-  const others = [...(only ? [] : here), ...humidifiers.filter((each) => each.reachable)];
-  // A sensor first, under its room: what it sees is the room's news. It takes two places in the grid.
-  const tiles = [
-    ...sensors.map((sensor) => (
-      <SensorTile
-        key={sensor.id}
-        sensor={sensor}
-        offAfterMs={here.some(isLit) && presence?.offAfterMs}
-        off={here.length > 0 && !here.some(isLit) ? presence : undefined}
-        onOpen={() => open({ device: sensor.id })}
-        picked={picked === sensor.id}
-      />
-    )),
-    ...others.map((device) => (
-      <Tile
-        key={device.id}
-        name={device.name}
-        about={(isLight(device) && offAt(automations, device.id)) || about(device)}
-        lights={[device]}
-        dims={Boolean(device.capabilities.brightness)}
-        set={(set) => act({ device: device.id, set })}
-        onOpen={() => open({ device: device.id })}
-        picked={picked === device.id}
-      />
-    )),
-  ];
-  const places = 2 * sensors.length + others.length;
+  const silent = away > 0 && here.length > 0 && `${away} not answering`;
+  const target = only && lights.length === 1 && news.length === 0 ? { device: only.id } : { group: id };
+  const lit = here.some(isLit);
   return (
-    <section className={cx('home-room', places > 4 && 'wide')} aria-label={name}>
-      {id && lights.length > 0 ? (
-        <Tile
-          big
-          name={name}
-          about={[under, until].filter(Boolean).join(' · ')}
-          lights={here}
-          dims={here.some((light) => light.capabilities.brightness)}
-          set={(set) => act({ group: id, set })}
-          onOpen={() => open(only ? { device: only.id } : { group: id })}
-          picked={picked === (only?.id ?? id)}
+    <section className="home-room" aria-label={name}>
+      <Tile
+        big
+        name={name}
+        about={[under, silent, until].filter(Boolean).join(' · ')}
+        lights={here}
+        dims={here.some((light) => light.capabilities.brightness)}
+        set={(set) => act({ group: id, set })}
+        onOpen={() => open(target)}
+        picked={picked === id || devices.some((device) => device.id === picked)}
+      />
+      {news.map((device) => (
+        <News
+          key={device.id}
+          device={device}
+          offAfterMs={lit && presence?.offAfterMs}
+          off={here.length > 0 && !lit ? presence : undefined}
+          onOpen={() => open({ group: id })}
         />
-      ) : (
-        <h2 className="home-room__name">{name}</h2>
-      )}
-      {tiles.length > 0 && <div className="home-room__tiles">{tiles}</div>}
-      {away.length > 0 && (
-        <div className="home-room__away">
-          <span className="helper">Not answering</span>
-          {away.map((light) => (
-            <Button
-              key={light.id}
-              kind="ghost"
-              size="sm"
-              className={cx(picked === light.id && 'picked')}
-              onClick={() => open({ device: light.id })}
-            >
-              {light.name}
-            </Button>
-          ))}
-        </div>
-      )}
+      ))}
     </section>
   );
 }
 
-/** Every room with its lights and sensors, then what is in no room. */
+/** Every room, then what is in no room. */
 export function Home({ snap, open, picked }) {
   const tops = snap.devices.filter((device) => !device.parent);
   const of = (room) => tops.filter((device) => room.deviceIds.includes(device.id));
