@@ -79,7 +79,15 @@ function subject(snap, target) {
   const mine = inside.filter((device) => device.reachable);
   const capabilities = {};
   for (const [key, capability] of mine.flatMap((device) => Object.entries(device.capabilities))) {
-    if (!writable(capabilities[key])) capabilities[key] = capability;
+    const seen = capabilities[key];
+    if (!writable(seen)) capabilities[key] = capability;
+    // A number spans the widest range any light has: the server sends each light the nearest it can take.
+    else if (capability.type === 'number' && writable(capability))
+      capabilities[key] = {
+        ...seen,
+        min: Math.min(seen.min, capability.min),
+        max: Math.max(seen.max, capability.max),
+      };
   }
   const lit = mine.filter(isLit);
   const shown = lit[0] ?? mine[0];

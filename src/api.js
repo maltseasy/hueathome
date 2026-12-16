@@ -11,7 +11,7 @@ const Change = z
   .strictObject({
     on: z.boolean(),
     brightness: z.int().min(1).max(100),
-    kelvin: z.int().min(1000).max(10_000),
+    kelvin: z.int().min(1000).max(20_000),
     color,
     segments: z.array(color).min(1).max(64),
     effect: z.string(),

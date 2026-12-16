@@ -101,6 +101,9 @@ test('a white outside what the light can show is sent as the nearest it can', as
   const { act, device, bridge } = await startApp(t);
   await act({ device: (await device('Desk lamp')).id, set: { kelvin: 1000 } });
   assert.deepEqual(bridge.puts[0].body.color_temperature, { mirek: 500 });
+  // 20,000 K is the coldest any bulb here takes: a room's slider reaches it, and each light takes its own nearest.
+  await act({ device: (await device('Desk lamp')).id, set: { kelvin: 20_000 } });
+  assert.deepEqual(bridge.puts[1].body.color_temperature, { mirek: 153 });
 });
 
 test('a change to a light that is off is refused unless it says "on", and a room leaves such lights alone', async (t) => {
