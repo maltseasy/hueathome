@@ -1,18 +1,9 @@
-import { Power, Settings as SettingsIcon } from '@carbon/icons-react';
+import { Settings as SettingsIcon } from '@carbon/icons-react';
 import { Button } from '@carbon/react';
 import { act, byName, count, isLight, isLit, onlyLight } from './api.js';
-import { useHeld } from './controls.jsx';
 import './home.scss';
 import { cx } from './look.jsx';
 import { News, offAt, Tile, Tiles } from './Tile.jsx';
-
-/** The whole home in a few words: "11 of 13 lights on", "All 13 lights on" or "No lights on". */
-function summary(lights) {
-  const on = lights.filter(isLit).length;
-  if (on === 0) return 'No lights on';
-  if (on < lights.length) return `${on} of ${lights.length} lights on`;
-  return on === 1 ? '1 light on' : `All ${on} lights on`;
-}
 
 /**
  * A room, collapsed: one big tile in its lights' colours, which switches and dims them all and opens the room,
@@ -81,38 +72,33 @@ export function Home({ snap, open, picked }) {
   const lamps = tops.filter((device) => device.kind === 'light');
   const all = lamps.filter((device) => device.reachable);
   const rooms = snap.groups.map((room) => ({ ...room, devices: of(room) }));
-  // Held: the button says what was asked at once, then what the lights say.
-  const [any, hold, sent] = useHeld(all.some(isLit));
-  const every = (on) => {
-    hold(on);
-    sent(act({ group: 'all', set: { on } }));
-  };
+  const away = lamps.length - all.length;
   return (
     <>
       <div className="page-head">
         <h1>Home</h1>
-        {lamps.length > 0 && (
-          <div className="home-head__actions">
-            <Button
-              kind="ghost"
-              className={cx(picked === 'all' && 'picked')}
-              onClick={() => open({ group: 'all' })}
-            >
-              {/* A timer for all lights has no tile: it is said here, where their panel opens. */}
-              {[summary(all), offAt(snap.automations, 'all')].filter(Boolean).join(' · ')}
-            </Button>
-            {any ? (
-              <Button kind="secondary" renderIcon={Power} onClick={() => every(false)}>
-                All off
-              </Button>
-            ) : (
-              <Button kind="primary" renderIcon={Power} onClick={() => every(true)}>
-                All on
-              </Button>
-            )}
-          </div>
-        )}
       </div>
+      {/* The whole home as one tile, like a room's: every light's power, level and colours, and their panel. */}
+      {lamps.length > 0 && (
+        <section className="home-room home-whole" aria-label="Whole home">
+          <Tile
+            big
+            name="Whole home"
+            about={[
+              count(lamps),
+              away > 0 && all.length > 0 && `${away} unreachable`,
+              offAt(snap.automations, 'all'),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            lights={all}
+            dims={all.some((light) => light.capabilities.brightness)}
+            set={(set) => act({ group: 'all', set })}
+            onOpen={() => open({ group: 'all' })}
+            picked={picked === 'all'}
+          />
+        </section>
+      )}
       {snap.groups.length === 0 && !tops.some(isLight) && (
         <div className="home-empty">
           <p>No rooms yet. Connect a bridge or a lamp in Settings.</p>

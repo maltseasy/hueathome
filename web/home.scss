@@ -21,18 +21,9 @@ $ease: motion(standard, productive);
   }
 }
 
-// The page head: the summary that opens all the lights, and the button that switches them all.
-.home-head__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: $spacing-03;
-  margin-inline-start: auto; // at the right, also on a line of its own under the title
-}
-// A button whose panel is open (the summary) stays marked while it is.
-.home-head__actions .picked {
-  background: $background-selected;
+// The whole home's tile, across the page above the rooms.
+.home-whole {
+  margin-block-end: $spacing-07;
 }
 
 // The rooms: as many side by side as fit, a room with many tiles twice as wide; one under another on a phone.
