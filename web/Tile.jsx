@@ -153,7 +153,7 @@ export const offAt = (automations, ...ids) => {
 /** Under a humidifier's name: what it is doing, or what it is where the tile says "Off" already. On with an
  *  empty tank the tile says "Add water" itself, which leaves the humidity. */
 const about = (device) => {
-  if (!device.reachable) return 'Not answering';
+  if (!device.reachable) return 'Unreachable';
   if (device.kind !== 'humidifier') return device.model;
   const { tankEmpty, humidity } = device.state;
   if (tankEmpty && isLit(device)) return humidity === undefined ? device.model : `Humidity ${humidity}%`;
@@ -181,7 +181,7 @@ export function News({ device, offAfterMs, off, onOpen }) {
             ? more.map(({ label, value }) => `${label} ${value}`).join(' · ')
             : device.reachable
               ? doing(device)
-              : 'Not answering'}
+              : 'Unreachable'}
         </span>
       </span>
     </button>

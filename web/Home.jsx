@@ -45,7 +45,7 @@ function Room({ id, name, devices, presence, automations, open, picked }) {
   // One light that is on needs no "On" beside when it goes off.
   const named = say === 'Off' || (say === 'On' && until);
   const under = named ? which : only ? `${only.name} · ${say}` : say;
-  const silent = away > 0 && here.length > 0 && `${away} not answering`;
+  const silent = away > 0 && here.length > 0 && `${away} unreachable`;
   const target = only && lights.length === 1 && news.length === 0 ? { device: only.id } : { group: id };
   const lit = here.some(isLit);
   return (

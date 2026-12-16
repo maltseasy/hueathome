@@ -447,7 +447,7 @@ function Silent({ device, past }) {
       kind="warning"
       lowContrast
       hideCloseButton
-      title="Not answering"
+      title="Unreachable"
       subtitle={words.filter(Boolean).join(' ')}
     />
   );

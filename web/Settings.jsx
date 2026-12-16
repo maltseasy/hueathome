@@ -21,14 +21,14 @@ import './settings.scss';
 const STATUS = {
   ok: ['ok', 'Working', 'info'],
   setup: ['warn', 'Needs setting up', 'warning'],
-  unreachable: ['error', 'Not answering', 'error'],
+  unreachable: ['error', 'Unreachable', 'error'],
 };
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 const top = (device) => !device.parent;
 
 /** What a device is doing now, in words, how that shows, and the colour of its light when it is on. */
 function now(device) {
-  if (!device.reachable) return ['Not answering', 'status error'];
+  if (!device.reachable) return ['Unreachable', 'status error'];
   if (device.kind === 'sensor') {
     return [headline(device), device.state.occupied ? 'status ok' : isPresence(device) && 'quiet'];
   }
@@ -305,7 +305,7 @@ export function Settings({ snap, open }) {
     ['Devices', devices.length],
     ['Rooms', snap.groups.length],
     ['Automations', snap.automations.length],
-    ['Not answering', away || 'None'],
+    ['Unreachable', away || 'None'],
   ];
   return (
     <div className="narrow settings">

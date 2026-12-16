@@ -75,7 +75,7 @@ export const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeri
 export function count(lights) {
   if (lights.length === 0) return 'No lights yet';
   const here = lights.filter((light) => light.reachable);
-  if (here.length === 0) return 'Not answering';
+  if (here.length === 0) return 'Unreachable';
   const on = here.filter(isLit).length;
   if (on === 0) return 'Off';
   if (on < here.length) return `${on} of ${here.length} on`;
@@ -145,7 +145,7 @@ export const isPresence = (device) => Boolean(device.capabilities.occupied);
 
 /** What a presence sensor sees, in words. */
 export function sees({ reachable, state }) {
-  if (!reachable) return 'Sensor not answering';
+  if (!reachable) return 'Sensor unreachable';
   if (typeof state.occupied !== 'boolean') return 'No reading yet';
   return state.occupied ? 'Someone there' : 'No one there';
 }

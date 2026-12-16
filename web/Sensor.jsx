@@ -188,7 +188,7 @@ function Hour({ sensor, list, now }) {
 function Feed({ sensor, list }) {
   // Someone coming or going, or the sensor going quiet, stands out from its readings.
   const said = (before, { at, reachable, state }) => {
-    if (!reachable) return before?.reachable !== false && { at, words: 'Not answering', big: true };
+    if (!reachable) return before?.reachable !== false && { at, words: 'Unreachable', big: true };
     const was = before?.reachable ? before.state : {};
     const big = was.occupied !== state.occupied;
     const words = big ? [sees({ reachable, state })] : [];
