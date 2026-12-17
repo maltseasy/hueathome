@@ -9,16 +9,21 @@ struct AutomationsScreen: View {
     private enum Editing: Identifiable, Equatable {
         case new
         case saved(String)
+        /// One that runs as the phone leaves or arrives, made here: it has no automation yet.
+        case located(Crossing)
 
         var id: String {
             switch self {
             case .new: "new"
             case .saved(let id): id
+            case .located(let kind): "located-\(kind.rawValue)"
             }
         }
     }
 
     @State private var editing: Editing?
+    @State private var settingHome = false
+    @Environment(HomeWatch.self) private var watch
 
     var body: some View {
         let snapshot = store.shown
@@ -39,8 +44,13 @@ struct AutomationsScreen: View {
                             }
                         }
                     }
-                    SectionHeading("At a time", first: AutomationsLayout.watched(snapshot).isEmpty)
-                    if snapshot.automations.isEmpty {
+                    LeavingArrivingBlock(
+                        store: store, snapshot: snapshot, first: watched.isEmpty,
+                        onEdit: { rule in editing = rule.automation.map(Editing.saved) ?? .located(rule.kind) },
+                        onHome: { settingHome = true })
+                    let timed = AutomationsLayout.timed(snapshot.automations)
+                    SectionHeading("At a time")
+                    if timed.isEmpty {
                         VStack(alignment: .leading, spacing: Theme.s05) {
                             Text("Nothing runs at a set time yet. Switch lights on or off at a time of day, or after a timer.")
                                 .type(.body01)
@@ -50,7 +60,7 @@ struct AutomationsScreen: View {
                         .tile(padding: EdgeInsets(top: Theme.s06, leading: Theme.s05, bottom: Theme.s06, trailing: Theme.s05))
                     } else {
                         ListBlock {
-                            ForEach(AutomationsLayout.ordered(snapshot.automations)) { automation in
+                            ForEach(AutomationsLayout.ordered(timed)) { automation in
                                 ScheduleRowView(store: store, snapshot: snapshot, automation: automation) {
                                     editing = .saved(automation.id)
                                 }
@@ -72,7 +82,14 @@ struct AutomationsScreen: View {
         .scrollIndicators(.hidden)
         .underStatusBar()
         .sheet(item: $editing) { editing in
-            AutomationSheet(store: store, automation: editing == .new ? nil : editing.id) { self.editing = nil }
+            switch editing {
+            case .new: AutomationSheet(store: store, automation: nil) { self.editing = nil }
+            case .saved(let id): AutomationSheet(store: store, automation: id) { self.editing = nil }
+            case .located(let kind): AutomationSheet(store: store, automation: nil, location: kind) { self.editing = nil }
+            }
+        }
+        .sheet(isPresented: $settingHome) {
+            HomeLocationSheet(home: watch.home) { settingHome = false }
         }
     }
 

@@ -7,6 +7,8 @@ struct AutomationSheet: View {
     let store: LiveStore
     /// The saved automation's id; nil for a new one.
     var automation: String?
+    /// For a new one that runs as the phone leaves or arrives.
+    var location: Crossing?
     var onDone: () -> Void
 
     @State private var form: AutomationForm
@@ -14,14 +16,15 @@ struct AutomationSheet: View {
     @State private var opened: AutomationForm
     @State private var saving = false
 
-    init(store: LiveStore, automation: String?, onDone: @escaping () -> Void) {
+    init(store: LiveStore, automation: String?, location: Crossing? = nil, onDone: @escaping () -> Void) {
         self.store = store
         self.automation = automation
+        self.location = location
         self.onDone = onDone
         let shown = store.shown
         let saved = automation.flatMap { id in shown?.automations.first { $0.id == id } }
         let places = shown.map { AutomationForm.places($0) + AutomationForm.lights($0) + AutomationForm.humidifiers($0) } ?? []
-        let form = saved.map { AutomationForm($0, places: places) } ?? AutomationForm()
+        let form = saved.map { AutomationForm($0, places: places) } ?? location.map(AutomationForm.init(location:)) ?? AutomationForm()
         _form = State(initialValue: form)
         _opened = State(initialValue: form)
     }
@@ -56,7 +59,7 @@ struct AutomationSheet: View {
     /// The name, and the way to close it at the right: Carbon's side panel head.
     private func header(_ saved: Automation?) -> some View {
         HStack(alignment: .top, spacing: Theme.s03) {
-            Text(saved?.name ?? "New automation")
+            Text(saved?.name ?? location.map(LeavingArrivingLayout.name) ?? "New automation")
                 .type(.heading03)
                 .foregroundStyle(Theme.textPrimary.color)
                 .lineLimit(2)
@@ -115,11 +118,17 @@ struct AutomationSheet: View {
             ScrollView {
                 PanelBody {
                     PanelSection {
-                        ContentSwitcher(
-                            options: [ChoiceOption(value: "time", label: "At a time"), ChoiceOption(value: "timer", label: "Timer")],
-                            value: form.timer ? "timer" : "time"
-                        ) { form.timer = $0 == "timer" }
-                        when(saved)
+                        if let kind = form.location {
+                            fixed(kind)
+                        } else {
+                            ContentSwitcher(
+                                options: [
+                                    ChoiceOption(value: "time", label: "At a time"), ChoiceOption(value: "timer", label: "Timer"),
+                                ],
+                                value: form.timer ? "timer" : "time"
+                            ) { form.timer = $0 == "timer" }
+                            when(saved)
+                        }
                     }
                     PanelSection {
                         ContentSwitcher(
@@ -172,6 +181,21 @@ struct AutomationSheet: View {
             // An error floats over the form, not over Save.
             .statusOverlays(store)
             footer(all, saved)
+        }
+    }
+
+    /// When the phone leaves or arrives: that is what it is, and cannot be changed here.
+    private func fixed(_ kind: Crossing) -> some View {
+        VStack(alignment: .leading, spacing: Theme.s03) {
+            FieldLabel(text: "When it runs")
+            Text(LeavingArrivingLayout.name(kind))
+                .type(.body01)
+                .foregroundStyle(Theme.textPrimary.color)
+            Text(
+                "Runs when this app says you \(kind == .leave ? "have left home" : "are back home"). Home is the place saved in this app."
+            )
+            .type(.label01)
+            .foregroundStyle(Theme.textSecondary.color)
         }
     }
 

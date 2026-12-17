@@ -1,21 +1,38 @@
 import Foundation
 import Observation
 
-/// What the app remembers between launches: where the server is.
+/// What the app remembers between launches: where the server is, and where home is.
 @Observable
 final class AppSettings {
     /// Also settable at launch for a simulator run: `-serverAddress http://localhost:8788`.
     static let addressKey = "serverAddress"
+    static let homeKey = "homeLocation"
 
     private(set) var address: ServerAddress?
     /// The server left by "Use another server": it stays saved, and can be gone back to, until another one has
     /// answered. The question starts from it, so a slip is mended rather than retyped.
     private(set) var previous: ServerAddress?
+    /// Where home is, for the phone to tell the server when it leaves and arrives. It stays on this phone: the
+    /// server never gets a coordinate.
+    private(set) var home: HomeFence?
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         address = defaults.string(forKey: Self.addressKey).flatMap(ServerAddress.init(typed:))
+        home = defaults.data(forKey: Self.homeKey).flatMap { try? JSONDecoder().decode(HomeFence.self, from: $0) }
+    }
+
+    /// The server to tell: the one in use, or the one left while another is being asked for.
+    var reachable: ServerAddress? { address ?? previous }
+
+    func setHome(_ fence: HomeFence?) {
+        home = fence
+        if let fence, let data = try? JSONEncoder().encode(fence) {
+            defaults.set(data, forKey: Self.homeKey)
+        } else {
+            defaults.removeObject(forKey: Self.homeKey)
+        }
     }
 
     func use(_ address: ServerAddress) {

@@ -85,6 +85,7 @@ final class AutomationsUITests: DemoTestCase {
     func testASavedAutomationOpensToBeChangedAndKeepsWhatWasNotChanged() throws {
         let app = DemoHome.launch()
         app.openTab("Automations")
+        let count = DemoHome.automations().count
         let row = app.element(id: "automation-Bedroom off at night")
         app.reveal(row)
         row.tap()
@@ -107,7 +108,7 @@ final class AutomationsUITests: DemoTestCase {
             let when = DemoHome.automations().first { $0["name"] as? String == "Bedroom off at night" }?["when"] as? [String: Any]
             return when?["days"] as? [String] == ["mon", "tue", "wed", "thu", "fri"] && when?["time"] as? String == "23:30"
         }
-        XCTAssertEqual(DemoHome.automations().count, 1, "Saving made another automation")
+        XCTAssertEqual(DemoHome.automations().count, count, "Saving made another automation")
         row.waitForLabel("weekdays") { $0.contains(", Weekdays, ") }
 
         // Back to every day, as the demo starts it.

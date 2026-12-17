@@ -172,7 +172,7 @@ enum AutomationsLayout {
     /// humidifier, at a time or after a timer (`simple`).
     static func isSimple(_ automation: Automation) -> Bool {
         let when = automation.when
-        guard when.time?.isEmpty == false || when.at?.isEmpty == false else { return false }
+        guard when.time?.isEmpty == false || when.at?.isEmpty == false || when.location != nil else { return false }
         guard automation.actions?.arrayValue?.count == 1, let step = steps(automation).first else { return false }
         return Set(step.set.keys).isSubset(of: simpleKeys)
     }
@@ -236,6 +236,12 @@ enum AutomationsLayout {
         }
     }
 
+    /// The automations that run at a time or after a timer: the ones the phone starts when it leaves or arrives
+    /// are not among them, they have their block (`LeavingArrivingLayout`).
+    static func timed(_ automations: [Automation]) -> [Automation] {
+        automations.filter { $0.when.location == nil }
+    }
+
     /// The automations in the order they are listed (`order` in web/Automations.jsx): by the time of day each
     /// row shows (a timer's is when it rings), a timer for a later day after all of today's, and one that no
     /// longer runs last. Those alike stay in the server's order.
@@ -262,7 +268,7 @@ enum AutomationsLayout {
     ) -> ScheduleRow {
         let when = automation.when
         let at = when.at.flatMap(Moments.parse)
-        let runs = when.time != nil || when.at != nil
+        let runs = when.time != nil || when.at != nil || when.location != nil
         var status: String?
         if !runs {
             status = "No longer runs"
@@ -310,8 +316,17 @@ struct AutomationForm: Equatable {
     var mist = 3
     /// When the saved timer being changed rings (ISO 8601).
     var rings: String?
+    /// Set when it runs as the phone leaves or arrives: that is fixed, and no time or days apply.
+    var location: Crossing?
 
     init() {}
+
+    /// A new automation for when the phone leaves or arrives: it switches all lights off, or on.
+    init(location kind: Crossing) {
+        location = kind
+        name = LeavingArrivingLayout.name(kind)
+        on = LeavingArrivingLayout.step(kind).set["on"]?.boolValue != false
+    }
 
     /// A saved automation as the form holds it (`formOf`): a timer keeps its time unless a length is picked,
     /// and a name it would have been given anyway was never typed, so it goes on following what is chosen.
@@ -319,6 +334,7 @@ struct AutomationForm: Equatable {
         let step = AutomationsLayout.steps(automation).first
         let set = step?.set ?? [:]
         name = automation.name
+        location = automation.when.location.flatMap(Crossing.init(rawValue:))
         timer = automation.when.at != nil
         time = automation.when.time ?? "07:00"
         days = Set(automation.when.days ?? AutomationsLayout.days)
@@ -337,6 +353,14 @@ struct AutomationForm: Equatable {
         let written = saved.map { AutomationsLayout.time($0, locale: locale, calendar: calendar) }
         if [nil, written, saved].map({ Self.defaultName(does, at: $0) }).contains(name) { name = "" }
     }
+
+    /// What it runs by: a time of day, a timer, or the phone leaving or arriving. A timer is told by its `at`, a
+    /// time by its `time`, and neither has a location.
+    enum Kind: Equatable {
+        case time, timer, location
+    }
+
+    var kind: Kind { location != nil ? .location : timer ? .timer : .time }
 
     /// A timer whose time stays: saved, and no new length picked.
     var kept: Bool { timer && minutes == nil && rings != nil }
@@ -381,6 +405,7 @@ struct AutomationForm: Equatable {
     /// timer has neither a length nor a time to keep.
     func suggestedName(_ places: [Place], locale: Locale = .current, calendar: Calendar = .current) -> String? {
         guard let does = does(places) else { return nil }
+        if location != nil { return Self.defaultName(does) }
         if !timer { return Self.defaultName(does, at: AutomationsLayout.time(time, locale: locale, calendar: calendar)) }
         return minutes != nil || kept ? Self.defaultName(does) : nil
     }
@@ -398,7 +423,7 @@ struct AutomationForm: Equatable {
 
     /// Whether Save does anything.
     func canSave(_ places: [Place], now: Date = .now) -> Bool {
-        suggestedName(places) != nil && (timer ? !passed(now: now) : !days.isEmpty)
+        suggestedName(places) != nil && (location != nil || (timer ? !passed(now: now) : !days.isEmpty))
     }
 
     /// The body `POST /automations` and `PATCH /automations/{id}` take, or nil when the target is gone. A
@@ -423,7 +448,9 @@ struct AutomationForm: Equatable {
             "name": .string(chosen),
             "actions": .array([.object([parts[0]: .string(parts[1]), "set": .object(set)])]),
         ]
-        if timer {
+        if let location {
+            body["when"] = .object(["location": .string(location.rawValue)])
+        } else if timer {
             if let minutes { body["when"] = .object(["inMs": .number(Double(minutes * 60000))]) }
         } else {
             var when: [String: JSONValue] = ["time": .string(time)]

@@ -111,6 +111,8 @@ struct Automation: Decodable, Equatable, Identifiable {
         var at: String?
         /// Once, this long after it was made: a timer.
         var inMs: Int?
+        /// Each time the phone leaves home (`leave`) or comes back (`arrive`).
+        var location: String?
     }
 
     let id: String
@@ -121,11 +123,37 @@ struct Automation: Decodable, Equatable, Identifiable {
     var actions: JSONValue?
     /// ISO 8601, or nil when it will not run again.
     var nextRunAt: String?
+    /// ISO 8601, or nil while it has not run.
+    var lastRunAt: String?
+}
+
+/// The last thing the phone told the server about home: it left (`leave`) or arrived (`arrive`), at this
+/// moment (ISO 8601). The server only takes what the phone says: no place goes to it.
+struct LocationReading: Decodable, Equatable {
+    var event: String
+    var at: String
 }
 
 /// The part of the home document this app reads.
 struct Home: Decodable, Equatable {
     var version: String?
+    var location: LocationReading?
+
+    private enum CodingKeys: String, CodingKey {
+        case version, location
+    }
+
+    init(version: String? = nil, location: LocationReading? = nil) {
+        self.version = version
+        self.location = location
+    }
+
+    /// What the server says of where the phone was does not cost the rest of the document if it cannot be read.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(String.self, forKey: .version)
+        location = try? container.decodeIfPresent(LocationReading.self, forKey: .location)
+    }
 }
 
 /// Everything the server knows, as its event stream sends it first on every connection.

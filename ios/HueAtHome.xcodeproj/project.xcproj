@@ -63,6 +63,8 @@
         "INFOPLIST_FILE": "HueAtHome/Info.plist",
         "INFOPLIST_KEY_CFBundleDisplayName": "Lights",
         "INFOPLIST_KEY_NSLocalNetworkUsageDescription": "Reaches your hueathome server when you give its home network address.",
+        "INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription": "Lights tells your own server when you leave home and when you come back, also while the app is closed, so it can switch your lights. Where you are stays on this phone: only the word left or arrived is sent, to the server you chose.",
+        "INFOPLIST_KEY_NSLocationWhenInUseUsageDescription": "Lights uses where you are to save your home. It stays on this phone: only the word left or arrived is ever sent, to the server you chose.",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",
         "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone": "UIInterfaceOrientationPortrait",
         "LD_RUNPATH_SEARCH_PATHS": [
