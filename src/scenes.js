@@ -17,6 +17,7 @@ export function createScenes({ home, writer, pace = paced }) {
   // What an older server kept under this name was another thing, and never used: it is let go.
   data.scenes = data.scenes.filter((scene) => Array.isArray(scene.lights));
   const moving = new Map(); // scene id -> the timer that moves its colours
+  const turns = new Map(); // scene id -> how often it was played, stopped or saved: what began before, ends
   const serve = (scene) => ({ ...scene, playing: moving.has(scene.id) });
   const tell = (scene) => home.emit('scenes', scene.id, serve(scene));
   const lampOf = (id) => data.devices.find((each) => each.id === id)?.parent ?? id;
@@ -28,14 +29,16 @@ export function createScenes({ home, writer, pace = paced }) {
 
   /** Sends each light its action, the lights side by side, but a lamp and then its parts one after another:
    *  a lamp takes one command at a time. A step of a scene that moves (`quiet`) is no news, even when it fails. */
-  async function send(actions, by, quiet = false) {
+  async function send(actions, by, quiet = false, still = () => true) {
     const lamps = Map.groupBy(actions, ({ device }) => lampOf(device));
     const one = (action) =>
       home.act([action], by, { quiet }).catch((err) => (quiet ? [] : Promise.reject(err)));
     const each = async (own) => {
       const results = [];
       const parts = (action) => Number(lampOf(action.device) !== action.device);
-      for (const action of own.toSorted((x, y) => parts(x) - parts(y))) results.push(...(await one(action)));
+      // A step that was stopped half-way through a lamp leaves the lamp's other parts as a hand set them.
+      for (const action of own.toSorted((x, y) => parts(x) - parts(y)))
+        if (still()) results.push(...(await one(action)));
       return results;
     };
     return (await Promise.all([...lamps.values()].map(each))).flat();
@@ -45,6 +48,7 @@ export function createScenes({ home, writer, pace = paced }) {
   function show(lights, master = 100, by = 'API') {
     const known = lights.filter(({ device }) => data.devices.some((each) => each.id === device));
     const dimmed = ({ device, set }) => {
+      if (set.on === false) return { device, set: { on: false } };
       const brightness = set.brightness && Math.max(1, Math.round((set.brightness * master) / 100));
       return { device, set: { on: true, ...set, ...(brightness && { brightness }) } };
     };
@@ -52,6 +56,7 @@ export function createScenes({ home, writer, pace = paced }) {
   }
 
   function stop(id) {
+    turns.set(id, (turns.get(id) ?? 0) + 1);
     if (!moving.has(id)) return;
     clearInterval(moving.get(id));
     moving.delete(id);
@@ -61,7 +66,10 @@ export function createScenes({ home, writer, pace = paced }) {
 
   /** Starts handing a scene's colours on: each coloured light takes the palette's next, each ring turns. */
   function move(scene) {
-    const coloured = scene.lights.filter(({ set }) => set.on !== false && (set.color || set.segments));
+    const here = within(scene.group).map((each) => each.id);
+    const coloured = scene.lights.filter(
+      ({ device, set }) => here.includes(device) && set.on !== false && (set.color || set.segments),
+    );
     // A lamp whose parts have their own colours is moved by its parts: its own colour would cover theirs.
     const turning = coloured.filter(
       ({ device }) => !coloured.some((other) => other.device !== device && lampOf(other.device) === device),
@@ -70,12 +78,17 @@ export function createScenes({ home, writer, pace = paced }) {
     const palette = scene.colors.length > 1 ? scene.colors : [...new Set(given)];
     if (turning.length === 0 || palette.length < 2) return;
     const every = pace(scene.dynamic.speed);
+    const mine = turns.get(scene.id);
+    const still = () => turns.get(scene.id) === mine;
     let step = 0;
     const turn = () => {
       step += 1;
+      const room = within(scene.group).map((each) => each.id);
       const live = new Map(home.snapshot().devices.map((each) => [each.id, each]));
-      const lit = turning.filter(({ device }) => live.get(device)?.reachable && live.get(device).state.on);
-      if (lit.length === 0) return stop(scene.id); // its lights went off, or away
+      const lit = turning.filter(
+        ({ device }) => room.includes(device) && live.get(device)?.reachable && live.get(device).state.on,
+      );
+      if (lit.length === 0) return stop(scene.id); // its lights went off, away, or to another room
       const next = ({ device, set }) => {
         const at = turning.findIndex((each) => each.device === device) + step;
         const look = set.segments
@@ -84,8 +97,9 @@ export function createScenes({ home, writer, pace = paced }) {
         return { device, set: { ...look, transitionMs: every } };
       };
       // One that went off just now is left alone: a step never switches a light on.
-      return send(lit.map(next), 'scene', true);
+      return send(lit.map(next), 'scene', true, still);
     };
+    clearInterval(moving.get(scene.id));
     moving.set(scene.id, setInterval(turn, every));
     tell(scene);
   }
@@ -94,11 +108,13 @@ export function createScenes({ home, writer, pace = paced }) {
   async function play(id) {
     const scene = home.find('scenes', id);
     stop(id);
+    const mine = turns.get(id);
     // A light that has left the room since is no longer the scene's to set.
     const here = within(scene.group).map((each) => each.id);
     const lights = scene.lights.filter(({ device }) => here.includes(device));
     const results = await show(lights, scene.brightness, `scene "${scene.name}"`);
-    if (scene.dynamic && data.scenes.includes(scene)) move(scene);
+    // A stop, a change or another play that came meanwhile has the last word.
+    if (scene.dynamic && data.scenes.includes(scene) && turns.get(id) === mine) move(scene);
     return results;
   }
 
@@ -233,6 +249,6 @@ export function createScenes({ home, writer, pace = paced }) {
     draft,
     capture,
     start,
-    stopAll: () => [...moving.keys()].map(stop),
+    stopAll: () => data.scenes.map((scene) => stop(scene.id)), // also what is only now starting
   };
 }

@@ -62,6 +62,53 @@ test('a scene that moves hands its colours on, outside the history, until a ligh
   assert.deepEqual(last(bridge, 'light-1').color.xy, hexToXy('#00ff00'));
 });
 
+/** A scene of two lights whose colours move, and how many of its steps a light has been sent. */
+const PACE = 40;
+const drift = (group, desk, shelf) => ({
+  name: 'Drift',
+  group,
+  colors: ['#ff0000', '#0000ff'],
+  dynamic: { speed: 50 },
+  lights: [
+    { device: desk, set: { on: true, color: '#ff0000' } },
+    { device: shelf, set: { on: true, color: '#0000ff' } },
+  ],
+});
+const steps = (bridge, id) =>
+  bridge.puts.filter((put) => put.id === id && put.body.dynamics?.duration === PACE).length;
+
+test('a scene played twice at once, or stopped while it starts, is still stopped by a stop', async (t) => {
+  const { api, state, device, bridge } = await startApp(t, { pace: () => PACE });
+  const [desk, , shelf] = await ids(device);
+  const { id } = (await api('POST', '/scenes', drift('all', desk, shelf))).body;
+  await Promise.all([api('POST', `/scenes/${id}/play`), api('POST', `/scenes/${id}/play`)]);
+  await api('POST', `/scenes/${id}/stop`);
+  await wait(PACE * 2); // a step on its way may still land
+  const sent = steps(bridge, 'light-1');
+  await wait(PACE * 6);
+  assert.equal(steps(bridge, 'light-1'), sent);
+  // A stop that comes while the lights are still being set is not undone by what was starting.
+  const playing = api('POST', `/scenes/${id}/play`);
+  await wait(1);
+  await api('POST', `/scenes/${id}/stop`);
+  await playing;
+  await wait(PACE * 6);
+  assert.equal((await state()).scenes[0].playing, false);
+  assert.equal(steps(bridge, 'light-1'), sent);
+});
+
+test('a light that has left the room is not moved by the room’s scene', async (t) => {
+  const { api, device, bridge } = await startApp(t, { pace: () => PACE });
+  const [desk, , shelf] = await ids(device);
+  const room = (await api('POST', '/groups', { name: 'Office', deviceIds: [desk, shelf] })).body;
+  const { id } = (await api('POST', '/scenes', drift(room.id, desk, shelf))).body;
+  await api('POST', '/groups', { name: 'Hall', deviceIds: [desk] }); // the desk lamp leaves the Office
+  await api('POST', `/scenes/${id}/play`);
+  await wait(PACE * 6);
+  assert.equal(steps(bridge, 'light-1'), 0);
+  await api('POST', `/scenes/${id}/stop`);
+});
+
 test('a written scene is fitted to the lights, and the writer is told nothing that names them', async (t) => {
   const writer = stubDriver('claude');
   let asked;
