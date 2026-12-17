@@ -99,7 +99,7 @@ struct SceneLayoutTests {
         #expect(SceneLayout.said(["kelvin": 2700, "brightness": 40], locale: english) == "2,700 K · 40%")
         #expect(SceneLayout.said(["effect": "slow_fade"], locale: english) == "Slow fade")
         #expect(SceneLayout.said(["segments": ["#ff0000", "#00ff00", "#ff0000"]], locale: english) == "2 colours")
-        #expect(SceneLayout.said(["segments": ["#ff0000", "#ff0000"]], locale: english) == "1 colour")
+        #expect(SceneLayout.said(["segments": ["#ff0000", "#ff0000"]], locale: english) == "Colour")
         #expect(SceneLayout.said(["brightness": 30], locale: english) == "30%")
         #expect(SceneLayout.said([:], locale: english) == "On")
     }

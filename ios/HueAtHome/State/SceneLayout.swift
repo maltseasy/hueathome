@@ -153,7 +153,8 @@ enum SceneLayout {
             if lively(set), let effect = set.effect {
                 Words.capitalised(effect)
             } else if let segments = set.segments {
-                Words.plural(Set(segments).count, "colour")
+                // A ring that is all the one colour reads as one colour does (`several`).
+                Set(segments).count > 1 ? "\(Set(segments).count) colours" : "Colour"
             } else if let kelvin = set.kelvin, kelvin != 0 {
                 "\(Words.whole(kelvin, locale: locale)) K"
             } else if set.color != nil {
