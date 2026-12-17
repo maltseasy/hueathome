@@ -24,7 +24,7 @@ export const switchedWithRoom = (device) => device.kind !== 'sensor' && device.k
  * A driver is `{id, name, start(report, changed), stop(), status(), actions, set(nativeId, change), remove?}`.
  */
 export function createHome({ db, drivers, log, version, history }) {
-  const data = Object.assign(db.data, { devices: [], groups: [], automations: [], ...db.data });
+  const data = Object.assign(db.data, { devices: [], groups: [], automations: [], scenes: [], ...db.data });
   const events = new EventEmitter().setMaxListeners(0);
   const byDriver = Object.fromEntries(drivers.map((driver) => [driver.id, driver]));
   const live = new Map(); // device id -> { state, reachable } as its driver last reported
@@ -122,6 +122,8 @@ export function createHome({ db, drivers, log, version, history }) {
       // What the device is, in its maker's words: shown so a person can tell which bulb this is.
       const stored = { kind, integration: driver.id, nativeId, address, parent: parent?.id ?? null };
       stored.model = seen.model || null;
+      // What its capabilities cannot say, for the scene writer: a lamp that lights only some parts at once.
+      if (seen.note) stored.note = seen.note;
       Object.assign(device, stored, { capabilities });
       remember(device, live.get(device.id), seen);
       const was = live.get(device.id)?.state?.occupied;
@@ -143,6 +145,7 @@ export function createHome({ db, drivers, log, version, history }) {
     slots.set(device.id, slot);
     if (slot.next) {
       if (LOOKS.some((key) => key in change)) for (const key of LOOKS) delete slot.next.change[key];
+      delete slot.next.change.transitionMs; // a fade is of the command that asked for it
       Object.assign(slot.next.change, change);
       return slot.next.done;
     }
@@ -166,7 +169,7 @@ export function createHome({ db, drivers, log, version, history }) {
     for (const [key, value] of Object.entries(change)) {
       const capability = device.capabilities[key];
       if (key === 'transitionMs') fitted[key] = value;
-      else if (value === undefined || !writable(capability)) continue;
+      else if (value === undefined || value === null || !writable(capability)) continue;
       else if (capability.type === 'number')
         fitted[key] = Math.min(capability.max, Math.max(capability.min, value));
       else if (capability.type === 'enum' && !capability.values.includes(value)) continue;
@@ -203,16 +206,19 @@ export function createHome({ db, drivers, log, version, history }) {
     if (Object.keys(set).length) history.record(device.id, 'changed', null, { set });
   }
 
-  /** Sends one fitted Change to one device, shows it at once, keeps it in the history, and answers how it went. */
-  async function apply(device, change, action, by) {
+  /** Sends one fitted Change to one device, shows it at once, keeps it in the history, and answers how it went.
+   *  `quiet`: a step of a scene that moves, which is neither history nor news, however often it fails. */
+  async function apply(device, change, action, by, quiet) {
     const { transitionMs: _transitionMs, ...set } = change;
     // A bridge takes a command for a light that is not answering as if it had worked: the history must not.
     const away = serve(device).reachable ? undefined : `${device.name} was not answering`;
     settle(device);
+    // Said before it is sent: a scene that moves stops here, so no step of it can follow this command.
+    if (!quiet) events.emit('command', { device: device.id, set });
     try {
       await send(device, change);
       settle(device);
-      history?.record(device.id, 'command', by, { set, error: away });
+      if (!quiet) history?.record(device.id, 'command', by, { set, error: away });
       const values = { ...set };
       const entry = live.get(device.id) ?? { state: {}, reachable: false };
       if (values.kelvin) values.color = kelvinToHex(values.kelvin);
@@ -221,10 +227,10 @@ export function createHome({ db, drivers, log, version, history }) {
       emit('devices', device.id, serve(device));
       return { action, device: device.id, ok: true };
     } catch (err) {
-      log.warn({ device: device.name, error: err.message }, 'Command failed');
       const code = err.statusCode ? err.code : 'device_unreachable';
       const message = err.statusCode ? err.message : `${device.name} did not answer`;
-      history?.record(device.id, 'command', by, { set, error: message });
+      if (!quiet) log.warn({ device: device.name, error: err.message }, 'Command failed');
+      if (!quiet) history?.record(device.id, 'command', by, { set, error: message });
       return { action, device: device.id, ok: false, error: { code, message } };
     }
   }
@@ -238,7 +244,7 @@ export function createHome({ db, drivers, log, version, history }) {
         );
 
   /** Runs actions in order, each finished before the next, and answers one entry per device. `by` says who asked. */
-  async function act(actions, by = 'API') {
+  async function act(actions, by = 'API', { quiet = false } = {}) {
     const results = [];
     for (const [index, action] of actions.entries()) {
       const one = action.device ? find('devices', action.device) : null;
@@ -250,7 +256,7 @@ export function createHome({ db, drivers, log, version, history }) {
         .filter((device) => switches || lit(device))
         .map((device) => [device, fit(device, action.set)])
         .filter(([, change]) => hasValues(change))
-        .map(([device, change]) => apply(device, change, index, by));
+        .map(([device, change]) => apply(device, change, index, by, quiet));
       results.push(...(await Promise.all(jobs)));
     }
     return results;
@@ -348,6 +354,7 @@ export function createHome({ db, drivers, log, version, history }) {
     newId,
     find,
     members,
+    fit,
     emit,
     save,
     drop,

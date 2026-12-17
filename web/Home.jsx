@@ -3,6 +3,7 @@ import { Button } from '@carbon/react';
 import { act, byName, count, isLight, isLit, onlyLight } from './api.js';
 import './home.scss';
 import { cx } from './look.jsx';
+import { Scenes } from './Scenes.jsx';
 import { News, offAt, Tile, Tiles } from './Tile.jsx';
 
 /**
@@ -97,6 +98,7 @@ export function Home({ snap, open, picked }) {
             onOpen={() => open({ group: 'all' })}
             picked={picked === 'all'}
           />
+          <Scenes snap={snap} group="all" open={open} picked={picked} />
         </section>
       )}
       {snap.groups.length === 0 && !tops.some(isLight) && (

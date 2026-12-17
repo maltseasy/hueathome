@@ -58,6 +58,24 @@ const Presence = z.strictObject({
   offAfterMs: z.int().min(0).max(3_600_000).nullable(),
   darkBelowLx: z.number().positive().nullable().optional(),
 });
+/** A scene: the room it is of (or `all`), a look for each of its lights, the percent of their brightness it
+ *  is shown at, and the words and colours it was made from. One with `dynamic` hands its colours on. */
+const Looks = z.array(z.strictObject({ device: z.string(), set: Change })).max(200);
+const Scene = {
+  group: z.string(),
+  lights: Looks,
+  brightness: z.int().min(1).max(100),
+  about: z.string().trim().max(500),
+  colors: z.array(color).max(5),
+  dynamic: z.strictObject({ speed: z.int().min(0).max(100) }).nullable(),
+};
+const Wish = z.strictObject({
+  group: Scene.group,
+  about: Scene.about.min(1),
+  colors: Scene.colors.optional(),
+});
+const Written = z.strictObject({ colors: Scene.colors, lights: Looks });
+const Trial = z.strictObject({ lights: Looks, brightness: Scene.brightness.optional() });
 /** What a client may write to each collection; a POST may leave out what the second list names. */
 const WRITES = {
   devices: [z.strictObject({ name })],
@@ -71,13 +89,20 @@ const WRITES = {
     ['type', 'deviceIds', 'presence'],
   ],
   automations: [z.strictObject({ name, enabled: z.boolean(), when: When, actions: Actions }), ['enabled']],
+  scenes: [z.strictObject({ name, ...Scene }), ['about', 'colors', 'brightness', 'dynamic']],
 };
 
 /** The /api/v1 routes, the event stream and the page, on a Fastify app. */
-export function registerApi(app, { home, automations, webDir, hostname }) {
-  const snapshot = () => ({ ...home.snapshot(), automations: home.data.automations.map(automations.serve) });
+export function registerApi(app, { home, automations, scenes, webDir, hostname }) {
+  const snapshot = () => ({
+    ...home.snapshot(),
+    automations: home.data.automations.map(automations.serve),
+    scenes: home.data.scenes.map(scenes.serve),
+  });
   const save = { devices: home.renameDevice, groups: home.saveGroup, automations: automations.save };
   const remove = { devices: home.removeDevice, groups: home.removeGroup, automations: automations.remove };
+  Object.assign(save, { scenes: scenes.save });
+  Object.assign(remove, { scenes: scenes.remove });
   const collection = (req, writers) => {
     if (!(writers ?? snapshot())[req.params.collection])
       throw fail(404, 'not_found', 'There is no such thing here');
@@ -137,6 +162,26 @@ export function registerApi(app, { home, automations, webDir, hostname }) {
 
   // What happened to the devices, the latest first: `?device=<id>&limit=<n>`.
   app.get(`${API}/history`, (req) => ({ history: home.past(History.parse(req.query)) }));
+
+  // A scene: written from a few words or taken from the lights as they are (nothing is saved or shown),
+  // tried on the lights unsaved, shown, stopped.
+  app.post(`${API}/scenes/draft`, async (req) => {
+    const written = Written.safeParse(await scenes.draft(Wish.parse(req.body)));
+    if (written.success) return written.data;
+    throw fail(502, 'writer_failed', 'The scene that was written does not suit these lights. Try again.');
+  });
+  app.post(`${API}/scenes/capture`, (req) =>
+    scenes.capture(z.strictObject({ group: Scene.group }).parse(req.body).group),
+  );
+  app.post(`${API}/scenes/try`, async (req) => {
+    const { lights, brightness } = Trial.parse(req.body);
+    return { results: await scenes.show(lights, brightness, by(req)) };
+  });
+  app.post(`${API}/scenes/:id/play`, async (req) => ({ results: await scenes.play(req.params.id) }));
+  app.post(`${API}/scenes/:id/stop`, (req) => {
+    scenes.stop(home.find('scenes', req.params.id).id);
+    return { ok: true };
+  });
 
   app.post(`${API}/integrations/:id/:action`, async (req) => {
     await home.runAction(req.params.id, req.params.action, req.body ?? {});

@@ -5,12 +5,13 @@ bulbs (through Zigbee2MQTT, which owns the USB stick) and a Dreo humidifier (thr
 Aranet4 air sensors over Bluetooth, and serves a React page to the tailnet and the home network. `ios/` is an
 iPhone app over the same `/api/v1`. Hobby project.
 
-**Keep it small, and use libraries.** The whole source (`src`, `web`, `scripts`) is about 6,900 lines. Never hand-write what a
+**Keep it small, and use libraries.** The whole source (`src`, `web`, `scripts`) is about 7,800 lines. Never hand-write what a
 library already does (HTTP, validation, storage, scheduling, colour, queues, UI components), and where a
 maintained program does a whole job (Zigbee2MQTT for Zigbee), build on it, not on the libraries under it:
 the first Zigbee driver was written on zigbee-herdsman and a new bulb then had no colour. Scenes, colour
 loops, zones and sunrise/sunset automations were removed on 2026-12-10 because nothing had ever used them:
-do not bring a feature back, or add one, before someone needs it.
+do not bring a feature back, or add one, before someone needs it. (Scenes came back on 2026-12-16, built
+anew, when the owner asked for them: a builder, colours that move, and a writer.)
 A change that adds a lot of code needs a reason; say what it is.
 
 ## Commands
@@ -36,6 +37,7 @@ leaves running. They meet on Mosquitto (`brew services start mosquitto`, on 127.
 src/main.js          buildApp: Fastify, the two lowdb files, the drivers; run directly, it listens
 src/home.js          everything the server owns: devices (ids, names), rooms, actions
 src/automations.js   automations: a time (croner) or a timer; and rooms that follow their presence sensor
+src/scenes.js        scenes: a look per light of a room, shown with one tap; colours that move; written or taken
 src/history.js       what happened to each device, in data/history.db (node:sqlite), kept for good: commands, by whom
 src/api.js           /api/v1: zod schemas, the routes, the event stream, the Host/Origin guard
 src/color.js         colour maths (chroma-js) and `fail`, the error a request answers with
@@ -45,8 +47,9 @@ src/drivers/zigbee.js Zigbee2MQTT over MQTT: its list of devices, what each says
 src/drivers/esphome.js ESPHome boards by their web server: its event stream, and requests for commands
 src/drivers/aranet.js Aranet4 air sensors by what they broadcast over the Mac's Bluetooth (noble): read only
 src/drivers/dreo.js  Dreo humidifiers through Dreo's cloud (@mehrwiedu/dreo-api): a sign-in, one WebSocket
+src/drivers/claude.js the scene writer: one request to Claude (@anthropic-ai/sdk) for a look per light; no devices
 patches/             patch-package fixes: dreo-api's WebSocket keeps reconnecting instead of crashing the server
-web/                 the page: React + IBM Carbon, built by Vite. Home, Tile, LightSheet, Sensor, Humidifier, Automations, Settings
+web/                 the page: React + IBM Carbon, built by Vite. Home, Tile, LightSheet, Scenes, Sensor, Humidifier, Automations, Settings
 scripts/service.js   the launchd login services: the server, and Zigbee2MQTT with its first settings
 scripts/demo.js      the server on test/fakes.js with a few rooms: what the iPhone app's UI tests run against
 test/                the server against fakes (test/fakes.js): bridge, lamp, ESPHome board; Zigbee2MQTT is played
@@ -54,8 +57,9 @@ ios/                 the iPhone app (SwiftUI, Swift 6, iOS 18+): all native, ove
 ```
 
 The iPhone app is native throughout and follows the page, whose rules (`web/*.jsx`) are its spec: Home (a
-block per room, tiles that glow in their lights' colours and dim by a drag across them, a tile per sensor with
-what it sees and the countdown to off, the lights not answering on a line), the sheet (brightness, white, a colour field, a lamp's
+block per room: one tile that glows in its lights' colours and dims by a drag across it, and under it a line per
+sensor and humidifier with what it says and the countdown to off), the sheet (a room's has a tile for each thing
+in it, one that is unreachable greyed, and a device's the way back to its room; brightness, white, a colour field, a lamp's
 ring segments and parts, the switch-off timer, effects, a sensor's readings, last hour and reports, presence
 rules, renaming and rooms, the history), Automations and Settings with recent activity. It taps back on power,
 each tenth of a dimming drag, an armed confirm and a failed command, and says when its install expires (the
@@ -84,12 +88,26 @@ Siri and Shortcuts are App Intents in `ios/HueAtHome/Intents` (in the app, no ex
 - **A humidifier** (`kind: 'humidifier'`, from `dreo.js`) sits in a room but is no light: a room's power, "All
   lights" and presence never switch it. It takes `mode`, `targetHumidity` (the target of the mode it is in)
   and `mist` (Manual only), and reports `humidity` and `tankEmpty`.
+- **A scene** (`data.scenes`, `scenes.js`) is `{id, name, group, lights: [{device, set}], brightness, colors,
+about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), each sent to its own light and
+  fitted to it, a lamp before its parts and those one after another. `brightness` is the percent of each
+  light's own it is shown at; `colors` and `about` are the palette and words it was made from. With `dynamic:
+{speed}` its colours move from light to light (a ring's turn) until one of its lights is given another look
+  or switched off, or all are off; those steps are in no history and no log, and nothing moves after a
+  restart. A scene is no kind of action: automations do not run one. A room that goes takes its scenes along.
+- **The scene writer** (`drivers/claude.js`) is a connection without devices that gives `write`: one request
+  with structured output, no agent loop, since writing a scene is one mapping. It is told the room's name,
+  each light's name, model, `note` and what it can show, under keys made for the request, and nothing else: no
+  id, address or host. `scenes.js` fits and checks all it answers. A driver may give a device a `note`: what
+  the writer should know that capabilities do not say (the lamp lights two parts at most). Its key is typed in
+  Settings and kept in `data/config.json`; without one the SDK's own search applies (`ANTHROPIC_API_KEY`, a
+  sign-in made with `ant auth login`). Tests and the demo put a stub in its place: they never call the API.
 - **Validate at the edge** with the zod schemas in `api.js`; drivers may assume a change is valid.
 - **Errors:** `fail(status, code, message)` for anything expected, with a message a person can act on.
   Anything else is a bug and answers 500.
 - **Logging** is how a headless server gets diagnosed. Use the given `log` (pino):
   `log.info({ device }, 'Short fixed sentence')`. Log a transition once, never once per retry. Never log
-  the bridge key, the Zigbee network key or the Dreo password.
+  the bridge key, the Zigbee network key, the Dreo password or the Claude API key.
 - **A sensor** is `kind: 'sensor'`: a tile of its own in its room, with no power button. It sits in a room's
   `deviceIds`; a room's commands skip it. A **presence sensor** is one that reports `occupied` (`isPresence`), also one with
   a night light; only it drives the room's `presence` (`{on, from, to, offAfterMs, darkBelowLx?}`), run by
@@ -98,7 +116,8 @@ Siri and Shortcuts are App Intents in `ios/HueAtHome/Intents` (in the app, no ex
   the room's lights went off holds nothing back). A rule written without `darkBelowLx` keeps the room's; `null`
   takes it away.
   A sensor that only measures (an Aranet4) leads with its main reading (light, else CO₂) and holds no rule.
-- **The page suits a phone and a laptop alike**, and is one thing on both: Home has a block per room, collapsed:
+- **The page suits a phone and a laptop alike**, and is one thing on both: Home has a tile for the whole home
+  (every light's power, level and colours; under it the whole home's scenes), then a block per room, collapsed:
   one tile (`Tile.jsx`) for the room, and under it a line for each sensor and humidifier with what it says. The
   room's lights, sensors and humidifiers each have a tile inside the room's panel ("In this room"), and a
   light's panel leads back to its room; one that is not answering keeps its tile there, greyed, never a name on
@@ -106,7 +125,12 @@ Siri and Shortcuts are App Intents in `ios/HueAtHome/Intents` (in the app, no ex
   they differ, and says what bulb it is; its square button is power, a drag across it dims it (throttled; up
   and down still scrolls), a tap opens the
   panel: over the page on a phone, at the right on a laptop (`useWide`, Carbon's lg, 66rem) with the page still in
-  use beside it. The panel of a light, room or All lights that is on has "Switch off in": a timer (Automations
+  use beside it. A panel with a white to set has the presets (`PRESETS`: a white and a brightness, by Hue's
+  names). A room's panel, and the whole home's, has its scenes under its brightness (`Scenes.jsx`): a tile each
+  in its colours, whose square button shows it on the lights (or stops one that moves) and which opens the
+  scene builder in the panel: a name, a few words and up to five colours for the writer, the lights as they
+  are now, a tile per light with what it will show, "Try it on the lights", the scene's brightness, whether its
+  colours move and how fast, Save. The panel of a light, room or the whole home that is on has "Switch off in": a timer (Automations
   lists it), one for each of them, and its tile says "Off at"; a room shown as its one light shares its timers
   with it, and a timer that only switches something off goes once that is off some other way. A sensor's tile shows what it sees ("Someone
   there", "No one there"), since when, the countdown to off and its other readings; its panel shows its readings,

@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { hexToXy } from '../src/color.js';
+import { startApp, stubDriver, until, wait } from './fakes.js';
+
+const ids = async (device) =>
+  Promise.all(['Desk lamp', 'Ceiling', 'Shelf'].map(async (n) => (await device(n)).id));
+const last = (bridge, id) => bridge.puts.findLast((put) => put.id === id).body;
+
+test('a scene gives each light its own look, at the scene’s share of its brightness', async (t) => {
+  const { api, device, bridge } = await startApp(t);
+  const [desk, ceiling, shelf] = await ids(device);
+  const lights = [
+    { device: desk, set: { on: true, brightness: 80, color: '#00ff00' } },
+    { device: ceiling, set: { on: true, brightness: 100, kelvin: 1000 } }, // warmer than it goes
+    { device: shelf, set: { on: false } },
+    { device: 'gone', set: { on: true } },
+  ];
+  const made = await api('POST', '/scenes', { name: 'Evening', group: 'all', brightness: 50, lights });
+  assert.equal(made.status, 201);
+  assert.equal(made.body.lights.length, 3); // a light that is not there is not kept
+  const { body } = await api('POST', `/scenes/${made.body.id}/play`);
+  assert.deepEqual(
+    body.results.map((result) => result.ok),
+    [true, true, true],
+  );
+  assert.deepEqual(last(bridge, 'light-1').color.xy, hexToXy('#00ff00'));
+  assert.deepEqual(last(bridge, 'light-1').dimming, { brightness: 40 });
+  assert.deepEqual(last(bridge, 'light-2').on, { on: true });
+  assert.deepEqual(last(bridge, 'light-2').dimming, { brightness: 50 });
+  assert.deepEqual(last(bridge, 'light-2').color_temperature, { mirek: 500 });
+  assert.deepEqual(last(bridge, 'light-3').on, { on: false });
+});
+
+test('a scene that moves hands its colours on, outside the history, until a light gets another look', async (t) => {
+  const { api, state, device, bridge, act } = await startApp(t, { pace: () => 30 });
+  const [desk, , shelf] = await ids(device);
+  const [red, blue] = ['#ff0000', '#0000ff'];
+  const lights = [
+    { device: desk, set: { on: true, color: red } },
+    { device: shelf, set: { on: true, color: blue } },
+  ];
+  const scene = { name: 'Drift', group: 'all', colors: [red, blue], dynamic: { speed: 50 }, lights };
+  const { id } = (await api('POST', '/scenes', scene)).body;
+  await api('POST', `/scenes/${id}/play`);
+  const faded = (hex) => (put) =>
+    put.id === 'light-1' && put.body.dynamics.duration === 30 && put.body.color?.xy.x === hexToXy(hex).x;
+  await until(() => bridge.puts.some(faded(blue)) && bridge.puts.some(faded(red)));
+  assert.equal((await state()).scenes[0].playing, true);
+  const { history } = (await api('GET', `/history?device=${desk}`)).body;
+  assert.deepEqual(
+    history.map((entry) => [entry.what, entry.by]),
+    [['command', 'scene "Drift"']],
+  );
+  await act({ device: desk, set: { color: '#00ff00' } });
+  assert.equal((await state()).scenes[0].playing, false);
+  await wait(100); // a step that was on its way to the other light may still land
+  const sent = bridge.puts.length;
+  await wait(120);
+  assert.equal(bridge.puts.length, sent);
+  // What the hand set is the last thing its light was sent.
+  assert.deepEqual(last(bridge, 'light-1').color.xy, hexToXy('#00ff00'));
+});
+
+test('a written scene is fitted to the lights, and the writer is told nothing that names them', async (t) => {
+  const writer = stubDriver('claude');
+  let asked;
+  writer.write = async (wish) => {
+    asked = wish;
+    const look = { on: true, brightness: 140, kelvin: null, color: null, segments: null, effect: null };
+    return {
+      colors: ['#ff8800', 'orange'],
+      lights: [
+        { ...look, light: 'l1', color: '#ff8800', kelvin: 3000 },
+        { ...look, light: 'l2', color: '#ff8800', kelvin: 9000 }, // a white bulb
+        { ...look, light: 'l3', on: false },
+        { ...look, light: 'l9' },
+      ],
+    };
+  };
+  const { api, device, dir } = await startApp(t, { extraDrivers: [writer] });
+  const [desk, ceiling, shelf] = await ids(device);
+  const wish = { group: 'all', about: 'Sunset', colors: ['#ff8800'] };
+  const { status, body } = await api('POST', '/scenes/draft', wish);
+  assert.equal(status, 200);
+  assert.deepEqual(body, {
+    colors: ['#ff8800'],
+    lights: [
+      { device: desk, set: { on: true, brightness: 100, color: '#ff8800' } },
+      { device: ceiling, set: { on: true, brightness: 100, kelvin: 6535 } },
+      { device: shelf, set: { on: false } },
+    ],
+  });
+  assert.deepEqual(asked.lights[1], {
+    ...{ key: 'l2', name: 'Ceiling', model: 'Hue color lamp · LCT015', brightness: true },
+    ...{ white: [2000, 6535], colour: false, segments: 0, effects: [] },
+  });
+  // No id of the server's, no hardware address, nothing of where the server keeps its files.
+  const told = JSON.stringify(asked);
+  for (const secret of [desk, '00:17:88', 'light-1', dir]) assert.ok(!told.includes(secret), secret);
+});
+
+test('without a scene writer, asking for a written scene says so', async (t) => {
+  const { api } = await startApp(t);
+  const { status, body } = await api('POST', '/scenes/draft', { group: 'all', about: 'Sunset' });
+  assert.deepEqual([status, body.error.code], [503, 'not_set_up']);
+});

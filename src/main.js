@@ -6,6 +6,7 @@ import { JSONFilePreset } from 'lowdb/node';
 import { registerApi } from './api.js';
 import { createAutomations } from './automations.js';
 import { aranetDriver } from './drivers/aranet.js';
+import { claudeDriver } from './drivers/claude.js';
 import { dreoDriver } from './drivers/dreo.js';
 import { esphomeDriver } from './drivers/esphome.js';
 import { goveeDriver } from './drivers/govee.js';
@@ -13,16 +14,17 @@ import { hueDriver } from './drivers/hue.js';
 import { zigbeeDriver } from './drivers/zigbee.js';
 import { createHistory } from './history.js';
 import { createHome } from './home.js';
+import { createScenes } from './scenes.js';
 
 const { version } = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url)));
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 
 /**
  * The whole server on a data folder: `home.json` (devices, rooms, automations) and `config.json`
- * (the bridge's key, the lamps). Zigbee is there with the address of the MQTT broker that Zigbee2MQTT
+ * (the bridge's key, the lamps, the scene writer's key). Zigbee is there with the address of the MQTT broker that Zigbee2MQTT
  * talks to. Tests pass their own drivers.
  */
-export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers }) {
+export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers, pace }) {
   fs.mkdirSync(dir, { recursive: true });
   fs.chmodSync(dir, 0o700); // config.json holds keys
   // Open event streams must not hold up a restart.
@@ -36,6 +38,7 @@ export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers }) {
     esphomeDriver(options),
     aranetDriver(options),
     dreoDriver(options),
+    claudeDriver(options),
   ];
   if (mqttUrl) drivers.push(zigbeeDriver({ ...options, url: mqttUrl }));
   const history = createHistory({ dir });
@@ -47,13 +50,19 @@ export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers }) {
     version,
   });
   const automations = createAutomations({ home, log: app.log });
-  registerApi(app, { home, automations, webDir: here('../dist'), hostname: config.data.hostname });
+  // The scene writer is the connection that can write one: Claude, or what a test puts in its place.
+  const writer = drivers.find((driver) => driver.write);
+  const scenes = createScenes({ home, writer, pace });
+  const parts = { home, automations, scenes };
+  registerApi(app, { ...parts, webDir: here('../dist'), hostname: config.data.hostname });
   app.addHook('onClose', async () => {
     automations.stop();
+    scenes.stopAll();
     await home.stop();
     history.close();
   });
   automations.start();
+  scenes.start();
   home.start();
   return app;
 }

@@ -32,6 +32,7 @@ import {
 import { Choice, Confirm, Level, NameField, Sheet, useHeld } from './controls.jsx';
 import { HumidifierControls, MODES } from './Humidifier.jsx';
 import { cx } from './look.jsx';
+import { SceneBody, Scenes } from './Scenes.jsx';
 import { Presence, SensorLive } from './Sensor.jsx';
 import './sheet.scss';
 import { Tiles } from './Tile.jsx';
@@ -59,6 +60,15 @@ const partName = (lamp, part) => titled(part.name.replace(`${lamp.name} `, ''));
 
 /** What the panel is about: a device with its parts, or a group with what its lights can do together. */
 function subject(snap, target) {
+  if (target.scene) {
+    // A scene, or one that is still to be made for a room: the scene builder.
+    const scene = snap.scenes.find((each) => each.id === target.scene);
+    const group = scene?.group ?? target.group;
+    const room = group === 'all' ? 'Whole home' : snap.groups.find((each) => each.id === group)?.name;
+    const made = scene ?? (target.scene === 'new' && {});
+    const id = `scene-${scene?.id ?? group}`;
+    return made && room && { id, name: scene?.name ?? 'New scene', about: room, scene, group };
+  }
   if (target.device) {
     const device = snap.devices.find((each) => each.id === target.device);
     const { name: via, status, message } = snap.integrations.find((e) => e.id === device?.integration) ?? {};
@@ -70,7 +80,7 @@ function subject(snap, target) {
   const lights = snap.devices.filter(isLight);
   const all = {
     id: 'all',
-    name: 'All lights',
+    name: 'Whole home',
     deviceIds: lights
       .filter((device) => !device.parent && device.kind === 'light')
       .map((device) => device.id),
@@ -119,7 +129,7 @@ function OnOff({ on, onSend }) {
 
 /** Colour as swatches and a field to put a finger in: hue across, pale at the bottom, vivid at the top.
  *  How bright a light is has its own slider, so there are no dark colours here. */
-function Colour({ value, onPick }) {
+export function Colour({ value, onPick }) {
   const [hue, saturation] = chroma(value).hsv();
   const at = ({ x, y }) =>
     chroma.hsv(Math.round(x * 359), Math.round(Math.max(0.08, 1 - y) * 100) / 100, 1).hex();
@@ -231,7 +241,7 @@ function Presets({ capabilities, state, set, onSet }) {
   );
 }
 
-function Controls({ target, capabilities, state, name, noEffect }) {
+function Controls({ target, capabilities, state, name, noEffect, children }) {
   const set = setter(target, state.on);
   const colourful = writable(capabilities.color);
   const [mode, setMode] = useState(state.kelvin || !colourful ? 'White' : 'Colour');
@@ -270,6 +280,7 @@ function Controls({ target, capabilities, state, name, noEffect }) {
               onSend={(brightness) => set({ brightness })}
             />
           )}
+          {children}
           {writable(capabilities.kelvin) && (
             <Presets capabilities={capabilities} state={state} set={set} onSet={() => setMode('White')} />
           )}
@@ -596,7 +607,15 @@ function Body({ snap, target, it, open }) {
       state={part.state}
       name={name}
       noEffect={noEffect}
-    />
+    >
+      {/* A room's scenes, and the whole home's: one tap each, before the whites and colours set by hand. */}
+      {part === it && target.group && (
+        <fieldset className="choice">
+          <legend>Scenes</legend>
+          <Scenes snap={snap} group={target.group} open={open} add />
+        </fieldset>
+      )}
+    </Controls>
   );
   const own =
     it.reachable &&
@@ -712,7 +731,10 @@ export function LightSheet({ snap, target, onClose, from, open }) {
   return (
     <Sheet beside from={from} opened={Boolean(it)} onClose={onClose} title={it?.name} subtitle={it?.about}>
       {/* Keyed: the panel can go from one light straight to the next, and nothing half-done goes along. */}
-      {it && (
+      {it && target.scene && (
+        <SceneBody key={it.id} snap={snap} it={it} open={(next) => open(next, from.current)} />
+      )}
+      {it && !target.scene && (
         <Body key={it.id} snap={snap} target={target} it={it} open={(next) => open(next, from.current)} />
       )}
     </Sheet>

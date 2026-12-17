@@ -23,6 +23,8 @@ $ease: motion(standard, productive);
 
 // The whole home's tile, across the page above the rooms.
 .home-whole {
+  display: grid;
+  gap: $spacing-03;
   margin-block-end: $spacing-07;
 }
 

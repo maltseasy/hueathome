@@ -20,7 +20,7 @@ const opens = (onOpen) => ({
 });
 
 /** A tile's name, and under it what it is. */
-const Words = ({ name, about, ...rest }) => (
+export const Words = ({ name, about, ...rest }) => (
   <div className="home-tile__words" {...rest}>
     <span className="home-tile__name">{name}</span>
     {about && <span className="home-tile__about">{about}</span>}

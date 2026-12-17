@@ -32,6 +32,7 @@
     "vite": "^8.4.2"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@carbon/charts-react": "^1.27.28",
     "@carbon/ibm-products": "^2.105.0",
     "@carbon/icons-react": "^11.93.0",

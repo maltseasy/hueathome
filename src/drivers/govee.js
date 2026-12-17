@@ -19,6 +19,8 @@ const SCAN = { name: 'scan', label: 'Look for lamps' };
 const PARTS = { ripple: 1, ring: 2, lower: 3 };
 /** The lamp lights two parts at most: with the ring lit, the ripple and the lower light push each other out. */
 const DROPPED_WHEN_LIT = { lower: 'ripple', ripple: 'lower' };
+const PARTS_NOTE =
+  'Lights two of its three parts at most: with the ring lit, the ripple and the lower light push each other out. Switch the third off.';
 /**
  * The scenes built into the lamp, by their id, named as Govee's list for the H60B0 names them. Its other
  * scenes are animations the Govee app sends to the lamp first.
@@ -124,6 +126,7 @@ export function goveeDriver({ config, save, log, net = NET }) {
       nativeId: lamp.device,
       address: `govee:${lamp.device}`,
       model: `Govee ${lamp.sku}`,
+      ...(lamp.parts && { note: PARTS_NOTE }),
       parent: null,
       name,
       capabilities,

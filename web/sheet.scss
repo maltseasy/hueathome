@@ -250,3 +250,73 @@
 .panel-body .home-tile.sensor {
   background: $layer-02;
 }
+
+// Scenes: a tile each in its colours, and one to make another. In the builder, a tile for each light as the
+// scene will have it, which is nothing to tap.
+.home-tile.scene-new {
+  align-items: flex-start;
+  justify-content: space-between;
+  border: 1px dashed $border-strong-01;
+  background: transparent;
+  color: $text-primary;
+  text-align: start;
+  font: inherit;
+  &:focus-visible {
+    outline: 2px solid $focus;
+    outline-offset: -2px;
+  }
+}
+.panel-body .home-tile.scene-new:not(.on) {
+  background: transparent;
+  @media (hover: hover) {
+    &:hover {
+      background: $layer-hover-01;
+    }
+  }
+}
+.scene-looks .home-tile {
+  min-block-size: 5rem;
+  cursor: default;
+  &,
+  &:hover,
+  &:active {
+    filter: none;
+  }
+}
+.scene-builder {
+  .cds--text-area__wrapper,
+  .cds--text-input-wrapper,
+  .cds--form-item {
+    inline-size: 100%;
+  }
+  .palette {
+    display: grid;
+    gap: $spacing-03;
+    .caption {
+      @include type.type-style('label-01');
+      color: $text-secondary;
+    }
+    .swatch.add {
+      display: grid;
+      place-items: center;
+      background: transparent;
+      color: $icon-primary;
+      box-shadow: inset 0 0 0 1px $border-strong-01;
+    }
+    .field {
+      margin-block-start: $spacing-03;
+    }
+    .cds--btn {
+      justify-self: start;
+    }
+  }
+}
+.scene-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-03 $spacing-05;
+  .cds--inline-loading {
+    inline-size: auto;
+  }
+}

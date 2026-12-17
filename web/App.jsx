@@ -50,8 +50,8 @@ export function App() {
   const [hash, setHash] = useHash();
   const wide = useWide();
   const [menu, setMenu] = useState(false);
-  const [sheet, setSheet] = useState(null); // {device: id} or {group: id}: what the panel shows
-  const picked = sheet?.device ?? sheet?.group; // the tile the panel is about
+  const [sheet, setSheet] = useState(null); // {device: id}, {group: id} or {scene: id}: what the panel shows
+  const picked = sheet?.device ?? sheet?.group ?? sheet?.scene; // the tile the panel is about
   const opener = useRef(null); // what opened the panel, for the keyboard to go back to
   const open = (target, from = document.activeElement) => {
     opener.current = from;

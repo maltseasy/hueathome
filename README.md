@@ -4,8 +4,8 @@ Home lights from any phone or computer on your tailnet or home network. A small 
 home talks to a Philips Hue Bridge, Govee lamps (LAN API), ESPHome boards, Zigbee bulbs on a USB stick
 (through [Zigbee2MQTT](https://www.zigbee2mqtt.io)) and Dreo humidifiers (through Dreo's cloud), reads Aranet4
 air sensors over Bluetooth, and serves one
-page: a card per room, a card per light inside it, power, brightness, white and colour, automations (a
-time, a timer) and rooms that follow a presence sensor. The page updates live when a light changes,
+page: a card per room, a card per light inside it, power, brightness, white and colour, scenes (built by hand
+or written from a few words), automations (a time, a timer) and rooms that follow a presence sensor. The page updates live when a light changes,
 wherever it was changed from.
 
 The server keeps its own names, rooms and ids in `data/home.json`; keys stay in `data/config.json`.
@@ -78,6 +78,11 @@ Everything is in the **Settings** tab.
   first. There is no local control: it goes through Dreo's cloud, so it needs the internet. The humidifier
   shows as a tile in its room (power, the room's humidity, the mode's target, or that the tank needs water);
   its panel sets Manual (mist 1–6), Auto or Sleep (the humidity to keep). A room's power never switches it.
+- **Claude** (the scene writer; needs the internet, and each scene written is one request billed to your
+  Claude Console account): type an API key from the [Claude Console](https://platform.claude.com) and tap
+  **Save key**; it is kept in `data/config.json`. Without one the server uses what the Anthropic SDK finds:
+  `ANTHROPIC_API_KEY` in its environment, or a sign-in made with `ant auth login`. To write a scene it sends the
+  room's name, each light's name, model and what it can show, your words and your colours; nothing else.
 
 ## API
 
@@ -85,14 +90,16 @@ The page uses `/api/v1`, and so can anything else on the network.
 
 | Request                                     | What it does                                                            |
 | ------------------------------------------- | ----------------------------------------------------------------------- |
-| `GET /state`                                | `home`, `integrations`, `devices`, `groups`, `automations`              |
+| `GET /state`                                | `home`, `integrations`, `devices`, `groups`, `automations`, `scenes`    |
 | `GET /events`                               | Server-Sent Events: `state` once, then `change` `{type, id, value}`     |
 | `POST /actions`                             | `{actions: [{device \| group, set}]}`                                   |
 | `GET /history`                              | What happened, latest first: `?device=<id>&limit=<n>` (see below)       |
-| `GET /devices`, `/groups`, `/automations`   | A collection, or one document with `/:id`                               |
+| `GET /devices`, `/groups`, `/automations`   | A collection (also `/scenes`), or one document with `/:id`              |
 | `GET /devices/:id/hour`                     | A sensor's changes in the last hour: `{hour: [{at, reachable, state}]}` |
-| `POST`, `PATCH`, `DELETE` on the same paths | Rooms, automations, a light's name                                      |
-| `POST /integrations/:id/:action`            | `pair`, `search`, `unpair`, `scan`, `join`, `stopJoin`, `signIn`        |
+| `POST`, `PATCH`, `DELETE` on the same paths | Rooms, automations, scenes, a light's name                              |
+| `POST /scenes/:id/play`, `/scenes/:id/stop` | Shows a scene on its lights; stops one whose colours move               |
+| `POST /scenes/draft`, `/capture`, `/try`    | A scene written, taken from the lights, tried unsaved (see below)       |
+| `POST /integrations/:id/:action`            | `pair`, `search`, `unpair`, `scan`, `join`, `stopJoin`, `signIn`, …     |
 
 `set` takes `on`, `brightness` (1–100), `kelvin`, `color` (`#rrggbb`), `effect`, `speed`, `segments` and
 `transitionMs`; for a humidifier `mode` (`manual`, `auto`, `sleep`), `targetHumidity` (30–90, for the mode it is
@@ -107,8 +114,19 @@ A timer whose one action switches a light, a room or `all` off is removed once t
 other way (every one of its lights), so it cannot switch off what is switched on later. A timer that only switches
 something off and came due while the server was not running is still done, if it starts no more than an hour late.
 
+A scene is `{id, name, group, lights: [{device, set}], brightness, colors, about, dynamic, playing}`: `group` is a
+room's id or `all`; each of `lights` is one light (or a lamp's part) of it with the `set` it gets, on unless it
+says `on: false`; `brightness` (1–100) is the percent of each light's own brightness it is shown at; `colors` (up
+to five) and `about` are the palette and words it was made from. With `dynamic: {speed}` (0–100: a step a minute
+to one every three seconds) its colours move from light to light, and `playing` is true, until `stop`, another
+look or an off for one of its lights, or all of them off; nothing moves after a restart. `play` answers
+`{results}` as `/actions` does. `POST /scenes/draft` `{group, about, colors?}` has the scene writer make one and
+answers `{colors, lights}`, saving and showing nothing (503 `not_set_up` without a writer or a key);
+`POST /scenes/capture` `{group}` answers `{lights}` as they are now; `POST /scenes/try` `{lights, brightness?}`
+shows them unsaved.
+
 A device says which one it is: `model`, its make and model (`null` if unknown), and `address`, its hardware
-address.
+address. One may carry a `note`: what the scene writer should know that its capabilities do not say.
 
 The history (`data/history.db`, kept for good) holds each command with who sent it (`by`: `page`, `iPhone app`,
 `API`, an automation or a room's presence) and what it set, a change a device reported that no command here made

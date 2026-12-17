@@ -120,6 +120,25 @@ dreo.start = async (report) => {
   tell();
 };
 
+// A scene writer that needs no key: the colours given (or a sunset) shared out, a white where none can show.
+const writer = stubDriver('claude');
+writer.name = 'Claude';
+writer.write = async ({ colors, lights }) => {
+  const palette = colors.length > 0 ? colors : ['#ff5a1f', '#ffb347', '#b0308c'];
+  const none = { kelvin: null, color: null, segments: null, effect: null };
+  return {
+    colors: palette,
+    lights: lights.map(({ key, colour, segments }, n) => ({
+      ...{ ...none, light: key, on: true, brightness: colour ? 80 : 35 },
+      ...(segments > 0
+        ? { segments: Array.from({ length: segments }, (_, at) => palette[at % palette.length]) }
+        : colour
+          ? { color: palette[n % palette.length] }
+          : { kelvin: 2200 }),
+    })),
+  };
+};
+
 const lamp = await fakeLamp();
 const quiet = { info() {}, warn() {}, error() {} };
 const govee = goveeDriver({ config: {}, save() {}, log: quiet, net: lamp.net });
@@ -127,7 +146,7 @@ const govee = goveeDriver({ config: {}, save() {}, log: quiet, net: lamp.net });
 const cleanup = [() => lamp.close()];
 const { app, api, state } = await startApp(
   { after: (fn) => cleanup.unshift(fn) },
-  { lights, extraDrivers: [govee, zigbee, dreo] },
+  { lights, extraDrivers: [govee, zigbee, dreo, writer] },
 );
 await api('POST', '/integrations/govee/scan', {});
 await until(async () => (await state()).devices.some((each) => each.name === 'Floor lamp'));
@@ -144,6 +163,13 @@ await api('POST', '/automations', {
   when: { time: '23:30' },
   actions: [{ group: ids.Bedroom, set: { on: false } }],
 });
+for (const [name, group, about, dynamic] of [
+  ['Sunset', ids.Office, 'A slow sunset', { speed: 60 }],
+  ['Evening', 'all', 'Warm and low everywhere', null],
+]) {
+  const { body } = await api('POST', '/scenes/draft', { group, about });
+  await api('POST', '/scenes', { name, group, about, dynamic, ...body });
+}
 await app.listen({ port: Number(process.env.PORT ?? 8788), host: '127.0.0.1' });
 setTimeout(() => {
   sensor.state.occupied = !process.env.EMPTY;

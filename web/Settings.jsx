@@ -154,7 +154,9 @@ function Integration({ snap, integration, open }) {
         label={
           <>
             <h3>{integration.name}</h3>
-            <p className="counts">{counts.join(' · ') || 'No devices yet'}</p>
+            <p className="counts">
+              {counts.join(' · ') || (integration.id === 'claude' ? 'Writes scenes' : 'No devices yet')}
+            </p>
           </>
         }
         action={<span className={cx('status', look)}>{word}</span>}

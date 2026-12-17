@@ -145,14 +145,14 @@ export function stubDriver(id = 'zigbee') {
 }
 
 /** The server on an empty data folder with a fake bridge (and whatever other drivers a test adds). */
-export async function startApp(t, { home, extraDrivers = [], lights } = {}) {
+export async function startApp(t, { home, extraDrivers = [], lights, pace } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hueathome-'));
   const bridge = await fakeBridge(lights);
   const hue = { ip: bridge.url, username: 'test-key', bridgeId: 'TESTBRIDGE' };
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ hue, hostname: 'lights.example.org' }));
   if (home) fs.writeFileSync(path.join(dir, 'home.json'), JSON.stringify(home));
   const makeDrivers = (options) => [hueDriver(options), ...extraDrivers];
-  const starting = buildApp({ dir, level: 'silent', makeDrivers });
+  const starting = buildApp({ dir, level: 'silent', makeDrivers, pace });
   // The bridge is closed even when the app does not start, or the test would never end.
   t.after(async () => {
     await starting.then((app) => app.close()).catch(() => {});
