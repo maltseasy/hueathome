@@ -93,7 +93,7 @@ final class SheetUITests: DemoTestCase {
         app.reveal(whole)
         whole.tap()
         XCTAssertTrue(app.element(id: "close-sheet").waitForExistence(timeout: DemoHome.patience), "The whole home did not open")
-        XCTAssertTrue(app.text("All lights").exists, "The panel of `all` is titled as the page has it")
+        XCTAssertTrue(app.text("Whole home").exists, "The panel of `all` is titled as the page has it")
         XCTAssertTrue(app.text("Preset").waitForExistence(timeout: DemoHome.patience))
         XCTAssertTrue(app.buttons["Nightlight"].exists)
         app.closeSheet()

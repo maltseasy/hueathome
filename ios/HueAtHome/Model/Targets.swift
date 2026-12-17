@@ -33,7 +33,7 @@ struct ResolvedTarget: Equatable {
 }
 
 enum Targets {
-    static let allLightsName = "All lights"
+    static let allLightsName = "Whole home"
 
     /// Documents in the order a person reads them, as the page sorts them.
     static func byName<Document: Identifiable>(_ items: [Document], name: (Document) -> String) -> [Document]

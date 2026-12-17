@@ -45,8 +45,9 @@ struct ScenesBlock: View {
     }
 }
 
-/// A scene as a tile in its colours: its square button shows it on the lights (or, while its colours move, stops
-/// them), and a tap anywhere else opens it to change (`SceneTile` in web/Scenes.jsx).
+/// A scene as a tile lit by its colours, as a room's is by its lights: a pool in its corner, its square button and
+/// a bar of its palette. The button shows it on the lights (or, while its colours move, stops them), and a tap
+/// anywhere else opens it to change (`SceneTile` in web/Scenes.jsx).
 struct SceneTile: View {
     let store: LiveStore
     var model: SceneTileModel
@@ -61,9 +62,10 @@ struct SceneTile: View {
 
     var body: some View {
         let glow = model.glow
-        let ink = glow.isLit ? (glow.inkIsDark ? Theme.darkInk : Color.white) : Theme.textPrimary.color
+        let ink = Theme.textPrimary.color
         ZStack(alignment: .topLeading) {
-            GlowGround(glow: glow, ground: ground)
+            ground.color
+            if glow.isLit { GlowPool(glow: glow, level: 100) }
             Button(action: onOpen) {
                 Color.clear.contentShape(Rectangle())
             }
@@ -82,9 +84,10 @@ struct SceneTile: View {
                         .accessibilityHidden(true)
                 }
                 Spacer(minLength: 0)
-                TileWords(name: model.name, about: model.about, ink: ink, lit: glow.isLit)
+                TileWords(name: model.name, about: model.about, ink: ink)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
+                if glow.isLit { GlowBar(glow: glow, level: 100) }
             }
             .padding(Theme.s05)
         }
@@ -94,23 +97,18 @@ struct SceneTile: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: presses)
     }
 
-    /// Square, lit in the colour of the scene with the ink that reads on it, as the power button of a tile is.
+    /// Square, in the colour most of the scene is, as the power button of a tile that is on.
     private func playButton(_ glow: Glow) -> some View {
-        let solid = glow.solid.flatMap(Color.init(hex:))
-        let ink = glow.inkIsDark ? Theme.darkInk : Color.white
-        let fill: Color = glow.isLit ? ink : Theme.buttonPrimary.color
-        let mark: Color = glow.isLit ? solid ?? .white : Theme.textOnColor.color
-        return Button {
+        Button {
             presses += 1
             let stopping = moving
             let id = model.id
             $held.hold(!stopping) { stopping ? await store.stopScene(id) : await store.showScene(id) }
         } label: {
-            CarbonIcon(name: moving ? .stopFilledAlt : .playFilledAlt, size: 20)
-                .foregroundStyle(mark)
-                .frame(width: Theme.square, height: Theme.square)
-                .background(fill)
-                .contentShape(Rectangle())
+            GlowSquare(glow: glow, isOn: true) {
+                CarbonIcon(name: moving ? .stopFilledAlt : .playFilledAlt, size: 20)
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!store.canSend)
@@ -148,35 +146,11 @@ struct NewSceneTile: View {
     }
 }
 
-/// What a tile stands on: the gradient of its colours while it shows some, else the layer it is on. How several
-/// colours are drawn is `Glow.gradient`'s to say.
-struct GlowGround: View {
-    var glow: Glow
-    var ground: Token
-
-    var body: some View {
-        let colors = glow.gradient.compactMap(Color.init(hex:))
-        if colors.isEmpty {
-            ground.color
-        } else {
-            // Mixed in the eye's own space, as the page's `in oklab` does.
-            Rectangle()
-                .fill(
-                    .linearGradient(
-                        Gradient(colors: colors).colorSpace(.perceptual),
-                        startPoint: UnitPoint(x: 0, y: 0.4), endPoint: UnitPoint(x: 1, y: 0.6))
-                )
-                .accessibilityHidden(true)
-        }
-    }
-}
-
-/// A tile's name, and under it what it is, in the ink that reads on its colours.
+/// A tile's name, and under it what it is.
 struct TileWords: View {
     var name: String
     var about: String
     var ink: Color
-    var lit: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.s01) {
@@ -188,7 +162,7 @@ struct TileWords: View {
             if !about.isEmpty {
                 Text(about)
                     .type(.label01)
-                    .foregroundStyle(lit ? ink.opacity(0.78) : Theme.textSecondary.color)
+                    .foregroundStyle(Theme.textSecondary.color)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)

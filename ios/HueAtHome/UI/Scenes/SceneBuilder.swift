@@ -259,7 +259,7 @@ struct SceneBuilder: View {
     }
 }
 
-/// A light a scene may set, as a tile: in the colours the scene gives it, pale while the scene leaves it as it is.
+/// A light a scene may set, as a tile: lit by the colours the scene gives it, pale while the scene leaves it as it is.
 /// A tap sets it by hand (`.scene-looks .home-tile`).
 struct SceneLookTile: View {
     var look: SceneLook
@@ -270,13 +270,12 @@ struct SceneLookTile: View {
 
     var body: some View {
         let glow = look.glow
-        let ink =
-            glow.isLit ? (glow.inkIsDark ? Theme.darkInk : Color.white)
-            : look.place == .left ? Theme.textSecondary.color : Theme.textPrimary.color
+        let ink = look.place == .left ? Theme.textSecondary.color : Theme.textPrimary.color
         Button(action: onTap) {
             ZStack(alignment: .topLeading) {
-                GlowGround(glow: glow, ground: ground)
-                TileWords(name: look.name, about: look.about, ink: ink, lit: glow.isLit)
+                ground.color
+                if glow.isLit { GlowPool(glow: glow, level: 100) }
+                TileWords(name: look.name, about: look.about, ink: ink)
                     .padding(Theme.s05)
                 if picked {
                     Rectangle().strokeBorder(Theme.borderInteractive.color, lineWidth: 2)

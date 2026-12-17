@@ -103,7 +103,7 @@ struct AutomationsLayoutTests {
                 in: snapshot)
         }
         #expect(does(["group": "r"], ["on": true, "brightness": 60, "transitionMs": 900_000]) == "Office on · 60% · fades over 15 min")
-        #expect(does(["group": "all"], ["on": false]) == "All lights off")
+        #expect(does(["group": "all"], ["on": false]) == "Whole home off")
         #expect(does(["group": "gone"], ["on": true]) == "A removed light on")
         #expect(does(["device": "h"], ["on": true, "mode": "auto", "targetHumidity": 55]) == "Humidifier on · Auto to 55%")
         #expect(does(["device": "h"], ["on": true, "mode": "manual", "mist": 4]) == "Humidifier on · Manual · mist 4")
@@ -227,7 +227,7 @@ struct AutomationsLayoutTests {
     // ---- the form ----
 
     private let places = [
-        AutomationForm.Place(value: "group:all", label: "All lights"),
+        AutomationForm.Place(value: "group:all", label: "Whole home"),
         AutomationForm.Place(value: "group:r", label: "Bedroom"),
         AutomationForm.Place(value: "device:d", label: "Desk lamp"),
     ]
@@ -241,7 +241,7 @@ struct AutomationsLayoutTests {
 
     @Test func aNewAutomationIsNamedAfterWhatItDoesUnlessANameIsTyped() {
         var form = AutomationForm()
-        #expect(form.suggestedName(places, locale: british) == "All lights on at 07:00")
+        #expect(form.suggestedName(places, locale: british) == "Whole home on at 07:00")
         form.target = "group:r"
         form.on = false
         form.timer = true
@@ -252,7 +252,7 @@ struct AutomationsLayoutTests {
 
     @Test func aTimeEveryDaySendsNoDays() throws {
         let body = try fields(AutomationForm().body(places, locale: british))
-        #expect(body["name"] == "All lights on at 07:00")
+        #expect(body["name"] == "Whole home on at 07:00")
         #expect(body["when"] == .object(["time": "07:00"]))
         #expect(body["actions"] == .array([.object(["group": "all", "set": .object(["on": true, "brightness": 100])])]))
     }
@@ -291,7 +291,7 @@ struct AutomationsLayoutTests {
         #expect(sent == .string(String(typed.prefix(NameField.longest))))
         #expect(NameField.longest == 32 && typed.count > 32)
         form.name = "   "
-        #expect(try fields(form.body(places, locale: british))["name"] == "All lights on at 07:00")
+        #expect(try fields(form.body(places, locale: british))["name"] == "Whole home on at 07:00")
     }
 
     @Test func aNameIsCutToTheServersLimitCountedInCodePointsNotInCharacters() throws {
@@ -398,7 +398,7 @@ struct AutomationsLayoutTests {
                 .humidifier("h"),
             ],
             groups: [.room("full", "Office", ["a"]), .room("empty", "Garage", []), .room("other", "Bedroom", ["b"])])
-        #expect(AutomationForm.places(snapshot).map(\.label) == ["All lights", "Office", "Bedroom"])
+        #expect(AutomationForm.places(snapshot).map(\.label) == ["Whole home", "Office", "Bedroom"])
         #expect(AutomationForm.places(snapshot).map(\.value) == ["group:all", "group:full", "group:other"])
         // A humidifier is no light: it would be sent a brightness.
         #expect(AutomationForm.lights(snapshot).map(\.label) == ["Bedside", "Desk"])

@@ -81,14 +81,16 @@ struct SceneLayoutTests {
     }
 
     @Test func aTileGlowsInTheColoursItWasMadeFromOrElseInThoseOfItsLights() {
-        #expect(SceneLayout.glow(of: scene("a", "A", colors: ["#ff7a3d", "#2f6bff"])).colors == ["#ff7a3d", "#2f6bff"])
+        // Which colours, not their order: how a tile lays its colours out is `Glow`'s rule (GlowRuleTests).
+        let colours = { (glow: Glow) in Set(glow.colors) }
+        #expect(colours(SceneLayout.glow(of: scene("a", "A", colors: ["#ff7a3d", "#2f6bff"]))) == ["#ff7a3d", "#2f6bff"])
         let lights = [
             LightScene.Light(device: "1", set: ["color": "#ff0000"]),
             LightScene.Light(device: "2", set: ["on": false, "color": "#00ff00"]),
             LightScene.Light(device: "3", set: ["segments": ["#0000ff", "#ffffff", "#0000ff"]]),
         ]
         // Off is no colour, a ring gives each of its own, and one colour is named once.
-        #expect(SceneLayout.glow(of: scene("a", "A", lights: lights)).colors == ["#ff0000", "#0000ff", "#ffffff"])
+        #expect(colours(SceneLayout.glow(of: scene("a", "A", lights: lights))) == ["#ff0000", "#0000ff", "#ffffff"])
         #expect(!SceneLayout.glow(of: scene("a", "A")).isLit)
     }
 

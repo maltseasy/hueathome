@@ -85,10 +85,13 @@ extension View {
 }
 
 /// What a device or a connection is doing: a small square of its colour and the words (`.status`), or the
-/// words alone in the quieter colour.
+/// words alone in the quieter colour. A device's square has a faint line about it, since its light may be a pale
+/// white on a white page (`.doing.status` on the page).
 struct StateLabel: View {
     var text: String
     var mark: Mark
+    /// A connection's square has none.
+    var edged = true
 
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -97,7 +100,9 @@ struct StateLabel: View {
         let large = textSize.isAccessibilitySize
         HStack(spacing: Theme.s03) {
             if let dot {
-                Rectangle().fill(dot).frame(width: 8, height: 8).accessibilityHidden(true)
+                Rectangle().fill(dot).frame(width: 8, height: 8)
+                    .overlay { if edged { Rectangle().strokeBorder(Theme.darkInk.opacity(0.35), lineWidth: 1) } }
+                    .accessibilityHidden(true)
             }
             Text(text)
                 .type(.bodyCompact01)

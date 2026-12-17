@@ -195,7 +195,7 @@ struct SheetLayoutTests {
         let lamp = Device.light("a", name: "Desk")
         #expect(try sheet(.device("a"), [lamp]).switchOff?.name == "Desk off")
         #expect(try sheet(.group("r"), [lamp], [.room("r", "Office", ["a"])]).switchOff?.name == "Office off")
-        #expect(try sheet(.all, [lamp]).switchOff?.name == "All lights off")
+        #expect(try sheet(.all, [lamp]).switchOff?.name == "Whole home off")
         #expect(try sheet(.device("a"), [.light("a", on: false)]).switchOff == nil)
         #expect(try sheet(.device("a"), [.light("a", reachable: false)]).switchOff == nil)
         var nightLight = Device.sensor("s")
@@ -407,7 +407,7 @@ struct SheetLayoutTests {
 
     @Test func everyLightHasNoRoomSettingsNoPresenceAndNothingToRemove() throws {
         let model = try sheet(.all, [.light("a"), .light("b", on: false), .sensor("s")], [.room("r", "Office", ["a", "s"])])
-        #expect(model.title == "All lights" && model.about == "1 of 2 on")
+        #expect(model.title == "Whole home" && model.about == "1 of 2 on")
         #expect(model.room == nil && model.presence == nil && model.removal == nil && model.device == nil)
     }
 }

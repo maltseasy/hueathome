@@ -99,7 +99,7 @@ struct TargetsTests {
         let snapshot = Snapshot(devices: [.light("lamp", name: "Lamp"), part, .plug("p", on: true), .light("b", name: "Bulb")])
         let target = try #require(Targets.resolve(.all, in: snapshot))
         #expect(target.members.map(\.id) == ["b", "lamp"])
-        #expect(target.name == "All lights")
+        #expect(target.name == "Whole home")
     }
 
     @Test func aGroupOrDeviceThatIsGoneResolvesToNothing() {

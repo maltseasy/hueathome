@@ -3,8 +3,8 @@ import UIKit
 
 /// IBM Carbon as the page uses it (web/styles.css and the Carbon themes under it): its g10 theme by day and
 /// g100 by night, IBM Plex Sans, its spacing and type. Views take colours, type and spacing from here, never
-/// raw values. Two things are the owner's, as on the page: every corner is square, and a tile glows in the
-/// colours of its lights.
+/// raw values. Two things are the owner's, as on the page: every corner is square, and a tile that is on is lit by
+/// the colours of its lights, as light on a neutral tile, never as a fill.
 enum Theme {
     // ---- colours: g10 by day, g100 by night (Carbon's token names) ----
 
@@ -101,6 +101,8 @@ enum Theme {
     static let square = s09
     /// The bar along a tile's foot that says how bright it is.
     static let barHeight = s02
+    /// The same bar while it is lit in colours, which have a line about them.
+    static let litBarHeight: CGFloat = 6
     /// A button, a field and a choice's tile: large (48), the default (40), small (32).
     static let large = s09
     /// The least a finger needs: Carbon's large size.

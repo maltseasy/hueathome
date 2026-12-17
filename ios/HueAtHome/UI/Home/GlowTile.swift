@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// A light, a humidifier or a room as one tile that glows in its lights' colours while on, with a bar for how
-/// bright it is (`Tile` in web/Tile.jsx). Its square button is power, a drag sideways across it dims it (up and
-/// down still scrolls), and a tap anywhere else opens it.
+/// A light, a humidifier or a room as one tile, with a bar for how bright it is (`Tile` in web/Tile.jsx). While it
+/// is on it is lit by its lights, as light on Carbon's layer and never as a fill: a pool of their colours in its
+/// top right corner, its power square in their colour and the bar under its name in each by its share
+/// (`GlowPool`, `GlowSquare`, `GlowBar`). Its square button is power, a drag sideways across it dims it (up and down still scrolls), and a
+/// tap anywhere else opens it.
 struct GlowTile: View {
     let store: LiveStore
     var tile: TileModel
@@ -25,17 +27,16 @@ struct GlowTile: View {
         let glow = tile.glow
         let level = tile.level
         // One that does not answer is the same tile, greyed.
-        let ink =
-            tile.away
-            ? Theme.textDisabled.color : glow.isLit ? (glow.inkIsDark ? Theme.darkInk : Color.white) : Theme.textPrimary.color
+        let ink = tile.away ? Theme.textDisabled.color : Theme.textPrimary.color
         ZStack(alignment: .topLeading) {
-            fill(glow)
+            ground.color
+            if glow.isLit { GlowPool(glow: glow, level: level) }
             touchArea
             VStack(alignment: .leading, spacing: Theme.s03) {
                 top(glow, ink: ink)
                 Spacer(minLength: 0)
-                words(glow, ink: ink)
-                if tile.dims { bar(glow, level: level, ink: ink) }
+                words(ink: ink)
+                if tile.dims { GlowBar(glow: glow, level: level, animated: dragFrom == nil) }
             }
             .padding(Theme.s05)
             if pressed { Theme.backgroundSelected.color.allowsHitTesting(false).accessibilityHidden(true) }
@@ -50,28 +51,11 @@ struct GlowTile: View {
         .accessibilityElement(children: .contain)
     }
 
-    // ---- what it is made of ----
-
-    /// Carbon's layer while off; while on, its lights' colours in a gradient, which the owner asked for.
-    @ViewBuilder private func fill(_ glow: Glow) -> some View {
-        let colors = glow.gradient.compactMap(Color.init(hex:))
-        if colors.isEmpty {
-            ground.color
-        } else {
-            // Mixed in the eye's own space, as the page's `in oklab` does.
-            Rectangle()
-                .fill(
-                    .linearGradient(
-                        Gradient(colors: colors).colorSpace(.perceptual),
-                        startPoint: UnitPoint(x: 0, y: 0.4), endPoint: UnitPoint(x: 1, y: 0.6))
-                )
-                .accessibilityHidden(true)
-        }
-    }
+    // ---- what it shows ----
 
     private func top(_ glow: Glow, ink: Color) -> some View {
         HStack(alignment: .top) {
-            PowerButton(name: tile.name, isOn: tile.isOn, glow: glow, onGlow: glow.isLit, enabled: !tile.away) { on in
+            PowerButton(name: tile.name, isOn: tile.isOn, glow: glow, enabled: !tile.away) { on in
                 store.set(["on": .bool(on)], on: tile.ref)
             }
             Spacer(minLength: 0)
@@ -85,7 +69,7 @@ struct GlowTile: View {
     }
 
     /// Words only: a touch on them is the tile's, which is behind, and so is what is spoken of them.
-    private func words(_ glow: Glow, ink: Color) -> some View {
+    private func words(ink: Color) -> some View {
         VStack(alignment: .leading, spacing: Theme.s01) {
             Text(tile.name)
                 .type(tile.big ? .heading03 : .headingCompact02)
@@ -97,7 +81,7 @@ struct GlowTile: View {
                 // all the line says, and shrinks a little before the time would break in two.
                 Text(tile.about)
                     .type(tile.big ? .bodyCompact01 : .label01)
-                    .foregroundStyle(tile.away ? ink : glow.isLit ? ink.opacity(0.78) : Theme.textSecondary.color)
+                    .foregroundStyle(tile.away ? ink : Theme.textSecondary.color)
                     .lineLimit(tile.timed ? (tile.big ? nil : 2) : 1)
                     .minimumScaleFactor(tile.timed && !tile.big ? 0.7 : 1)
                     .multilineTextAlignment(.leading)
@@ -105,23 +89,6 @@ struct GlowTile: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    /// How bright it is: a track under the name, filled up to the level.
-    private func bar(_ glow: Glow, level: Int, ink: Color) -> some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Rectangle().fill(glow.isLit ? ink.opacity(0.22) : Theme.borderSubtle.color)
-                Rectangle()
-                    .fill(glow.isLit ? ink : Theme.borderInteractive.color)
-                    .frame(width: geometry.size.width * CGFloat(level) / 100)
-                    .animation(dragFrom == nil && !reduceMotion ? .easeInOut(duration: 0.2) : nil, value: level)
-            }
-        }
-        .frame(height: Theme.barHeight)
-        .padding(.top, Theme.s02)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
