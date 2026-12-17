@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import os
 
 /// Sends the reports of `ReportBook` to the server in a background URL session, which the system carries on when
@@ -9,6 +10,13 @@ import os
 /// A background session takes uploads from a file, so each report's body is written to one and removed when its
 /// upload ends. The reports carry no place. Forgetting home has no body, and a body of any kind would make the
 /// server refuse it, so that one goes as a download whose answer is thrown away.
+///
+/// The system starts what the app gives a background session at its own discretion when the app is in the
+/// background, whatever `isDiscretionary` says: Apple's page for it reads "For transfers started while your app is
+/// in the background, the system always starts transfers at its discretion—in other words, the system assumes this
+/// property is `true` and ignores any value you specified." A report is made just there, when iOS wakes the app for
+/// a crossing, so it is also tried at once on a plain session (`attempt`), and the upload is the one that stands
+/// when that gets no answer.
 @MainActor
 final class LocationReporter: NSObject, @preconcurrency URLSessionDownloadDelegate {
     /// The session's name: the system hands it back when it starts the app for the session's events.
@@ -25,9 +33,20 @@ final class LocationReporter: NSObject, @preconcurrency URLSessionDownloadDelega
         configuration.isDiscretionary = false
         return URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
     }()
-    /// What the system said of the events it started the app for.
+    /// For a try at once: no background, no waiting for a network, and the whole request within ten seconds, which
+    /// is about what an app woken for a crossing has before it sleeps again.
+    private let immediate: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.waitsForConnectivity = false
+        configuration.timeoutIntervalForRequest = 10
+        configuration.timeoutIntervalForResource = 10
+        return URLSession(configuration: configuration)
+    }()
+    /// What the system said of the events it started the app for: done before anyone asked, or who is asking.
     private var eventsDone = false
-    private var waiting: CheckedContinuation<Void, Never>?
+    private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    /// The reports with an upload that has not ended: one report is one upload at a time.
+    private var live: Set<String> = []
 
     /// Opens the session: the system's events for uploads that ended while the app was away arrive only once it is.
     func start() { _ = session }
@@ -35,13 +54,14 @@ final class LocationReporter: NSObject, @preconcurrency URLSessionDownloadDelega
     private static var folder: URL { URL.cachesDirectory.appending(path: "location-reports", directoryHint: .isDirectory) }
     private static func file(_ id: String) -> URL { folder.appending(path: id + ".json", directoryHint: .notDirectory) }
 
-    /// The reports that are being uploaded, or waiting to be.
+    /// The reports that are being uploaded, or waiting to be: a cancelled upload that has not yet said so is not.
     func queued() async -> [String] {
-        await session.allTasks.compactMap(\.taskDescription)
+        await session.allTasks.filter { $0.state == .running || $0.state == .suspended }.compactMap(\.taskDescription)
     }
 
     /// Starts the upload of one report, the first try after `delay`.
     func send(_ report: LocationReport, to address: ServerAddress, after delay: TimeInterval = 0) {
+        guard !live.contains(report.id) else { return }
         let (request, body) = report.request(to: address)
         let task: URLSessionTask
         if report.event == nil {
@@ -57,21 +77,57 @@ final class LocationReporter: NSObject, @preconcurrency URLSessionDownloadDelega
             }
             task = session.uploadTask(with: request, fromFile: Self.file(report.id))
         }
-        eventsDone = false
+        live.insert(report.id)
         task.taskDescription = report.id
         // The system waits for it with the app asleep.
         if delay > 0 { task.earliestBeginDate = Date(timeIntervalSinceNow: delay) }
         task.resume()
     }
 
+    /// Sends one report now on a plain session, holding the app awake for it if it is going to sleep, and says what
+    /// came of it: `.retry` for no answer, which leaves it to the upload the system holds.
+    func attempt(_ report: LocationReport, to address: ServerAddress) async -> Delivery {
+        let (request, body) = report.request(to: address)
+        let claim = Claim()
+        defer { claim.end() }
+        do {
+            let response =
+                report.event == nil
+                ? try await immediate.data(for: request).1
+                : try await immediate.upload(for: request, from: body).1
+            let delivery = Delivery(status: (response as? HTTPURLResponse)?.statusCode)
+            log.info("A report was sent at once: \(String(describing: delivery), privacy: .public), \(report.id, privacy: .public)")
+            return delivery
+        } catch {
+            log.info("A report could not be sent at once: \(report.id, privacy: .public)")
+            return .retry
+        }
+    }
+
+    /// Stops the upload the system holds for a report that has been delivered another way, and removes its file.
+    func cancel(_ id: String) async {
+        for task in await session.allTasks where task.taskDescription == id { task.cancel() }
+        try? FileManager.default.removeItem(at: Self.file(id))
+    }
+
     /// Returns once the system has handed over all it started the app for: the caller of a background task holds
-    /// the app awake until then.
+    /// the app awake until then. Any number may ask at once; each is let go when the system is done, or when its
+    /// task is cancelled.
     func drained() async {
         if eventsDone {
             eventsDone = false
             return
         }
-        await withCheckedContinuation { waiting = $0 }
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { waiters[id] = $0 }
+        } onCancel: {
+            Task { @MainActor in self.release(id) }
+        }
+    }
+
+    private func release(_ id: UUID) {
+        waiters.removeValue(forKey: id)?.resume()
     }
 
     // ---- URLSessionDownloadDelegate ----
@@ -83,6 +139,7 @@ final class LocationReporter: NSObject, @preconcurrency URLSessionDownloadDelega
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
         guard let id = task.taskDescription else { return }
+        live.remove(id)
         try? FileManager.default.removeItem(at: Self.file(id))
         if (error as? URLError)?.code == .cancelled { return }
         let status = (task.response as? HTTPURLResponse)?.statusCode
@@ -92,11 +149,29 @@ final class LocationReporter: NSObject, @preconcurrency URLSessionDownloadDelega
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-        if let waiting {
-            self.waiting = nil
-            waiting.resume()
-        } else {
+        if waiters.isEmpty {
             eventsDone = true
+        } else {
+            for id in Array(waiters.keys) { release(id) }
         }
+    }
+}
+
+/// The time iOS gives an app that is going to sleep to finish what it began: taken before a request, ended after
+/// it, and ended too when iOS says the time is up. Ending twice is harmless here.
+@MainActor
+private final class Claim {
+    private var identifier = UIBackgroundTaskIdentifier.invalid
+
+    init() {
+        identifier = UIApplication.shared.beginBackgroundTask(withName: "Tell the server where the phone is") { [self] in
+            end()
+        }
+    }
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
     }
 }

@@ -10,7 +10,7 @@ struct LocationRule: Equatable, Identifiable {
     var word: String
     /// "Leaving home": its name, as the server has it.
     var name: String
-    /// What it does, as the Automations rows say it: "All lights off".
+    /// What it does, as the Automations rows say it: the whole home's name, then "off" or "on".
     var does: String
     var enabled: Bool
     /// "Last ran 14:02", "Has not run yet", "Paused", or what to do while there is none.

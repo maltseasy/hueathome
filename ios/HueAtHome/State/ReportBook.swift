@@ -114,6 +114,25 @@ struct ReportBook: Codable, Equatable {
         failures = 0
     }
 
+    /// What to hand to the upload session now: the oldest report that waits, unless the session holds it already.
+    /// Asked of the book as it is at that moment, after the session has said what it holds: what was oldest while
+    /// it was being asked may be done with by now, and then it is the next that goes.
+    func toQueue(given queued: [String]) -> LocationReport? {
+        next.flatMap { queued.contains($0.id) ? nil : $0 }
+    }
+
+    /// A try made at once, besides the upload the system holds, has ended. Returns whether that upload is to be
+    /// cancelled: the server answered, so the report is done with, delivered or refused. A try that got no answer
+    /// changes nothing and leaves the upload to its own retries.
+    ///
+    /// Both may get through (the upload at the same moment as the try): the server takes a report twice and answers
+    /// "old" or "same" and changes nothing, so nothing here keeps them apart.
+    mutating func settle(_ id: String, _ delivery: Delivery) -> Bool {
+        guard delivery.finished else { return false }
+        finish(id)
+        return true
+    }
+
     /// The first report did not get there: how long to leave it before trying again.
     mutating func fail(_ id: String) -> TimeInterval {
         guard pending.first?.id == id else { return Self.backoff[0] }

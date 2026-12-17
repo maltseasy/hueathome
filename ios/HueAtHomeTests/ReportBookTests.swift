@@ -121,6 +121,64 @@ struct ReportBookTests {
         #expect(book.fail(book.pending[0].id) == 30)
     }
 
+    // A try made at once besides the queued upload: what its answer does to the book and to that upload.
+
+    @Test(arguments: [Delivery.delivered, Delivery.refused])
+    func aTryAtOnceThatTheServerAnsweredEndsTheReportAndTheQueuedUpload(answer: Delivery) {
+        var book = watching()
+        book.read(.outside, at: moment(0))
+        book.read(.inside, at: moment(60))
+        let (first, second) = (book.pending[0], book.pending[1])
+        let cancel = book.settle(first.id, answer)
+        #expect(cancel)
+        #expect(book.next == second)
+    }
+
+    @Test func aTryAtOnceThatGotNoAnswerLeavesTheBookAndTheQueuedUploadAlone() {
+        var book = watching()
+        book.read(.outside, at: moment(0))
+        let before = book
+        let cancel = book.settle(book.pending[0].id, .retry)
+        #expect(!cancel)
+        #expect(book == before)
+    }
+
+    @Test func aTryAtOnceThatEndsAfterTheUploadDidTakesNothingMoreOffTheBook() {
+        var book = watching()
+        book.read(.outside, at: moment(0))
+        book.read(.inside, at: moment(60))
+        let (first, second) = (book.pending[0], book.pending[1])
+        // The queued upload got through first, and the next report is the head.
+        book.finish(first.id)
+        let cancel = book.settle(first.id, .delivered)
+        #expect(cancel, "Cancelling an upload that has ended is harmless")
+        #expect(book.next == second)
+        #expect(book.pending.count == 1)
+    }
+
+    // What goes to the upload session, asked of the book after the session has said what it holds.
+
+    @Test func theOldestReportGoesToTheSessionUnlessItHoldsItAlready() {
+        var book = watching()
+        book.read(.outside, at: moment(0))
+        let first = book.pending[0]
+        #expect(book.toQueue(given: []) == first)
+        #expect(book.toQueue(given: [first.id]) == nil)
+        #expect(book.toQueue(given: ["another"]) == first)
+        #expect(ReportBook().toQueue(given: []) == nil)
+    }
+
+    @Test func aReportDeliveredWhileTheSessionWasBeingAskedIsNotSentAgainAndTheNextGoes() {
+        var book = watching()
+        book.read(.outside, at: moment(0))
+        book.read(.inside, at: moment(60))
+        let (first, second) = (book.pending[0], book.pending[1])
+        // The session said it holds the first; while it answered, the first was delivered.
+        let said = [first.id]
+        book.finish(first.id)
+        #expect(book.toQueue(given: said) == second)
+    }
+
     @Test func theMostThatWaitIsBoundedAndTheOldestGoFirst() {
         var book = watching()
         for step in 0..<(ReportBook.capacity + 5) {
