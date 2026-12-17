@@ -171,6 +171,10 @@ export function registerApi(app, { home, automations, scenes, webDir, hostname }
 
   // The owner's phone has left home or come back: what waits for that runs, if it is a change and is news.
   app.post(`${API}/location`, (req) => automations.located(Located.parse(req.body)));
+  app.delete(`${API}/location`, (_req, reply) => {
+    automations.unlocated(); // the app has forgotten its home
+    return reply.code(204).send();
+  });
 
   // A scene: written from a few words or taken from the lights as they are (nothing is saved or shown),
   // tried on the lights unsaved, shown, stopped.

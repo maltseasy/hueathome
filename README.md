@@ -91,7 +91,7 @@ The page uses `/api/v1`, and so can anything else on the network.
 | Request                                     | What it does                                                            |
 | ------------------------------------------- | ----------------------------------------------------------------------- |
 | `GET /state`                                | `home`, `integrations`, `devices`, `groups`, `automations`, `scenes`    |
-| `POST /location`                            | A phone says its owner left home or came back (see below)               |
+| `POST /location`, `DELETE /location`        | A phone says its owner left home or came back; or forgets (see below)   |
 | `GET /events`                               | Server-Sent Events: `state` once, then `change` `{type, id, value}`     |
 | `POST /actions`                             | `{actions: [{device \| group, set}]}`                                   |
 | `GET /history`                              | What happened, latest first: `?device=<id>&limit=<n>` (see below)       |
@@ -121,7 +121,7 @@ were, if so. Only a change runs them. The first report ever (`"first"`), one tha
 snapshot gives as `home.location`: `{event, at}`, or `null` before any report; a `change` event of type `home`,
 without an `id`, carries the new `home`. A report not newer than the last one taken is left out (`"old"`), and an
 `at` in the future is taken as now. So a report the phone could not send until it was back in reach switches
-nothing.
+nothing. Leaving runs what waits for it two minutes after `at`, and an arrival taken within that takes it back (`"back"`): a phone at the edge of its fence switches nothing off and nothing on. `DELETE /location` (204) forgets where the owner is, for an app that no longer has a home saved; the next report is a first one again.
 
 A timer whose one action switches a light, a room or `all` off is removed once that has been switched off some
 other way (every one of its lights), so it cannot switch off what is switched on later. A timer that only switches

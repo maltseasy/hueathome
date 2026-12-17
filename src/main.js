@@ -24,7 +24,7 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
  * (the bridge's key, the lamps, the scene writer's key). Zigbee is there with the address of the MQTT broker that Zigbee2MQTT
  * talks to. Tests pass their own drivers.
  */
-export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers, pace }) {
+export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers, pace, leftMs }) {
   fs.mkdirSync(dir, { recursive: true });
   fs.chmodSync(dir, 0o700); // config.json holds keys
   // Open event streams must not hold up a restart.
@@ -49,7 +49,7 @@ export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers, pace
     log: app.log,
     version,
   });
-  const automations = createAutomations({ home, log: app.log });
+  const automations = createAutomations({ home, log: app.log, leftMs });
   // The scene writer is the connection that can write one: Claude, or what a test puts in its place.
   const writer = drivers.find((driver) => driver.write);
   const scenes = createScenes({ home, writer, pace });

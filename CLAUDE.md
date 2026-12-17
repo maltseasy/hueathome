@@ -106,7 +106,8 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   app holds the home location and its geofence (the coordinates never reach the server) and reports each
   crossing to `POST /location` with when it happened; `automations.js` (`located`) runs what waits for it only
   when that is a change and is news: the first report, a repeated one and a late one (over ten minutes) only
-  set `home.location`, an older one is left out. One phone is one owner: a second phone would need its own
+  set `home.location`, an older one is left out. Leaving waits two minutes before it switches anything, and an arrival
+  within that takes it back: a phone at the edge of its fence must not put the lights out, nor on again. One phone is one owner: a second phone would need its own
   state before "the last one out" could mean anything.
 - **Validate at the edge** with the zod schemas in `api.js`; drivers may assume a change is valid.
 - **Errors:** `fail(status, code, message)` for anything expected, with a message a person can act on.

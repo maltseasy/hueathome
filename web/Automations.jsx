@@ -219,7 +219,7 @@ function Form({ snap, automation, opened, onClose, from }) {
           {crossing ? (
             <p className="helper">
               Runs when the iPhone app says you {crossing === 'leave' ? 'have left home' : 'are back home'}.
-              Home is the place saved in the app's Settings.
+              Home is the place saved in the iPhone app.
             </p>
           ) : timer ? (
             <Choice
