@@ -232,7 +232,7 @@ private struct ConnectionList: View {
                     .foregroundStyle(Theme.textSecondary.color)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            StateLabel(text: model.word, mark: model.mark)
+            StateLabel(text: model.word, mark: model.mark, edged: false)
                 .padding(.top, Theme.s01)
         }
         .padding(Theme.s05)
