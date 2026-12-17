@@ -62,7 +62,9 @@ export function dreoDriver({ config, save, log, login = DreoClient.login, refres
         on: raw.poweron === true,
         mode: MODES[raw.mode] ?? null,
         targetHumidity: raw.mode === 2 ? raw.rhsleeplevel : raw.rhautolevel,
-        mist: raw.foglevel,
+        // Outside Manual the humidifier turns its own mist up and down every half minute: no state to show,
+        // and nothing for the history.
+        mist: MODES[raw.mode] === 'manual' ? raw.foglevel : null,
         humidity: raw.rh,
         tankEmpty: raw.wrong === 1,
       },

@@ -41,7 +41,7 @@ test("a humidifier's mode and target go out under Dreo's own keys, and the passw
     on: false,
     mode: 'auto',
     targetHumidity: 45,
-    mist: 2,
+    mist: null, // outside Manual the humidifier sets its own mist all the time: that is no state of ours
     humidity: 38,
     tankEmpty: false,
   });
