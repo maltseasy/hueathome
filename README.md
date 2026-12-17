@@ -104,7 +104,8 @@ The page uses `/api/v1`, and so can anything else on the network.
 
 `set` takes `on`, `brightness` (1–100), `kelvin`, `color` (`#rrggbb`), `effect`, `speed`, `segments` and
 `transitionMs`; for a humidifier `mode` (`manual`, `auto`, `sleep`), `targetHumidity` (30–90, for the mode it is
-in, Auto or Sleep) and `mist` (1–6, in Manual). `segments` is a colour for each segment, for a light with a `colors` capability of that
+in, Auto or Sleep) and `mist` (1–6, in Manual; its state gives `mist` only then, `null` otherwise, when the
+humidifier sets its own). `segments` is a colour for each segment, for a light with a `colors` capability of that
 `count` (the floor lamp's ring: 8, from the one facing the room, clockwise seen from above); `null` in its
 state while it shows one colour. A group is a room's id, or `all`. Changing a light that is
 off answers 409 unless the change says `on`; in a group such lights are left alone. Turning on or saving a timer

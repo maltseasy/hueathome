@@ -134,6 +134,10 @@ body {
 .status.error {
   --colour: #{$support-error};
 }
+// A light's own colour may be a pale white: a faint line keeps its dot on a white page.
+.doing.status::before {
+  box-shadow: inset 0 0 0 1px rgba(22, 22, 22, 0.35);
+}
 
 // A choice of a few: every option in view as a tile, one tap each (`Choice`).
 .choice .cds--tile-group > div,
