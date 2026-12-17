@@ -27,6 +27,8 @@ final class SheetUITests: DemoTestCase {
         if app.buttons["Colour"].exists { app.buttons["Colour"].tap() }
         let field = app.control("Desk lamp colour")
         XCTAssertTrue(field.waitForExistence(timeout: DemoHome.patience))
+        // Under the presets now: scrolled into full view, where a drag across it lands.
+        app.reveal(field)
 
         // Across to the right and up: yellow, vivid.
         field.drag(from: CGVector(dx: 0.5, dy: 0.5), to: CGVector(dx: 0.17, dy: 0.2))
@@ -68,6 +70,33 @@ final class SheetUITests: DemoTestCase {
 
         bar.drag(from: CGVector(dx: 0.7, dy: 0.5), to: CGVector(dx: 0.03, dy: 0.5))
         bar.waitForValue("warm") { (2000...2400).contains($0.kelvin ?? 0) }
+    }
+
+    /// One tap sets a white and how bright it is, and marks the preset the light then shows.
+    @MainActor
+    func testAPresetSetsAWhiteAndHowBrightAndTheWholeHomesPanelOffersThemToo() {
+        let app = DemoHome.launch()
+        open("Bedside left", room: "Bedroom", in: app)
+        let relax = app.buttons["Relax"]
+        app.reveal(relax)
+        relax.tap()
+        DemoHome.waitUntil("a Relax white at 56 %") {
+            let state = DemoHome.state(of: "Bedside left")
+            return state?["brightness"] as? Int == 56 && abs((state?["kelvin"] as? Int ?? 0) - 2200) <= 60
+        }
+        XCTAssertTrue(relax.isSelected, "The preset it shows is marked")
+        XCTAssertFalse(app.buttons["Daylight"].isSelected)
+        app.closeSheet()
+
+        // The whole home's panel has them too, under its brightness.
+        let whole = app.tile("Whole home")
+        app.reveal(whole)
+        whole.tap()
+        XCTAssertTrue(app.element(id: "close-sheet").waitForExistence(timeout: DemoHome.patience), "The whole home did not open")
+        XCTAssertTrue(app.text("All lights").exists, "The panel of `all` is titled as the page has it")
+        XCTAssertTrue(app.text("Preset").waitForExistence(timeout: DemoHome.patience))
+        XCTAssertTrue(app.buttons["Nightlight"].exists)
+        app.closeSheet()
     }
 
     // ---- a lamp with parts ----

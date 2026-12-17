@@ -26,6 +26,8 @@ struct ControlsModel: Identifiable, Equatable {
     var brightness: NumberField?
     /// A white to pick, in steps of 50 K.
     var warmth: NumberField?
+    /// The preset the light shows now, among those a white offers; nil while it shows none.
+    var preset: String?
     var canColor: Bool
     /// Which pane shows first: White when the light shows a white, or can show nothing else.
     var opensOnWhite: Bool
@@ -115,9 +117,38 @@ struct AboutRow: Equatable, Identifiable {
     var id: String { label }
 }
 
+/// A white for a purpose, one tap each, by the names Hue gives them: a white and how bright (`PRESETS` in
+/// web/LightSheet.jsx).
+struct WhitePreset: Equatable {
+    var name: String
+    var kelvin: Int
+    var brightness: Int
+}
+
 enum SheetLayout {
     /// A white is picked in steps a finger can hit (`step` in web/LightSheet.jsx).
     static let kelvinStep = 50
+    /// What a white's panel offers under its brightness, in the page's order (`PRESETS` in web/LightSheet.jsx).
+    static let presets = [
+        WhitePreset(name: "Daylight", kelvin: 6500, brightness: 100),
+        WhitePreset(name: "Cool bright", kelvin: 4000, brightness: 100),
+        WhitePreset(name: "Bright", kelvin: 2700, brightness: 100),
+        WhitePreset(name: "Concentrate", kelvin: 4300, brightness: 100),
+        WhitePreset(name: "Read", kelvin: 2900, brightness: 100),
+        WhitePreset(name: "Relax", kelvin: 2200, brightness: 56),
+        WhitePreset(name: "Dimmed", kelvin: 2700, brightness: 30),
+        WhitePreset(name: "Nightlight", kelvin: 2000, brightness: 1),
+    ]
+
+    /// The preset the light shows now: its brightness, and the white nearest it can show (`Presets` in
+    /// web/LightSheet.jsx). Both whites are held to what the light can show, so that a preset asked for beyond its
+    /// range shows as chosen while the light is still being told, too.
+    static func shownPreset(brightness: Int?, kelvin: Int?, in range: ClosedRange<Int>) -> String? {
+        guard let brightness, let kelvin else { return nil }
+        let held = { (white: Int) in min(range.upperBound, max(range.lowerBound, white)) }
+        return presets.first { $0.brightness == brightness && abs(held(kelvin) - held($0.kelvin)) <= 60 }?.name
+    }
+
     /// The page's swatches, by name (`SWATCHES` in web/LightSheet.jsx).
     static let swatches: [(name: String, hex: String)] = [
         ("Red", "#ff3b30"), ("Orange", "#ff9500"), ("Yellow", "#ffcc00"), ("Green", "#34c759"),
@@ -284,6 +315,8 @@ enum SheetLayout {
         let canColor = capabilities["color"].isWritable
         let kelvin = capabilities["kelvin"]
         let colors = state.segments ?? []
+        let warmth = kelvin.isWritable
+            ? number("kelvin", kelvin, value: state.kelvin, step: kelvinStep, fallback: 2000...6500) : nil
         let count = capabilities["segments"].isWritable ? Int(capabilities["segments"]?.count ?? 0) : 0
         let ring = count == 0 ? [] : colors.count == count ? colors : Array(repeating: state.color ?? "#ffffff", count: count)
         return ControlsModel(
@@ -294,8 +327,8 @@ enum SheetLayout {
             glow: Glow(target.device.map { [$0] } ?? target.members),
             brightness: capabilities["brightness"].isWritable
                 ? number("brightness", capabilities["brightness"], value: state.brightness, fallback: 1...100) : nil,
-            warmth: kelvin.isWritable
-                ? number("kelvin", kelvin, value: state.kelvin, step: kelvinStep, fallback: 2000...6500) : nil,
+            warmth: warmth,
+            preset: warmth.flatMap { shownPreset(brightness: state.brightness, kelvin: state.kelvin, in: $0.range) },
             canColor: canColor,
             opensOnWhite: state.kelvin != nil || !canColor,
             color: state.color ?? "#ffffff",

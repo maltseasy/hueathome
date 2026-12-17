@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Home: a block per room, and in it one tile for the room with a line for each of its sensors and humidifiers
-/// (web/Home.jsx).
+/// Home: a tile for the whole home, then a block per room, and in it one tile for the room with a line for each of
+/// its sensors and humidifiers (web/Home.jsx).
 struct HomeScreen: View {
     let store: LiveStore
     /// The way back to the question of where the server is, while it has never answered.
@@ -19,7 +19,7 @@ struct HomeScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.s07) {
                 VStack(alignment: .leading, spacing: 0) {
-                    header(model)
+                    PageTitle(text: "Home")
                     installNotice
                 }
                 if let model {
@@ -86,41 +86,6 @@ struct HomeScreen: View {
         .padding(.top, Theme.s09)
     }
 
-    /// The title, and at its right what acts on the whole home: the summary, which opens every light, and the
-    /// button that switches them all.
-    private func header(_ model: HomeModel?) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: Theme.s05) {
-                PageTitle(text: "Home")
-                Spacer(minLength: 0)
-                actions(model)
-            }
-            VStack(alignment: .leading, spacing: Theme.s05) {
-                PageTitle(text: "Home")
-                actions(model)
-            }
-        }
-    }
-
-    @ViewBuilder private func actions(_ model: HomeModel?) -> some View {
-        if let model, model.hasLights {
-            HStack(spacing: Theme.s03) {
-                Button(model.summary) { open(.all) }
-                    .buttonStyle(.carbon(.ghost))
-                    .accessibilityIdentifier("home-summary")
-                    .accessibilityHint("Opens every light")
-                Button(model.allOn ? "All off" : "All on") {
-                    store.set(["on": .bool(!model.allOn)], on: .all)
-                }
-                .buttonStyle(.carbon(model.allOn ? .secondary : .primary, icon: .power))
-                .disabled(!store.canSend)
-                .accessibilityLabel("All lights power")
-                .accessibilityValue(model.allOn ? "On" : "Off")
-                .accessibilityIdentifier("power-All lights")
-            }
-        }
-    }
-
     @ViewBuilder private func content(_ model: HomeModel) -> some View {
         if let empty = model.empty {
             VStack(spacing: Theme.s05) {
@@ -134,7 +99,12 @@ struct HomeScreen: View {
             .frame(maxWidth: .infinity)
             .padding(.top, Theme.s09)
         }
-        // Dimmed while a tap would send nothing: what is shown may be out of date.
+        // The whole home first, as one tile like a room's. Dimmed, as the rooms are, while a tap would send nothing:
+        // what is shown may be out of date.
+        if let whole = model.whole {
+            WholeHomeBlock(store: store, tile: whole, picked: picked == .all, open: open.callAsFunction)
+                .opacity(store.canSend ? 1 : 0.5)
+        }
         ForEach(model.rooms) { room in
             RoomBlock(store: store, model: room, picked: picked, open: open.callAsFunction)
                 .opacity(store.canSend ? 1 : 0.5)

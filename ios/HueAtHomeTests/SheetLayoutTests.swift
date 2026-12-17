@@ -45,6 +45,70 @@ struct SheetLayoutTests {
         #expect(controls.opensOnWhite && !controls.canColor && !controls.picksMode)
     }
 
+    // ---- white presets ----
+
+    /// The page's names and values (`PRESETS` in web/LightSheet.jsx): what each tap sends.
+    @Test func thePresetsAreThePagesInThePagesOrder() {
+        #expect(
+            SheetLayout.presets.map { "\($0.name) \($0.kelvin) \($0.brightness)" } == [
+                "Daylight 6500 100", "Cool bright 4000 100", "Bright 2700 100", "Concentrate 4300 100", "Read 2900 100",
+                "Relax 2200 56", "Dimmed 2700 30", "Nightlight 2000 1",
+            ])
+    }
+
+    @Test func aPresetIsShownWhileTheLightShowsItsBrightnessAndTheNearestWhiteItCanShow() {
+        let range = 2000...6500
+        #expect(SheetLayout.shownPreset(brightness: 56, kelvin: 2200, in: range) == "Relax")
+        // A white a lamp rounds to is as good: within 60 K.
+        #expect(SheetLayout.shownPreset(brightness: 56, kelvin: 2250, in: range) == "Relax")
+        #expect(SheetLayout.shownPreset(brightness: 56, kelvin: 2300, in: range) == nil)
+        // The same white, another brightness: another preset, or none.
+        #expect(SheetLayout.shownPreset(brightness: 100, kelvin: 2700, in: range) == "Bright")
+        #expect(SheetLayout.shownPreset(brightness: 30, kelvin: 2700, in: range) == "Dimmed")
+        #expect(SheetLayout.shownPreset(brightness: 70, kelvin: 2700, in: range) == nil)
+        // A light that shows a colour, or cannot dim, shows none.
+        #expect(SheetLayout.shownPreset(brightness: 100, kelvin: nil, in: range) == nil)
+        #expect(SheetLayout.shownPreset(brightness: nil, kelvin: 2700, in: range) == nil)
+    }
+
+    /// A white beyond what a light can show is the nearest it can: Daylight on a lamp that stops at 6000 K.
+    @Test func aPresetBeyondALightsRangeIsTheNearestWhiteItCanShow() {
+        #expect(SheetLayout.shownPreset(brightness: 100, kelvin: 6000, in: 2700...6000) == "Daylight")
+        #expect(SheetLayout.shownPreset(brightness: 1, kelvin: 2700, in: 2700...6500) == "Nightlight")
+        // Asked for and not yet taken: the white it was asked for, held to the same range, is the same preset.
+        #expect(SheetLayout.shownPreset(brightness: 100, kelvin: 6500, in: 2700...6000) == "Daylight")
+    }
+
+    @Test func presetsAreOfferedWhereAWhiteCanBeSetAndTheOneShownIsMarked() throws {
+        let relaxed = Device.light("a", brightness: 56, kelvin: 2200)
+        let controls = try #require(try sheet(.device("a"), [relaxed]).controls.first)
+        #expect(controls.warmth != nil && controls.preset == "Relax")
+        let other = try #require(try sheet(.device("a"), [.light("a", brightness: 70, kelvin: 2200)]).controls.first)
+        #expect(other.warmth != nil && other.preset == nil)
+        // Nothing to set a white on: no presets.
+        let colourOnly = try #require(try sheet(.device("a"), [.light("a", brightness: 100, color: "#ff0000")]).controls.first)
+        #expect(colourOnly.warmth == nil && colourOnly.preset == nil)
+        var readOnly = Device.light("b", brightness: 100, kelvin: 2700)
+        readOnly.capabilities["kelvin"] = Capability(type: "number", min: 2000, max: 6500, unit: "K", access: "r")
+        #expect(try sheet(.device("b"), [readOnly]).controls.first?.warmth == nil)
+    }
+
+    /// A room's and the whole home's brightness is their lit lights' average, and the white the first lit one shows.
+    @Test func aRoomAndTheWholeHomeShowThePresetTheirLightsShow() throws {
+        let lights = [
+            Device.light("a", name: "Left", brightness: 30, kelvin: 2700), .light("b", name: "Right", brightness: 30, kelvin: 2700),
+            .light("c", name: "Off", on: false, brightness: 100, kelvin: 4000),
+        ]
+        let room = try #require(
+            try sheet(.group("r"), lights, [.room("r", "Den", ["a", "b", "c"])]).controls.first)
+        #expect(room.warmth != nil && room.preset == "Dimmed")
+        let all = try #require(try sheet(.all, lights).controls.first)
+        #expect(all.warmth != nil && all.preset == "Dimmed")
+        // Lights that differ share no preset: their average is no light's brightness.
+        let mixed = try #require(try sheet(.all, [.light("a", brightness: 100, kelvin: 2700), .light("b", brightness: 30, kelvin: 2700)]).controls.first)
+        #expect(mixed.preset == nil)
+    }
+
     /// A plug, a switch or a board that does not dim has nothing but its switch: the panel must hold it.
     @Test func aLightThatOnlySwitchesHasItsSwitchInItsPanel() throws {
         let plug = try sheet(.device("p"), [.plug("p")])

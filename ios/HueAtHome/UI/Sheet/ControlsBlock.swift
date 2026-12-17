@@ -39,6 +39,13 @@ struct ControlsBlock: View {
         if let field = model.brightness {
             level("Brightness", field, look: .fill)
         }
+        if model.warmth != nil {
+            // Two to a line: "Concentrate" breaks in three columns.
+            Choice(
+                label: "Preset", wide: true,
+                options: SheetLayout.presets.map { ChoiceOption(value: $0.name, label: $0.name) },
+                value: model.preset, onPick: choosePreset)
+        }
         if model.picksMode {
             ContentSwitcher(
                 options: Pane.allCases.map { ChoiceOption(value: $0.rawValue, label: $0.rawValue) }, value: pane.rawValue
@@ -74,6 +81,13 @@ struct ControlsBlock: View {
         ) { value in
             store.set([field.name: .number(Double(value))], on: model.ref)
         }
+    }
+
+    /// A preset is a white and how bright, in one request; the white pane shows what it set.
+    private func choosePreset(_ name: String) {
+        guard let preset = SheetLayout.presets.first(where: { $0.name == name }) else { return }
+        chosenPane = .white
+        store.set(["kelvin": .number(Double(preset.kelvin)), "brightness": .number(Double(preset.brightness))], on: model.ref)
     }
 
     /// A colour picked: for the segments chosen, if any, and else for the light.

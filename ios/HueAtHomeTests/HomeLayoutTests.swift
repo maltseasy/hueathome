@@ -19,22 +19,54 @@ struct HomeLayoutTests {
         #expect(HomeLayout.count([on, off]) == "1 of 2 on")
     }
 
-    @Test func theSummaryNamesTheLightsItCounts() {
-        let on = Device.light("a"), off = Device.light("b", on: false)
-        #expect(HomeLayout.summary([off]) == "No lights on")
-        #expect(HomeLayout.summary([on]) == "1 light on")
-        #expect(HomeLayout.summary([on, .light("c")]) == "All 2 lights on")
-        #expect(HomeLayout.summary([on, off]) == "1 of 2 lights on")
+    // ---- the whole home ----
+
+    /// One tile like a room's: the lights that answer, their count, how many do not answer, and the panel of `all`.
+    @Test func theWholeHomeIsOneTileOfEveryLightThatAnswers() throws {
+        let model = home([.light("a"), .light("b", on: false), .light("c", reachable: false), .sensor("s"), .plug("p")])
+        let whole = try #require(model.whole)
+        #expect(whole.name == "Whole home" && whole.big && whole.id == "all")
+        #expect(whole.ref == .all && whole.opens == .all)
+        #expect(whole.lights.map(\.id) == ["a", "b"])
+        #expect(whole.about == "1 of 2 on · 1 unreachable" && !whole.timed)
+        #expect(whole.level == 50 && whole.levelText == "50%" && whole.isOn && whole.dims)
     }
 
-    @Test func theSummaryCountsLightsThatAnswerAndNothingElse() {
-        let model = home([.light("a"), .light("b", on: false), .light("c", reachable: false), .sensor("s"), .plug("p")])
-        #expect(model.summary == "1 of 2 lights on")
-        #expect(model.allOn)
-        let none = home([.light("a", on: false), .light("c", reachable: false)])
-        #expect(none.summary == "No lights on" && !none.allOn)
-        let damp = home([.humidifier("h")])
-        #expect(damp.summary == "No lights on" && !damp.allOn && !damp.hasLights)
+    @Test func theWholeHomeCountsInTheWordsOfARoom() throws {
+        func about(_ lights: [Device]) -> String? { home(lights).whole?.about }
+        #expect(about([.light("a"), .light("b")]) == "All 2 on")
+        #expect(about([.light("a")]) == "On")
+        #expect(about([.light("a", on: false), .light("b", on: false)]) == "Off")
+        #expect(about([.light("a"), .light("b", on: false)]) == "1 of 2 on")
+        // A light that does not answer is no part of the count, and is said once.
+        #expect(about([.light("a"), .light("b", reachable: false)]) == "On · 1 unreachable")
+        #expect(about([.light("a"), .light("b", reachable: false), .light("c", reachable: false)]) == "On · 2 unreachable")
+        // With none answering there is no count to speak of: it is all that is said.
+        #expect(about([.light("a", reachable: false)]) == "Unreachable")
+        let none = try #require(home([.light("a", reachable: false)]).whole)
+        #expect(none.lights.isEmpty && !none.isOn && !none.dims && none.levelText == "Off")
+    }
+
+    /// A plug is switched by a room and not by All lights; a sensor or a humidifier by neither.
+    @Test func theWholeHomeLeavesOutWhatAllLightsDoesNotSwitch() throws {
+        let model = home([.light("a", on: false), .humidifier("h", on: true), .plug("p", on: true), .sensor("s")])
+        let whole = try #require(model.whole)
+        #expect(whole.lights.map(\.id) == ["a"] && !whole.isOn && whole.about == "Off")
+        #expect(home([.humidifier("h"), .plug("p")]).whole == nil)
+        #expect(home([]).whole == nil)
+    }
+
+    @Test func theWholeHomeDimsOnlyWhileALightCanBeDimmed() throws {
+        #expect(try #require(home([.light("a", brightness: nil), .light("b", brightness: nil)]).whole).dims == false)
+        #expect(try #require(home([.light("a", brightness: nil), .light("b")]).whole).dims)
+        // The level is the lit lights' average, as a room's is.
+        let whole = try #require(home([.light("a", brightness: 40), .light("b", brightness: 71), .light("c", on: false, brightness: 100)]).whole)
+        #expect(whole.level == 56)
+    }
+
+    @Test func theWholeHomeGlowsInTheColoursOfItsLitLights() throws {
+        let whole = try #require(home([.light("a", color: "#5000ff"), .light("b", on: false, color: "#00ff00")]).whole)
+        #expect(whole.glow.colors == ["#5000ff"])
     }
 
     // ---- a room ----
@@ -229,11 +261,6 @@ struct HomeLayoutTests {
         #expect(only.tile == nil && only.news.isEmpty && only.inside.tiles.map(\.name) == ["h"])
     }
 
-    @Test func theSwitchForEveryLightDoesNotCountAHumidifier() {
-        let model = home([.light("a", on: false), .humidifier("h", on: true)], [.room("r", "Office", ["a", "h"])])
-        #expect(model.summary == "No lights on")
-    }
-
     @Test func aRoomWithNothingInItIsNotShown() {
         #expect(home([.light("a")], [.room("r", "Garage", []), .room("s", "Office", ["a"])]).rooms.map(\.name) == ["Office"])
     }
@@ -263,7 +290,7 @@ struct HomeLayoutTests {
     @Test func aHomeWithNothingToSwitchSaysWhereToConnectSomething() {
         #expect(home([]).empty == "No rooms yet. Connect a bridge or a lamp in Settings.")
         #expect(home([], [.room("r", "Den", [])]).empty == "No lights yet. Connect a bridge or a lamp in Settings.")
-        #expect(!home([]).hasLights && home([.light("a")]).hasLights)
+        #expect(home([]).whole == nil && home([.light("a")]).whole != nil)
         #expect(home([.light("a")]).empty == nil && home([.plug("p")]).empty == nil)
     }
 
@@ -343,5 +370,18 @@ struct HomeLayoutTests {
             timers: [off("device", "p", at: "2026-12-14T07:05:00.000Z"), off("device", "l", at: "2026-12-14T07:10:00.000Z")])
         #expect(model.rooms.first?.tile?.about == "Pendant · Off at 07:05")
         #expect(model.rooms.last?.inside.tiles.map(\.about) == ["Off at 07:10"])
+    }
+
+    /// A timer for all lights has no tile of its own: the whole home's says it, where its panel opens.
+    @Test func theWholeHomeSaysWhenATimerWillSwitchEveryLightOff() throws {
+        let timers = [off("group", "all", at: "2026-12-14T23:30:00.000Z"), off("group", "r", at: "2026-12-14T23:45:00.000Z")]
+        let whole = try #require(
+            home([.light("a"), .light("b")], [.room("r", "Office", ["a", "b"])], timers: timers).whole)
+        #expect(whole.about == "All 2 on · Off at 23:30" && whole.timed)
+        let silent = try #require(
+            home([.light("a"), .light("b", reachable: false)], [], timers: timers).whole)
+        #expect(silent.about == "On · 1 unreachable · Off at 23:30")
+        // None, while no timer is for all of them.
+        #expect(try #require(home([.light("a")], [], timers: []).whole).about == "On")
     }
 }

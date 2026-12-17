@@ -7,11 +7,15 @@ final class HomeUITests: DemoTestCase {
     @MainActor
     func testHomeShowsEachRoomAsOneTileWithItsNewsAndItsLightsAreInItsPanel() {
         let app = DemoHome.launch()
-        let summary = app.element(id: "home-summary").label
+        // The whole home is one tile like a room's, above the rooms, where a line and a button were.
+        let whole = app.element(id: "home-summary")
         XCTAssertNotNil(
-            summary.range(
-                of: #"^(\d+ of \d+ lights on|All \d+ lights on|1 light on|No lights on)$"#, options: .regularExpression),
-            "Unexpected summary \"\(summary)\"")
+            whole.label.range(
+                of: #"^Whole home, (\d+ of \d+ on|All \d+ on|On|Off)( · \d+ unreachable)?( · Off at .+)?$"#,
+                options: .regularExpression),
+            "Unexpected whole home \"\(whole.label)\"")
+        XCTAssertLessThan(whole.frame.minY, app.tile("Office").frame.minY, "The whole home comes before the rooms")
+        XCTAssertFalse(app.buttons["All off"].exists || app.buttons["All on"].exists, "The button went with the line")
         XCTAssertFalse(app.element(id: "connecting").exists)
         XCTAssertFalse(app.element(id: "offline-pill").exists)
 
@@ -115,7 +119,7 @@ final class HomeUITests: DemoTestCase {
         XCTAssertEqual(app.tile("Bedroom humidifier").label, "Bedroom humidifier, Humidity 44%")
         app.closeSheet()
 
-        // The room's button and All lights switch lights only: switching the room off and on leaves it off, as
+        // The room's button and the whole home's switch lights only: switching the room off and on leaves it off, as
         // its line under the room says.
         let room = app.power("Bedroom")
         app.reveal(room)
@@ -134,24 +138,25 @@ final class HomeUITests: DemoTestCase {
     }
 
     @MainActor
-    func testAllLightsOffSwitchesEveryLightOffAndOnAgain() {
+    func testTheWholeHomesButtonSwitchesEveryLightOffAndOnAgain() {
         let app = DemoHome.launch()
-        let all = app.power("All lights")
+        let all = app.power("Whole home")
         if all.spokenValue == "Off" {
             all.tap()
             all.waitForValue("on") { $0 == "On" }
         }
 
         all.tap()
-        let summary = app.element(id: "home-summary")
-        let off = NSPredicate(format: "label == %@", "No lights on")
-        wait(for: [expectation(for: off, evaluatedWith: summary)], timeout: DemoHome.patience)
+        let whole = app.element(id: "home-summary")
+        whole.waitForLabel("off") { $0.hasPrefix("Whole home, Off") }
+        XCTAssertEqual(whole.spokenValue, "Off")
         XCTAssertEqual(app.power("Office").spokenValue, "Off")
 
         // Leave the demo lit for whoever looks at it next.
         all.tap()
         all.waitForValue("on") { $0 == "On" }
         XCTAssertEqual(app.power("Office").spokenValue, "On")
+        XCTAssertFalse(whole.label.hasPrefix("Whole home, Off"), whole.label)
     }
 
     // ---- dimming across a tile ----

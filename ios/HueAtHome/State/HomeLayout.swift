@@ -81,12 +81,9 @@ struct RoomModel: Identifiable, Equatable {
 
 /// The whole of Home, worked out from one snapshot.
 struct HomeModel: Equatable {
-    /// "8 of 9 lights on", "All 9 lights on", "1 light on", "No lights on".
-    var summary: String
-    var allOn: Bool
+    /// Every light as one tile above the rooms, like a room's; nil while there is no light to switch.
+    var whole: TileModel?
     var rooms: [RoomModel]
-    /// Whether there is a light for the header to speak of and to switch.
-    var hasLights: Bool
     /// What Home says while there is nothing to switch on.
     var empty: String?
 }
@@ -125,12 +122,19 @@ enum HomeLayout {
         return here.count == 1 ? here[0] : lights.count == 1 ? lights[0] : nil
     }
 
-    /// The whole home in a few words (`summary` in web/Home.jsx).
-    static func summary(_ lights: [Device]) -> String {
-        let on = lights.filter(\.isLit).count
-        if on == 0 { return "No lights on" }
-        if on < lights.count { return "\(on) of \(lights.count) lights on" }
-        return on == 1 ? "1 light on" : "All \(on) lights on"
+    /// The whole home as one tile, like a room's (`home-whole` in web/Home.jsx): the lights that answer, which its
+    /// power button and a drag across it switch and dim, and a tap opens the panel of `all`. It says how many are
+    /// on, how many do not answer (while some do) and when a timer switches them all off (`until`). Nil with no
+    /// light at all.
+    static func whole(_ lamps: [Device], until: String?) -> TileModel? {
+        if lamps.isEmpty { return nil }
+        let here = lamps.filter(\.reachable)
+        let away = lamps.count - here.count
+        let silent = away > 0 && !here.isEmpty ? "\(away) unreachable" : nil
+        return TileModel(
+            id: "all", ref: .all, opens: .all, name: "Whole home",
+            about: [said(lamps), silent, until].compactMap { $0 }.joined(separator: " · "), timed: until != nil,
+            lights: here, dims: here.contains { $0.capabilities["brightness"] != nil }, big: true)
     }
 
     /// "Off at 23:45" while a timer will switch one of `ids` off (`offAt` in web/Home.jsx).
@@ -144,7 +148,6 @@ enum HomeLayout {
     static func home(_ shown: Snapshot, locale: Locale = .current, calendar: Calendar = .current) -> HomeModel {
         let tops = shown.devices.filter { $0.parent == nil }
         let every = Targets.allLights(shown)
-        let all = every.filter(\.reachable)
         let inARoom = Set(shown.groups.flatMap(\.deviceIds))
         let until = { offAt(shown.automations, of: $0, locale: locale, calendar: calendar) }
         // In the server's order, as the page has them: the order rooms were made in.
@@ -159,13 +162,7 @@ enum HomeLayout {
             let what = shown.groups.isEmpty ? "rooms" : "lights"
             empty = "No \(what) yet. Connect a bridge or a lamp in Settings."
         }
-        return HomeModel(
-            // A timer for all lights has no tile: it is said here, where their panel opens.
-            summary: [summary(all), until(["all"])].compactMap { $0 }.joined(separator: " · "),
-            allOn: all.contains(where: \.isLit),
-            rooms: rooms,
-            hasLights: !every.isEmpty,
-            empty: empty)
+        return HomeModel(whole: whole(every, until: until(["all"])), rooms: rooms, empty: empty)
     }
 
     /// A room, collapsed: one big tile in its lights' colours, which switches and dims them all and opens the

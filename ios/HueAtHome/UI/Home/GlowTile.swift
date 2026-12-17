@@ -8,6 +8,8 @@ struct GlowTile: View {
     var tile: TileModel
     /// The open panel is about it, or about something in it.
     var picked = false
+    /// How a test finds the tile, when it has to find just one.
+    var identifier: String?
     var onOpen: (TargetRef) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -137,6 +139,7 @@ struct GlowTile: View {
             .accessibilityHint("Opens it")
             // A room's tile is its heading, to jump from room to room by.
             .accessibilityAddTraits(tile.big ? [.isButton, .isHeader] : .isButton)
+            .identified(identifier)
             .accessibilityAction { onOpen(tile.opens) }
             .adjustable(tile.dims) { direction in
                 // Lower on a light that is off leaves it off.
@@ -174,6 +177,12 @@ struct GlowTile: View {
 }
 
 extension View {
+    /// An identifier, where there is one to give.
+    @ViewBuilder
+    fileprivate func identified(_ identifier: String?) -> some View {
+        if let identifier { accessibilityIdentifier(identifier) } else { self }
+    }
+
     /// Adjustable (VoiceOver's swipe up and down) only where there is something to adjust.
     @ViewBuilder
     fileprivate func adjustable(_ enabled: Bool, _ action: @escaping (AccessibilityAdjustmentDirection) -> Void) -> some View {
