@@ -24,7 +24,13 @@ const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const KINDS = ['At a time', 'Timer', 'Leaving home', 'Arriving home'];
 const CROSSING = { 'Leaving home': 'leave', 'Arriving home': 'arrive' };
 const kindOf = ({ location, at }) =>
-  KINDS.find((kind) => CROSSING[kind] === location) ?? (at ? 'Timer' : 'At a time');
+  location === 'leave'
+    ? 'Leaving home'
+    : location === 'arrive'
+      ? 'Arriving home'
+      : at
+        ? 'Timer'
+        : 'At a time';
 const titled = (day) => day[0].toUpperCase() + day.slice(1);
 const choices = (minutes, none) =>
   minutes.map((each) => ({ value: String(each), label: each ? duration(each * 60000) : none }));
