@@ -53,8 +53,8 @@ function SceneTile({ scene, onOpen, picked }) {
   const about = [scene.dynamic && 'Moves', scene.about].filter(Boolean);
   return (
     <div
-      className={cx('home-tile', 'scene', colours['--glow'] && 'on', picked && 'picked')}
-      style={colours}
+      className={cx('home-tile', 'scene', colours['--solid'] && 'on', picked && 'picked')}
+      style={{ ...colours, '--level': 100 }}
       onClick={onOpen}
     >
       <button type="button" className="home-tile__open" aria-label={`${scene.name}: change the scene`} />
@@ -74,6 +74,7 @@ function SceneTile({ scene, onOpen, picked }) {
         </span>
       </div>
       <Words name={scene.name} about={about.join(' · ')} aria-hidden="true" />
+      {colours['--band'] && <div className="home-tile__bar" />}
     </div>
   );
 }

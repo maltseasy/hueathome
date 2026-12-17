@@ -127,8 +127,12 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   one tile (`Tile.jsx`) for the room, and under it a line for each sensor and humidifier with what it says. The
   room's lights, sensors and humidifiers each have a tile inside the room's panel ("In this room"), and a
   light's panel leads back to its room; one that is not answering keeps its tile there, greyed, never a name on
-  a line, and the room's tile counts it. A tile glows with its lights' colours (`look.jsx`), a gradient where
-  they differ, and says what bulb it is; its square button is power, a drag across it dims it (throttled; up
+  a line, and the room's tile counts it. A tile that is on is lit by its lights (`look.jsx`): it stays
+  Carbon's layer with Carbon's text, a soft pool of their colours falls into its top right corner (further the
+  brighter they are), its power button is their colour and the bar under its name shows each colour by its
+  share. Colours a person would call the same are one (whites that hardly differ), and a white is drawn pale,
+  by its temperature, never as the strong orange a bridge reports: a tile filled edge to edge with its colours
+  was tried and the owner found it ugly. A tile says what bulb it is; its square button is power, a drag across it dims it (throttled; up
   and down still scrolls), a tap opens the
   panel: over the page on a phone, at the right on a laptop (`useWide`, Carbon's lg, 66rem) with the page still in
   use beside it. A panel with a white to set has the presets (`PRESETS`: a white and a brightness, by Hue's
@@ -156,7 +160,7 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
 - **The look is IBM Carbon**, a vetted design system, as it comes: its components, icons, type (IBM Plex Sans),
   spacing and themes (g10 by day, g100 by night); the page's own styles use its tokens. On top, the owner's:
   no rounded corners anywhere (`styles.scss` makes every corner square; never add one back), and a tile that is
-  on glows in its lights' colours. Whatever can be tapped shows it: a hover marks it, a press answers, and a
+  on glows in its lights' colours, as light on a neutral tile, never as a fill. Whatever can be tapped shows it: a hover marks it, a press answers, and a
   keyboard focus is outlined.
 - **No dropdowns, number boxes or pop-up dialogs**: every choice is in view and one tap (`Choice`,
   Carbon's tiles; a content switcher; a slider).
