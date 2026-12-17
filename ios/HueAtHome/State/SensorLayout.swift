@@ -180,7 +180,9 @@ enum SensorLayout {
 
     // ---- what it reported ----
 
-    /// Each change it reported, newest first, saying only what changed.
+    /// Each change it reported, newest first, saying only what changed. A sensor that sees people lists their
+    /// comings and goings and its own silences, with what it read then: its readings change every half minute
+    /// and would bury those. One that only measures lists a reading when what is written of it changes.
     static func feed(_ sensor: Device, _ list: [HourPoint]) -> [FeedRow] {
         var rows: [FeedRow] = []
         for (index, entry) in list.enumerated() {
@@ -195,12 +197,24 @@ enum SensorLayout {
             return before?.reachable != false ? FeedRow(at: at, words: "Unreachable", big: true) : nil
         }
         let was = before?.reachable == true ? before?.state ?? [:] : [:]
+        // Someone coming or going, or the sensor going quiet, stands out from its readings.
         // A value that was missing is not one that was null, as in the page.
         let big = was["occupied"] != entry.state["occupied"]
+        if sensor.isPresence && !big { return nil }
+        let old = written(sensor, was)
         var words = big ? [Words.sees(reachable: true, state: entry.state)] : []
-        for reading in readings(of: sensor, state: entry.state) where was[reading.key] != entry.state[reading.key] {
-            words.append("\(reading.label) \(reading.value)")
+        for reading in readings(of: sensor, state: entry.state) where old[reading.key] != written(reading) {
+            words.append(written(reading))
         }
         return words.isEmpty ? nil : FeedRow(at: at, words: words.joined(separator: " · "), big: big)
+    }
+
+    /// What is written of a reading ("Light 11 lx"): the feed lists a reading when this changes, not when the
+    /// number behind it does.
+    private static func written(_ reading: Reading) -> String { "\(reading.label) \(reading.value)" }
+
+    /// What is written of each reading in a state, by its key.
+    private static func written(_ sensor: Device, _ state: Values) -> [String: String] {
+        Dictionary(uniqueKeysWithValues: readings(of: sensor, state: state).map { ($0.key, written($0)) })
     }
 }

@@ -85,6 +85,23 @@ struct HistoryLayoutTests {
         #expect(HistoryLayout.rows(entries, of: .light("a"), parts: []).map(\.entry) == Array(entries.prefix(8)))
     }
 
+    /// A part's rows start with its name, by what it does not share with the lamp's other parts.
+    @Test func aPartsRowsStartWithItsNameWhateverItsLampIsCalledNow() {
+        let lamp = Device.light("lamp", name: "Govee ripple lamp")
+        let parts = [
+            Device.part("p1", of: "lamp", name: "Floor lamp ripple"), .part("p2", of: "lamp", name: "Floor lamp ring"),
+            .part("p3", of: "lamp", name: "Floor lamp lower light"),
+        ]
+        let entries = [
+            HistoryEntry(at: "2026-12-11T10:15:30.000Z", device: "p2", what: "command", by: "page", set: ["on": false]),
+            HistoryEntry(at: "2026-12-11T10:15:20.000Z", device: "p3", what: "away"),
+            HistoryEntry(at: "2026-12-11T10:15:10.000Z", device: "lamp", what: "back"),
+        ]
+        #expect(
+            HistoryLayout.rows(entries, of: lamp, parts: parts).map(\.words)
+                == ["Ring: Off from the page", "Lower light: Stopped answering", "Answering again"])
+    }
+
     // ---- when ----
 
     @Test func aTimeIsTheClockTodayYesterdayAndThenTheDate() throws {

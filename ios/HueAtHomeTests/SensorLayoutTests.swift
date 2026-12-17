@@ -238,10 +238,64 @@ struct SensorLayoutTests {
             point(50, ["occupied": true, "illuminance": 11, "temperature": 20.4]),
         ]
         let feed = SensorLayout.feed(sensor(), list)
-        // The one that changed nothing is not a line. The first says everything, and who is there at once.
-        #expect(feed.map(\.words) == ["Someone there", "Light 11 lx", "No one there · Light 10 lx · Temperature 20 °C"])
-        #expect(feed.map(\.big) == [true, false, true])
-        #expect(feed.map(\.at) == [100, 200, 300].map { now.addingTimeInterval(-$0) })
+        // The first says everything, and who is there at once. A coming or going is a line of its own; the one
+        // that changed only a reading, as one that changed nothing, is not (the sensor sees people).
+        #expect(feed.map(\.words) == ["Someone there", "No one there · Light 10 lx · Temperature 20 °C"])
+        #expect(feed.map(\.big) == [true, true])
+        #expect(feed.map(\.at) == [100, 300].map { now.addingTimeInterval(-$0) })
+    }
+
+    /// A sensor that sees people read its air every half minute, and its feed showed eight such rows with no one
+    /// coming or going among them.
+    @Test func aPresenceSensorsFeedListsComingsGoingsAndSilencesWithWhatChangedThen() {
+        func air(_ secondsAgo: Double, occupied: Bool = true, lux: Double, voc: Double) -> HourPoint {
+            let state: Values = [
+                "occupied": .bool(occupied), "illuminance": .number(lux), "total_volatile_organic_compounds": .number(voc),
+            ]
+            return point(secondsAgo, state)
+        }
+        var list = [air(600, lux: 10, voc: 95)]
+        // Eight readings 29 seconds apart: the numbers move, and most of what is written of them.
+        for n in 0..<8 { list.append(air(500 - Double(n) * 29, lux: 10.2 + Double(n) / 10, voc: 96 + Double(n))) }
+        list += [
+            air(200, occupied: false, lux: 10, voc: 103),
+            air(171, occupied: false, lux: 12, voc: 104),
+            point(100, reachable: false, ["occupied": false]),
+            point(70, reachable: false, ["occupied": false]),
+            air(40, occupied: false, lux: 10, voc: 103),
+            air(11, lux: 10.4, voc: 103),
+        ]
+        let feed = SensorLayout.feed(sensor(), list)
+        #expect(
+            feed.map(\.words) == [
+                // Someone came: of the readings, nothing that is written differently from before.
+                "Someone there",
+                // Back after being silent, everything it reads is new.
+                "No one there · Light 10 lx · Air (VOCs) 103 ppb",
+                "Unreachable",
+                // Someone went: the light that is written differently is said with it.
+                "No one there · Light 10 lx",
+                "Someone there · Light 10 lx · Air (VOCs) 95 ppb",
+            ])
+        #expect(feed.map(\.big) == [true, true, true, true, true])
+    }
+
+    @Test func aSensorThatOnlyMeasuresListsAReadingWhenWhatIsWrittenOfItChanges() {
+        func air(_ secondsAgo: Double, co2: Double, temperature: Double) -> HourPoint {
+            point(secondsAgo, ["co2": .number(co2), "temperature": .number(temperature)])
+        }
+        let list = [
+            air(300, co2: 520.2, temperature: 22.4),
+            // The numbers moved, and what is written of them (rounded) did not.
+            air(250, co2: 520.4, temperature: 22.4),
+            air(200, co2: 520.4, temperature: 22.2),
+            air(100, co2: 521.2, temperature: 22.4),
+            air(50, co2: 521.2, temperature: 22.6),
+        ]
+        let feed = SensorLayout.feed(.airSensor("a"), list)
+        #expect(feed.map(\.words) == ["Temperature 23 °C", "CO₂ 521 ppm", "CO₂ 520 ppm · Temperature 22 °C"])
+        #expect(feed.map(\.big) == [false, false, false])
+        #expect(feed.map(\.at) == [50, 100, 300].map { now.addingTimeInterval(-$0) })
     }
 
     @Test func aSensorThatStopsAnsweringIsSaidOnceAndWhatItSaysWhenItReturnsIsEverything() {

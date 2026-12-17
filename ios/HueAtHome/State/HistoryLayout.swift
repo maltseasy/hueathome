@@ -38,7 +38,7 @@ enum HistoryLayout {
             guard let part = parts.first(where: { $0.id == entry.device }) else {
                 return (entry, told(entry, of: device))
             }
-            return (entry, "\(Words.partName(part, of: device.name)): \(told(entry, of: part))")
+            return (entry, "\(Words.partName(part, of: device.name, among: parts)): \(told(entry, of: part))")
         }
     }
 

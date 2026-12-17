@@ -14,6 +14,42 @@ struct WordsTests {
         #expect(Words.sees(reachable: false, state: ["occupied": true]) == "Sensor unreachable")
     }
 
+    /// A part keeps the name its lamp had when it was first seen, so the lamp's name now is not in it
+    /// (`partName` in web/LightSheet.jsx).
+    @Test func aPartIsNamedByTheWordsItDoesNotShareWithTheLampsOtherParts() {
+        let parts = [
+            Device.part("p1", of: "lamp", name: "Floor lamp ripple"),
+            .part("p2", of: "lamp", name: "Floor lamp ring"),
+            .part("p3", of: "lamp", name: "Floor lamp lower light"),
+        ]
+        // The lamp is called something else now; its parts still carry the old name.
+        #expect(parts.map { Words.partName($0, of: "Govee ripple lamp", among: parts) } == ["Ripple", "Ring", "Lower light"])
+        #expect(parts.map { Words.partName($0, of: "Floor lamp", among: parts) } == ["Ripple", "Ring", "Lower light"])
+    }
+
+    @Test func eachPartKeepsAtLeastOneWordAndAWordIsSharedOnlyFromTheFront() {
+        // "Floor lamp" is all of one name: only "Floor" is shared by all.
+        let uneven = [Device.part("a", of: "l", name: "Floor lamp"), .part("b", of: "l", name: "Floor lamp ring")]
+        #expect(uneven.map { Words.partName($0, of: "Lamp", among: uneven) } == ["Lamp", "Lamp ring"])
+        // A word that is the same further in, not at every part's front, is kept.
+        let apart = [Device.part("a", of: "l", name: "Left ring"), .part("b", of: "l", name: "Right ring")]
+        #expect(apart.map { Words.partName($0, of: "Lamp", among: apart) } == ["Left ring", "Right ring"])
+        // Words are told apart by case: nothing is shared here, so each is as it is.
+        let cased = [Device.part("a", of: "l", name: "Floor ring"), .part("b", of: "l", name: "floor lamp")]
+        #expect(cased.map { Words.partName($0, of: "Lamp", among: cased) } == ["Floor ring", "Floor lamp"])
+    }
+
+    @Test func aLampWithOnePartTakesItsOwnNameOffTheFrontOfIt() {
+        let ring = Device.part("p", of: "lamp", name: "Floor lamp ring")
+        #expect(Words.partName(ring, of: "Floor lamp", among: [ring]) == "Ring")
+        // Renamed since, there is no lamp name in it to take off.
+        #expect(Words.partName(ring, of: "Govee ripple lamp", among: [ring]) == "Floor lamp ring")
+        // Only the first of the lamp's name is taken, as the page's `replace` does; with no parts to compare, too.
+        let twice = Device.part("p", of: "lamp", name: "ring a ring b")
+        #expect(Words.partName(twice, of: "ring", among: [twice]) == "A ring b")
+        #expect(Words.partName(twice, of: "ring", among: []) == "A ring b")
+    }
+
     @Test func aWaitIsInSecondsMinutesOrHoursRoundedAsThePageRounds() {
         let cases: [(Int, String)] = [
             (0, "0 s"), (499, "0 s"), (500, "1 s"), (10_000, "10 s"), (59_499, "59 s"), (59_500, "1 min"),

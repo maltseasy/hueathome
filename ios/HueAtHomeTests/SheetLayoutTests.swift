@@ -222,8 +222,9 @@ struct SheetLayoutTests {
 
     // ---- a lamp with parts ----
 
-    @Test func aLampsPartsEachGetABlockNamedAfterThemWithTheLampsNameTakenOff() throws {
-        let lamp = Device.light("lamp", name: "Floor lamp")
+    /// The lamp was renamed after its parts were first seen, so its name is not in theirs.
+    @Test func aLampsPartsEachGetABlockNamedByWhatTheyDoNotShareWithTheOthers() throws {
+        let lamp = Device.light("lamp", name: "Govee ripple lamp")
         let ripple = Device.part(
             "p1", of: "lamp", name: "Floor lamp ripple",
             capabilities: ["speed": Capability(type: "number", min: 0, max: 100, unit: "%")], state: ["speed": 50])

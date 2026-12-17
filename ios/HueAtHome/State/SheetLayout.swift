@@ -175,7 +175,7 @@ enum SheetLayout {
         // Whatever can be set has at least its switch (`Body` in web/LightSheet.jsx); a humidifier has its own.
         let settable = device?.isHumidifier != true && target.capabilities.values.contains(where: \.isWritable)
         let parts = target.reachable ? target.parts.map { part in
-            controls(for: resolvedPart(part, lamp: target), name: Words.partName(part, of: target.name))
+            controls(for: resolvedPart(part, lamp: target), name: Words.partName(part, of: target.name, among: target.parts))
         } : []
         // Effects come after "Switch off in" and a lamp's parts, which would else be screens down under them; a
         // sensor's night light keeps its own.

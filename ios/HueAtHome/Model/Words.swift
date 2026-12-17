@@ -19,9 +19,19 @@ enum Words {
         return occupied ? "Someone there" : "No one there"
     }
 
-    /// What a part of a lamp is called beside its lamp: "Floor lamp ring" is "Ring".
-    static func partName(_ part: Device, of lamp: String) -> String {
-        capitalised(part.name.replacingOccurrences(of: lamp + " ", with: ""))
+    /// What a part of a lamp is called beside its lamp: its name without the words it shares with the lamp's
+    /// parts (`siblings`, the part among them): "Floor lamp ring" is "Ring". A part keeps the name its lamp had
+    /// when it was first seen, so the name the lamp has now may not be in it. Each part keeps at least one
+    /// word; with no words shared (one part), the lamp's own name is taken off (`partName` in web/LightSheet.jsx).
+    static func partName(_ part: Device, of lamp: String, among siblings: [Device]) -> String {
+        let names = siblings.map { $0.name.components(separatedBy: " ") }
+        func sharing(_ place: Int) -> Bool { names.allSatisfy { $0.count > place + 1 && $0[place] == names[0][place] } }
+        var shared = 0
+        while names.count > 1 && sharing(shared) { shared += 1 }
+        if shared > 0 { return capitalised(part.name.components(separatedBy: " ").dropFirst(shared).joined(separator: " ")) }
+        // Only the first time it is there, as the page's `replace` does.
+        guard let found = part.name.range(of: lamp + " ") else { return capitalised(part.name) }
+        return capitalised(part.name.replacingCharacters(in: found, with: ""))
     }
 
     /// A value with its unit: "70%", "2700 K".
