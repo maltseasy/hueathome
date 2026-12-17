@@ -36,6 +36,10 @@ final class HomeWatch {
     @ObservationIgnored private var arranging: Task<Void, Never>?
     @ObservationIgnored private var session: CLServiceSession?
     @ObservationIgnored private var submitting = false
+    /// A flush was asked for while one ran: it runs once more at its end.
+    @ObservationIgnored private var again = false
+    /// The report being tried at once, so it is not tried twice at the same time.
+    @ObservationIgnored private var trying: String?
     /// Set while the person is setting this up: once iOS has given While Using, Always is asked for next.
     @ObservationIgnored private var setup = false
 
@@ -181,11 +185,10 @@ final class HomeWatch {
     }
 
     private func put(_ place: HomeFence?, registering: Bool) async {
-        if monitor == nil {
-            guard place != nil else { return }
-            // One monitor of a name at a time, for as long as the app runs.
-            monitor = await CLMonitor(Self.name)
-        }
+        // Opened also to take home away: a circle of a home that is no more stays registered with the system, and keeps
+        // waking the app, until it is removed, and only an open monitor can say whether there is one. One monitor of a
+        // name at a time, for as long as the app runs.
+        if monitor == nil { monitor = await CLMonitor(Self.name) }
         guard let monitor else { return }
         if listening == nil { listen(to: monitor) }
         let known = await monitor.record(for: Self.name) != nil
@@ -245,13 +248,47 @@ final class HomeWatch {
 
     // ---- telling the server ----
 
-    /// Sends the oldest report that waits, unless it is on its way already.
+    /// Sends the oldest report that waits. It is queued for the system's background session first, so there is never
+    /// a moment with nothing durable queued unless it is there already, and then it is tried at once besides.
+    ///
+    /// A report the session holds stays with the server it was queued for; one that fails is sent again to the one
+    /// in use now, and a try at once always goes to that.
+    ///
+    /// One at a time, and asked again when asked while one ran: the session answers late, and by then the report
+    /// that was oldest may be done with, and the next must go, which nothing else would start.
     private func flush() {
-        guard !submitting, let report = book.next, let address = settings.reachable else { return }
+        guard !submitting else {
+            again = true
+            return
+        }
         submitting = true
         Task {
-            defer { submitting = false }
-            if await !reporter.queued().contains(report.id) { reporter.send(report, to: address) }
+            repeat {
+                again = false
+                let queued = await reporter.queued()
+                // The book as it is now, not as it was when asked.
+                if let address = settings.reachable {
+                    if let report = book.toQueue(given: queued) { reporter.send(report, to: address) }
+                    if let report = book.next { attempt(report, address) }
+                }
+            } while again
+            submitting = false
+        }
+    }
+
+    /// Tries the first report at once, on a plain session: an app woken in the background has the system start its
+    /// uploads when it pleases, which may be many minutes on, and an app opened has reports that waited to say.
+    /// An answer ends the report and the queued upload with it; none leaves that upload, with its own retries.
+    private func attempt(_ report: LocationReport, _ address: ServerAddress) {
+        guard trying != report.id else { return }
+        trying = report.id
+        Task {
+            let delivery = await reporter.attempt(report, to: address)
+            trying = nil
+            guard book.settle(report.id, delivery) else { return }
+            save()
+            await reporter.cancel(report.id)
+            flush()
         }
     }
 
