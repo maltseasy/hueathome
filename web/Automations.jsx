@@ -77,7 +77,7 @@ function whenNext(iso) {
 function doesText(snap, { group, device, set }) {
   const it =
     group === 'all'
-      ? { name: 'All lights' }
+      ? { name: 'Whole home' }
       : snap[group ? 'groups' : 'devices'].find((each) => each.id === (group ?? device));
   const words = [`${it?.name ?? 'A removed light'} ${set.on === false ? 'off' : 'on'}`];
   if (set.on !== false && set.brightness) words.push(`${set.brightness}%`);
@@ -143,7 +143,7 @@ function Ways({ label, data, value, onChange }) {
 function Form({ snap, automation, opened, onClose, from }) {
   const id = useId();
   const rooms = snap.groups.filter((group) => group.deviceIds.length > 0);
-  const places = [{ id: 'all', name: 'All lights' }, ...rooms].map(({ id, name }) => ({
+  const places = [{ id: 'all', name: 'Whole home' }, ...rooms].map(({ id, name }) => ({
     value: `group:${id}`,
     label: name,
   }));
