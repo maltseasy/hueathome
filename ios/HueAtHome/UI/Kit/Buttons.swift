@@ -192,13 +192,16 @@ struct CarbonTextField: View {
 
 /// A name that is saved when the field is left or Return is pressed (`NameField` in
 /// web/controls.jsx). An empty name is never saved: the old one comes back. One left while nothing can be sent
-/// (`ready` false) stays in the field, and is saved once something can. One the server refused stays too, to be
-/// put right, and is sent again only when the field is left again.
+/// (`ready` false) stays in the field, and is saved once something can. One the server refused (`onSave` says
+/// false) stays too, to be put right, and is sent again only when the field is left again. `onDone` is told when
+/// the name is saved or the field is left with nothing to save.
 struct NameField: View {
     var label = "Name"
     var name: String
     var ready = true
-    var onSave: (String) -> Void
+    var autofocus = false
+    var onSave: (String) async -> Bool
+    var onDone: () -> Void = {}
 
     /// The server's limit, counted in code points as its schema counts (a flag is two, a family four or more),
     /// not in the characters a person sees.
@@ -220,7 +223,7 @@ struct NameField: View {
     struct Draft: Equatable {
         var typed: String
         /// Left while nothing could be sent.
-        private var waiting = false
+        private(set) var waiting = false
 
         init(typed: String) { self.typed = typed }
 
@@ -243,16 +246,21 @@ struct NameField: View {
     @State private var draft: Draft
     @State private var focused = false
 
-    init(label: String = "Name", name: String, ready: Bool = true, onSave: @escaping (String) -> Void) {
+    init(
+        label: String = "Name", name: String, ready: Bool = true, autofocus: Bool = false,
+        onSave: @escaping (String) async -> Bool, onDone: @escaping () -> Void = {}
+    ) {
         self.label = label
         self.name = name
         self.ready = ready
+        self.autofocus = autofocus
         self.onSave = onSave
+        self.onDone = onDone
         _draft = State(initialValue: Draft(typed: name))
     }
 
     var body: some View {
-        CarbonTextField(label: label, text: $draft.typed) { now in
+        CarbonTextField(label: label, text: $draft.typed, autofocus: autofocus) { now in
             focused = now
             if !now { save() }
         }
@@ -268,11 +276,19 @@ struct NameField: View {
             if !focused { draft.typed = now }
         }
         .onChange(of: ready) { _, now in
-            if now && !focused, let next = draft.resume(saved: name) { onSave(next) }
+            if now && !focused, let next = draft.resume(saved: name) { send(next) }
         }
     }
 
     private func save() {
-        if let next = draft.leave(saved: name, ready: ready) { onSave(next) }
+        guard let next = draft.leave(saved: name, ready: ready) else {
+            if !draft.waiting { onDone() }
+            return
+        }
+        send(next)
+    }
+
+    private func send(_ next: String) {
+        Task { if await onSave(next) { onDone() } }
     }
 }

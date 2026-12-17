@@ -58,10 +58,18 @@ final class AutomationsUITests: DemoTestCase {
         let bedroom = editor.buttons["Bedroom"]
         app.reveal(bedroom)
         bedroom.tap()
+        // Its title says what it does until it is named, at the title, which keeps the name until Save.
+        XCTAssertTrue(app.text("Bedroom off").exists)
+        app.element(id: "rename-sheet").tap()
+        let name = app.textFields["Name"]
+        XCTAssertTrue(name.waitForExistence(timeout: DemoHome.patience))
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Bedroom off".count) + "Lights out\n")
+        XCTAssertTrue(app.text("Lights out").waitForExistence(timeout: DemoHome.patience))
+        XCTAssertNil(DemoHome.automations().first { $0["name"] as? String == "Lights out" }, "The name was saved before Save")
         save.tap()
 
-        // A timer has no days, and says how long is left; its name says only what it does.
-        let row = app.element(id: "automation-Bedroom off")
+        // A timer has no days, and says how long is left.
+        let row = app.element(id: "automation-Lights out")
         app.reveal(row)
         XCTAssertTrue(row.waitForExistence(timeout: DemoHome.patience), "The new automation never appeared")
         XCTAssertFalse(save.exists, "Saving closes the form")

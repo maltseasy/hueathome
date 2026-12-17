@@ -8,6 +8,11 @@ struct LightSheet: View {
     @State private var ref: TargetRef
     /// A scene being made or changed here, in place of what the panel shows of its room.
     @State private var scene: SceneTarget?
+    /// The name a scene is given at the panel's title: kept here while it is in the builder, and saved with the rest
+    /// of it.
+    @State private var sceneName: String?
+    /// The panel shows Details, not what is used.
+    @State private var details = false
 
     @Environment(\.dismiss) private var dismiss
     /// What happened to the device lately: fetched here, not by the block, which is there only when it has some.
@@ -40,11 +45,18 @@ struct LightSheet: View {
         let model = target.flatMap { target in shown.map { SheetLayout.sheet(for: target, in: $0) } }
         let states = model?.device.map { device in [device.state] + (target?.parts.map(\.state) ?? []) } ?? []
         let building = scene.flatMap { scene in shown.flatMap { SceneLayout.subject(scene, in: $0) } }
+        let drafted = building.map { sceneName ?? $0.scene?.name ?? "" }
         VStack(spacing: 0) {
-            header(title: building?.title ?? model?.title, about: building?.about ?? model?.about)
+            SheetHeader(
+                title: drafted.flatMap { $0.isEmpty ? nil : $0 } ?? building?.title ?? model?.title ?? "",
+                about: building?.about ?? model?.about,
+                // A light, a sensor, a humidifier and a room are renamed at once; the whole home has no name to change.
+                onRename: drafted != nil ? { name in sceneName = name; return true } : model.flatMap(rename),
+                unnamed: drafted == "", ready: store.canSend, closeIdentifier: "close-sheet"
+            ) { dismiss() }
             ScrollView {
                 if let building {
-                    SceneBuilder(store: store, subject: building) { scene = nil }
+                    SceneBuilder(store: store, subject: building, name: drafted ?? "") { scene = nil }
                 } else if let model, let shown {
                     // Keyed: the panel can go from one light straight to the next, and nothing half-done goes along.
                     content(model, shown, parts: target?.parts ?? []).id(model.ref)
@@ -67,6 +79,8 @@ struct LightSheet: View {
             // Removed, here or by someone else: there is nothing left to show.
             if gone { dismiss() }
         }
+        .onChange(of: scene) { sceneName = nil }
+        .onChange(of: ref) { details = false }
         .onChange(of: building == nil) { _, gone in
             // The scene was deleted by someone else, or its room went: back to what the panel shows of the room.
             if gone { scene = nil }
@@ -86,36 +100,16 @@ struct LightSheet: View {
         if let fetched = await store.history(of: id) { past = fetched }
     }
 
-    // ---- the title ----
-
-    /// Its name and under it what it is, with the way to close it at the right: Carbon's side panel head.
-    private func header(title: String?, about: String?) -> some View {
-        HStack(alignment: .top, spacing: Theme.s03) {
-            VStack(alignment: .leading, spacing: Theme.s02) {
-                Text(title ?? "")
-                    .type(.heading03)
-                    .foregroundStyle(Theme.textPrimary.color)
-                    .lineLimit(2)
-                    .accessibilityAddTraits(.isHeader)
-                Text(about ?? "")
-                    .type(.bodyCompact01)
-                    .foregroundStyle(Theme.textSecondary.color)
-                    .lineLimit(1)
+    /// What renames what the panel is about, once it is saved; nil for the whole home.
+    private func rename(_ model: SheetModel) -> ((String) async -> Bool)? {
+        if model.isWholeHome { return nil }
+        let (id, kind) = (model.ref.id, model.ref.kind)
+        return { name in
+            switch kind {
+            case .device: await store.rename(device: id, to: name)
+            case .group: await store.updateRoom(id, ["name": .string(name)])
             }
-            Spacer(minLength: 0)
-            Button {
-                dismiss()
-            } label: {
-                CarbonIcon(name: .close)
-                    .foregroundStyle(Theme.iconPrimary.color)
-                    .frame(width: Theme.touchTarget, height: Theme.touchTarget)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close")
-            .accessibilityIdentifier("close-sheet")
         }
-        .padding(EdgeInsets(top: Theme.s06, leading: Theme.s05, bottom: Theme.s05, trailing: Theme.s02))
     }
 
     // ---- the sections ----
@@ -137,6 +131,25 @@ struct LightSheet: View {
                 .padding(.bottom, -Theme.s05)
                 .accessibilityIdentifier("sheet-back")
             }
+            if let tabs = model.tabs {
+                // Over the tabs, whichever is shown.
+                ContentSwitcher(options: tabs, value: details ? "details" : "main") { details = $0 == "details" }
+                    .accessibilityIdentifier("sheet-tabs")
+            }
+            if details && model.tabs != nil {
+                detailsBody(model, shown, parts: parts)
+            } else {
+                mainBody(model, shown, parts: parts)
+            }
+        }
+        .padding(.horizontal, Theme.s05)
+        .padding(.top, Theme.s03)
+        .padding(.bottom, Theme.s09)
+    }
+
+    /// What is used: the controls, or a sensor's readings.
+    private func mainBody(_ model: SheetModel, _ shown: Snapshot, parts: [Device]) -> some View {
+        VStack(alignment: .leading, spacing: Theme.s07) {
             if model.notAnswering, let device = model.device {
                 Notice(kind: .warning, title: "Unreachable", text: SheetLayout.awayText(device, trouble: model.trouble, past: past))
             }
@@ -171,27 +184,29 @@ struct LightSheet: View {
                     }
                     presence(model)
                 }
-                if let room = model.room {
-                    RoomSettings(store: store, room: room, shown: shown)
-                }
-                if let device = model.device {
-                    // A sensor's history is more of what it reported; a light's comes under what can be set.
-                    if model.isSensor { history(of: device, parts: parts) }
-                    DeviceSettings(store: store, device: device, rooms: shown.groups, inRoom: model.inRoom)
-                    if !model.isSensor { history(of: device, parts: parts) }
-                    if !model.aboutRows.isEmpty { AboutRows(rows: model.aboutRows) }
-                }
-                if let removal = model.removal {
-                    PanelSection {
-                        ConfirmButton(title: removal, armedTitle: model.removalCost, fill: true) { remove(model) }
-                            .accessibilityIdentifier("remove")
-                    }
+            }
+        }
+    }
+
+    /// What is only looked up or set once: where it is, what happened to it, what it is, and taking it away; a
+    /// room's members and deleting it.
+    private func detailsBody(_ model: SheetModel, _ shown: Snapshot, parts: [Device]) -> some View {
+        PanelBody {
+            if let device = model.device {
+                DeviceSettings(store: store, device: device, rooms: shown.groups, inRoom: model.inRoom)
+                history(of: device, parts: parts)
+                if !model.aboutRows.isEmpty { AboutRows(rows: model.aboutRows) }
+            }
+            if let room = model.room {
+                RoomSettings(store: store, room: room, shown: shown)
+            }
+            if let removal = model.removal {
+                PanelSection {
+                    ConfirmButton(title: removal, armedTitle: model.removalCost, fill: true) { remove(model) }
+                        .accessibilityIdentifier("remove")
                 }
             }
         }
-        .padding(.horizontal, Theme.s05)
-        .padding(.top, Theme.s03)
-        .padding(.bottom, Theme.s09)
     }
 
     private func controls(_ blocks: ArraySlice<ControlsModel>) -> some View {

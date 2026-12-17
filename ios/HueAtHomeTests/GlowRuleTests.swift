@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import HueAtHome
 
-/// How the lights that are on light a tile, against what the page's own code gives for the same lights
-/// (web/look.jsx at fdfa540, run in Node with chroma-js 3.3.0 on made-up homes: Fixtures/glow.json). The page
+/// How the lights that are on fill a tile, against what the page's own code gives for the same lights
+/// (web/look.jsx at 227d710, run in Node with chroma-js 3.3.0 on made-up homes: Fixtures/glow.json). The page
 /// is the rule; these tests keep this one the same.
 struct GlowRuleTests {
     private struct Light: Decodable {
@@ -29,14 +29,6 @@ struct GlowRuleTests {
         var lab: [Double]
         var weight: Double
         var hex: String
-        var day: String
-        var night: String
-        var from: Double
-        var to: Double
-    }
-
-    private struct Stretch: Decodable {
-        var hex: String
         var from: Double
         var to: Double
     }
@@ -48,15 +40,25 @@ struct GlowRuleTests {
         var parts: [Part]?
         var solid: String?
         var ink: String?
-        var pool: [String]?
-        var poolNight: [String]?
-        var band: [Stretch]?
+        /// The bar's height, given where the lights show several colours.
+        var bar: String?
     }
 
     private struct White: Decodable {
         var kelvin: Int
         var hex: String
         var lab: [Double]
+    }
+
+    private struct Tint: Decodable {
+        var kelvin: Int
+        var brightness: Int?
+        var solid: String
+        var ink: String
+
+        enum CodingKeys: String, CodingKey {
+            case kelvin, brightness, solid = "--solid", ink = "--ink"
+        }
     }
 
     private struct Contrast: Decodable {
@@ -68,6 +70,7 @@ struct GlowRuleTests {
     private struct Fixture: Decodable {
         var cases: [Case]
         var whites: [White]
+        var tints: [Tint]
         var contrasts: [Contrast]
     }
 
@@ -77,14 +80,6 @@ struct GlowRuleTests {
     private func apart(_ one: String, _ other: String) -> Int {
         guard let a = RGBA(hex: one), let b = RGBA(hex: other) else { return .max }
         return [(a.red, b.red), (a.green, b.green), (a.blue, b.blue)].map { abs(Int(($0 * 255).rounded()) - Int(($1 * 255).rounded())) }.max() ?? 0
-    }
-
-    /// A day colour of the page's, and ours: the same, or a step of chroma (0.004, with the rounding to a byte) apart. A colour right on the edge of
-    /// what a screen shows (a pale blue at 255 in one channel) goes round the maths and back a hair over or under
-    /// it, and the page then lightens it one step less or more: not a difference worth a screen's notice.
-    private func sameByDay(_ one: String, _ other: String) -> Bool {
-        guard let a = RGBA(hex: one), let b = RGBA(hex: other) else { return false }
-        return OKLab(a).distance(to: OKLab(b)) <= 0.006
     }
 
     private func close(_ lab: OKLab, _ expected: [Double]) -> Bool {
@@ -107,30 +102,36 @@ struct GlowRuleTests {
             for (part, page) in zip(glow.parts, parts) {
                 #expect(close(part.lab, page.lab), "\(name): \(part.lab) against \(page.lab)")
                 #expect(part.weight == page.weight, "\(name)")
-                #expect(abs(part.from - page.from / 100) < 1e-9 && abs(part.to - page.to / 100) < 1e-9, "\(name)")
+                #expect(abs(part.from * 100 - page.from) < 1e-7 && abs(part.to * 100 - page.to) < 1e-7, "\(name)")
                 #expect(apart(part.hex, page.hex) <= 1, "\(name): \(part.hex) against \(page.hex)")
-                #expect(sameByDay(part.day, page.day), "\(name) by day: \(part.day) against \(page.day)")
-                #expect(apart(part.night, page.night) <= 1, "\(name) by night: \(part.night) against \(page.night)")
             }
             #expect(glow.solid.map { apart($0, expected.solid ?? "") <= 1 } == true, "\(name)")
             #expect(glow.ink == expected.ink, "\(name)")
-            #expect(glow.pool(night: false).count == expected.pool?.count, "\(name)")
-            #expect(zip(glow.pool(night: false), expected.pool ?? []).allSatisfy { sameByDay($0, $1) }, "\(name) by day")
-            #expect(zip(glow.pool(night: true), expected.poolNight ?? []).allSatisfy { apart($0, $1) <= 1 }, "\(name) by night")
-            // The bar: each colour from where its share starts to where it ends, to a tenth of a percent as the page writes it.
-            for (part, page) in zip(glow.parts, expected.band ?? []) {
-                #expect(abs(part.from * 100 - page.from) <= 0.05 + 1e-9 && abs(part.to * 100 - page.to) <= 0.05 + 1e-9, "\(name) bar")
-                #expect(apart(part.hex, page.hex) <= 1, "\(name) bar")
-            }
+            // Several colours are a bar of stretches; one is flat, and the bar is the ink.
+            #expect((glow.parts.count > 1) == (expected.bar != nil), "\(name)")
         }
     }
 
-    @Test func aWhiteIsPaleByItsTemperatureAsThePageDrawsIt() {
+    @Test func aWhiteIsChromaJsOwnForItsTemperatureAndAColdOneIsPaleBlue() {
         for white in Self.fixture.whites {
             let glow = Glow(sources: [.init(kelvin: white.kelvin)])
             #expect(close(glow.parts[0].lab, white.lab), "\(white.kelvin) K")
             #expect(apart(glow.parts[0].hex, white.hex) <= 1, "\(white.kelvin) K: \(glow.parts[0].hex) against \(white.hex)")
         }
+        #expect(Glow(sources: [.init(kelvin: 5001)]).colors == [Glow.cool] && Glow(sources: [.init(kelvin: 9000)]).colors == [Glow.cool])
+    }
+
+    @Test func aPresetsTintIsTheWhitesColourDarkerTheDimmerItIsAsThePageDrawsIt() {
+        #expect(Self.fixture.tints.count > 40)
+        for page in Self.fixture.tints {
+            let tint = Glow.tint(kelvin: page.kelvin, brightness: page.brightness ?? 100)
+            #expect(apart(tint.solid, page.solid) <= 1, "\(page.kelvin) K at \(page.brightness ?? 100): \(tint.solid) against \(page.solid)")
+            #expect(tint.ink == page.ink, "\(page.kelvin) K at \(page.brightness ?? 100)")
+        }
+        // Dimmer is darker, and what is written on it follows.
+        let (bright, dim) = (Glow.tint(kelvin: 2700, brightness: 100), Glow.tint(kelvin: 2700, brightness: 1))
+        #expect(bright.ink == Glow.darkInk && dim.ink == Glow.lightInk)
+        #expect(RGBA(hex: dim.solid)!.luminance < RGBA(hex: bright.solid)!.luminance)
     }
 
     @Test func contrastIsChromaJsOwn() {
@@ -151,8 +152,7 @@ struct GlowRuleTests {
         #expect(!Glow([.humidifier("h", tankEmpty: true)]).isLit)
         #expect(!Glow([]).isLit)
         let none = Glow([Device.light("a", on: false)])
-        #expect(none.solid == nil && none.ink == nil && none.inkIsDark && none.colors.isEmpty)
-        #expect(none.pool(night: false).isEmpty && none.band(width: 100).isEmpty)
+        #expect(none.solid == nil && none.ink == nil && none.colors.isEmpty && none.band(width: 100).isEmpty)
     }
 
     @Test func whitesThatHardlyDifferAreOneColourAndNoMoreThanFiveAreShown() {
@@ -160,21 +160,20 @@ struct GlowRuleTests {
             Device.light("a", kelvin: 2700), Device.light("b", kelvin: 2650), Device.light("c", kelvin: 2750),
             Device.light("d", color: "#ffe0b5"),
         ])
-        #expect(warm.parts.count == 1)
+        // The page's own answer: the three 2,700 K-ish whites are one, the paler #ffe0b5 stays a second stretch.
+        #expect(warm.parts.count == 2)
         let many = ["#ff2020", "#ff9020", "#20d040", "#20e0e0", "#2050ff", "#c020ff", "#ff20a0"]
         #expect(Glow(palette: many).parts.count == Glow.most)
         #expect(Glow(palette: many).parts.reduce(0) { $0 + $1.weight } == 700)
     }
 
     @Test func aLightWithNothingToSayOfItsColourIsAPlainWarmWhite() {
-        #expect(Glow([Device.light("a")]).colors == ["#ffce97"])
-        #expect(Glow([Device.light("a")]).colors == Glow(sources: [.init(kelvin: Glow.plain)]).colors)
+        #expect(Glow([Device.light("a")]).colors == [Glow.warm])
     }
 
-    @Test func aWhiteByItsTemperatureWinsOverItsColour() {
-        let both = Glow([Device.light("a", color: "#ff0000", kelvin: 3000)])
-        #expect(both.colors == Glow(sources: [.init(kelvin: 3000)]).colors)
-        #expect(both.colors != ["#ff0000"])
+    @Test func aColdWhiteWinsOverItsColourAndAWarmOneLosesToIt() {
+        #expect(Glow([Device.light("a", color: "#ff0000", kelvin: 6500)]).colors == [Glow.cool])
+        #expect(Glow([Device.light("a", color: "#ff0000", kelvin: 3000)]).colors == ["#ff0000"])
     }
 
     @Test func aHumidifierThatIsOnIsMist() {
@@ -200,52 +199,19 @@ struct GlowRuleTests {
 
     @Test func inkIsChosenByContrastAsThePageChoosesIt() {
         func ink(_ color: String) -> String? { Glow([Device.light("a", color: color)]).ink }
-        for color in ["#ffc37a", "#cbdcff", "#9fd9f5", "#7b7b7b", "#ff0000", "#0a84ff"] {
+        for color in [Glow.warm, Glow.cool, Glow.mist, "#7b7b7b", "#ff0000", "#0a84ff"] {
             #expect(ink(color) == Glow.darkInk, "\(color)")
         }
         for color in ["#5000ff", "#a437ff", "#777777", "#787878", "#7a7a7a"] {
             #expect(ink(color) == Glow.lightInk, "\(color)")
         }
-        #expect(Glow([Device.light("a", color: "#ffc37a")]).inkIsDark && !Glow([Device.light("a", color: "#5000ff")]).inkIsDark)
         #expect(abs(RGBA(0x777777).contrast(with: RGBA(0xFFFFFF)) - 4.48) < 0.01)
         #expect(abs(RGBA(0x000000).contrast(with: RGBA(0xFFFFFF)) - 21) < 0.001)
     }
 
-    @Test func byDayEveryColourIsLightAndCalmAndByNightNoneIsLight() {
-        let colours = ["#ff0000", "#0000ff", "#00ff00", "#a437ff", "#000000", "#ffffff", "#808080", "#ff7a1a"]
-        for color in colours {
-            let part = Glow(palette: [color]).parts[0]
-            let day = OKLab(RGBA(hex: part.day)!).lch
-            let night = OKLab(RGBA(hex: part.night)!).lch
-            // A hex is whole bytes, so a little under.
-            #expect(day.l >= Glow.dayLightness - 0.01 && day.chroma <= Glow.dayChroma + 0.01, "\(color) by day")
-            #expect(night.l <= Glow.nightLightness + 0.01, "\(color) by night")
-        }
-    }
+    // ---- the bar ----
 
-    // ---- the pool and the bar ----
-
-    @Test func aPoolGrowsAndStrengthensWithTheLevel() {
-        #expect(abs(Glow.reach(level: 100) - 1.25) < 1e-12 && abs(Glow.reach(level: 1) - 0.557) < 1e-12)
-        #expect(abs(Glow.strength(level: 100) - 1) < 1e-12 && abs(Glow.strength(level: 50) - 0.8) < 1e-12)
-    }
-
-    @Test func ringsLieFromEightToSeventyPercentOfTheReach() {
-        #expect(Glow.rings(1) == [0])
-        #expect(Glow.rings(2) == [0.08, 0.7])
-        #expect(Glow.rings(3) == [0.08, 0.39, 0.7])
-        #expect(Glow.rings(5) == [0.08, 0.24, 0.39, 0.55, 0.7])
-        #expect(Glow.rings(4) == [0.08, 0.29, 0.49, 0.7])
-    }
-
-    @Test func thePoolFadesAsAGaussianFromTheCorner() {
-        #expect(Glow.fade.count == 11 && Glow.fade.first?.strength == 1 && Glow.fade.last?.strength == 0)
-        for (at, strength) in Glow.fade.dropLast() {
-            #expect(abs(strength - exp(-4.6 * at * at)) < 0.001, "at \(at)")
-        }
-    }
-
-    @Test func eachColourHasItsShareOfTheBarWithTheDarkBetweenTwo() {
+    @Test func eachColourHasItsShareOfTheBarWithAnInkLineBetweenTwo() {
         let five = Glow(palette: ["#ff2020", "#20d040", "#2050ff", "#ffe020", "#20e0e0"])
         let stretches = five.band(width: 200)
         #expect(stretches.count == 5 && stretches.first?.start == 0 && abs((stretches.last?.end ?? 0) - 200) < 1e-9)
@@ -270,11 +236,5 @@ struct GlowRuleTests {
                 }
             }
         }
-    }
-
-    @Test func aColourAScreenCannotShowIsClippedAndAGreyHasNoHue() {
-        #expect(OKLab(l: 0.8, chroma: 0.3, hue: 264).isClipped)
-        #expect(!OKLab(l: 0.8, chroma: 0.05, hue: 264).isClipped)
-        #expect(OKLab(RGBA(0x808080)).lch.hue == 0)
     }
 }

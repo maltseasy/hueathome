@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The scene builder, in the sheet in place of what it shows: a name; a few words and colours from which the scene
+/// The scene builder, in the sheet in place of what it shows, under its name at the sheet's title (`name`): a few words and colours from which the scene
 /// writer makes a look for every light of the room, each as its light can show it; or the lights as they are
 /// now. A tap on a light sets its look by hand: lit, off, or left as it is, and what it shows, seen on the light
 /// as it is set. What the builder holds is tried on the lights, and kept once saved (`SceneBody` in
@@ -8,6 +8,8 @@ import SwiftUI
 struct SceneBuilder: View {
     let store: LiveStore
     var subject: SceneSubject
+    /// What the sheet's title says it is called: kept with the rest of the scene when it is saved.
+    var name: String
     /// The way back to the room, after Save or Delete.
     var back: () -> Void
 
@@ -21,11 +23,13 @@ struct SceneBuilder: View {
     /// Shows each look set by hand on its light, a few a second at most.
     @State private var trial: SceneTrial
 
-    init(store: LiveStore, subject: SceneSubject, back: @escaping () -> Void) {
+    init(store: LiveStore, subject: SceneSubject, name: String, back: @escaping () -> Void) {
         self.store = store
         self.subject = subject
+        self.name = name
         self.back = back
-        let draft = subject.scene.map(SceneDraft.init) ?? SceneDraft()
+        var draft = subject.scene.map(SceneDraft.init) ?? SceneDraft()
+        draft.name = name
         _draft = State(initialValue: draft)
         _opened = State(initialValue: draft)
         _trial = State(initialValue: SceneTrial { await store.tryScene($0) })
@@ -41,15 +45,6 @@ struct SceneBuilder: View {
             VStack(alignment: .leading, spacing: Theme.s07) {
                 backButton
                 PanelBody {
-                    PanelSection {
-                        CarbonTextField(label: "Name", text: $draft.name)
-                            .autocorrectionDisabled()
-                            .onChange(of: draft.name) { _, now in
-                                let cut = NameField.limited(now)
-                                if cut != now { draft.name = cut }
-                            }
-                            .accessibilityIdentifier("scene-name")
-                    }
                     if let writer {
                         PanelSection(heading: "Describe it") { describe(writer) }
                     }
@@ -66,6 +61,7 @@ struct SceneBuilder: View {
             .padding(.bottom, Theme.s09)
             .environment(\.tileGround, Theme.layer2)
             .interactiveDismissDisabled(draft != opened)
+            .onChange(of: name) { _, now in draft.name = now }
             .onChange(of: editing) { _, now in
                 guard now != nil else { return }
                 withAnimation { proxy.scrollTo("editor", anchor: .center) }
@@ -259,7 +255,7 @@ struct SceneBuilder: View {
     }
 }
 
-/// A light a scene may set, as a tile: lit by the colours the scene gives it, pale while the scene leaves it as it is.
+/// A light a scene may set, as a tile: filled with the colours the scene gives it, pale while the scene leaves it as it is.
 /// A tap sets it by hand (`.scene-looks .home-tile`).
 struct SceneLookTile: View {
     var look: SceneLook
@@ -270,12 +266,11 @@ struct SceneLookTile: View {
 
     var body: some View {
         let glow = look.glow
-        let ink = look.place == .left ? Theme.textSecondary.color : Theme.textPrimary.color
+        let ink = glow.ink(look.place == .left ? Theme.textSecondary.color : Theme.textPrimary.color)
         Button(action: onTap) {
             ZStack(alignment: .topLeading) {
-                ground.color
-                if glow.isLit { GlowPool(glow: glow, level: 100) }
-                TileWords(name: look.name, about: look.about, ink: ink)
+                glow.ground(ground.color)
+                TileWords(name: look.name, about: look.about, ink: ink, lit: glow.isLit)
                     .padding(Theme.s05)
                 if picked {
                     Rectangle().strokeBorder(Theme.borderInteractive.color, lineWidth: 2)
@@ -286,7 +281,7 @@ struct SceneLookTile: View {
             .clipShape(Rectangle())
             .contentShape(Rectangle())
         }
-        .buttonStyle(PressedTileStyle())
+        .buttonStyle(PressedTileStyle(lit: glow.isLit))
         .accessibilityLabel("\(look.name), \(look.about)")
         .accessibilityAddTraits(picked ? .isSelected : [])
         .accessibilityHint(picked ? "Closes its controls" : "Sets what the scene does with it")

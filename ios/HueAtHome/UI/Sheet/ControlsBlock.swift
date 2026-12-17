@@ -52,11 +52,7 @@ struct ControlsBlock: View {
                 .environment(\.tileGround, Theme.layer2)
         }
         if model.warmth != nil {
-            // Two to a line: "Concentrate" breaks in three columns.
-            Choice(
-                label: "Preset", wide: true,
-                options: SheetLayout.presets.map { ChoiceOption(value: $0.name, label: $0.name) },
-                value: model.preset, onPick: choosePreset)
+            PresetRow(chosen: model.preset, onPick: choosePreset)
         }
         if model.picksMode {
             ContentSwitcher(
@@ -77,8 +73,12 @@ struct ControlsBlock: View {
             }
         }
         if !model.effects.isEmpty {
-            Choice(label: "Effect", wide: true, options: model.effects, value: model.effect) { effect in
-                go(["effect": .string(effect)])
+            // Rarely used: put away under a heading that says which one runs.
+            Disclosure(title: model.effectTitle, identifier: "effects") {
+                Choice(wide: true, options: model.effects, value: model.effect) { effect in
+                    go(["effect": .string(effect)])
+                }
+                .padding(.top, Theme.s03)
             }
         }
         if let field = model.speed {
@@ -117,5 +117,86 @@ struct ControlsBlock: View {
         } else {
             go(["color": .string(hex)])
         }
+    }
+}
+
+/// The presets in one row, each in the colour of the light it sets, with the one the light shows now marked by a
+/// line of its ink inside its edge; more of them a swipe to the side away (`Presets` in web/LightSheet.jsx).
+private struct PresetRow: View {
+    var chosen: String?
+    var onPick: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.s03) {
+            FieldLabel(text: "Preset")
+            ScrollView(.horizontal) {
+                HStack(spacing: Theme.s02) {
+                    ForEach(SheetLayout.presets, id: \.name) { preset in tile(preset) }
+                }
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private func tile(_ preset: WhitePreset) -> some View {
+        let tint = Glow.tint(kelvin: preset.kelvin, brightness: preset.brightness)
+        let ink = Color(hex: tint.ink) ?? .white
+        let on = preset.name == chosen
+        return Button {
+            onPick(preset.name)
+        } label: {
+            Text(preset.name)
+                .type(.bodyCompact01)
+                .foregroundStyle(ink)
+                .multilineTextAlignment(.leading)
+                .padding(Theme.s03)
+                .frame(width: 104, height: 72, alignment: .bottomLeading)
+                .background(Color(hex: tint.solid) ?? .clear)
+                .overlay(alignment: .topTrailing) {
+                    if on { CarbonIcon(name: .checkmarkFilled, size: 16).foregroundStyle(ink).padding(Theme.s03) }
+                }
+                .overlay { if on { Rectangle().strokeBorder(ink, lineWidth: 2) } }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressedTileStyle(lit: true))
+        .accessibilityLabel(preset.name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// What is put away: a row that says what it is about, with a chevron, and opens in place to what is under it
+/// (Carbon's accordion).
+struct Disclosure<Content: View>: View {
+    var title: String
+    var identifier: String
+    @ViewBuilder var content: Content
+
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                open.toggle()
+            } label: {
+                HStack(spacing: Theme.s03) {
+                    Text(title)
+                        .type(.bodyCompact01)
+                        .foregroundStyle(Theme.textPrimary.color)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    CarbonIcon(name: .chevronDown, size: 16)
+                        .foregroundStyle(Theme.iconPrimary.color)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .frame(minHeight: Theme.large)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            .accessibilityIdentifier(identifier)
+            if open { content }
+        }
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.borderSubtle.color).frame(height: 1) }
+        .animation(.easeInOut(duration: 0.11), value: open)
     }
 }

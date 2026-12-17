@@ -53,12 +53,12 @@ struct RGBA: Equatable {
 }
 
 /// How a tile shows the lights that are on, as the page works it out (web/look.jsx, `glow`): their colours as a
-/// few, weighed by how bright each is. Whites that hardly differ are one colour, and none of them is drawn as
-/// the strong orange a bridge reports. The tile itself stays Carbon's layer: the colours fall into its top right
-/// corner as a pool of light, colour the power square and make the bar under its name.
+/// few, weighed by how bright each is. Whites that hardly differ are one colour. A tile that is on is filled flat
+/// with the one most of its light is, written in the ink that reads on it, and where the lights show several the
+/// bar under its name has each by its share. Nothing blends into anything.
 struct Glow: Equatable {
-    /// What one light, or one colour of a scene's palette, shows: a white by its temperature, else a colour,
-    /// else a plain warm white (`shown`). `brightness` weighs it against the others.
+    /// What one light, or one colour of a scene's palette, shows: a cold white, else its colour, else a white by
+    /// its temperature, else a plain warm white (`shown`). `brightness` weighs it against the others.
     struct Source: Equatable {
         var kelvin: Int?
         var color: String?
@@ -89,41 +89,27 @@ struct Glow: Equatable {
         /// Where its share of the bar starts and ends, from 0 to 1.
         var from: Double
         var to: Double
-        /// As it is: the power square, the bar and the dot are this colour.
+        /// As it is: a stretch of the bar and the dot are this colour.
         var hex: String
-        /// As it lights a pale tile by day, and a dark one by night.
-        var day: String
-        var night: String
     }
 
     /// A humidifier that is on.
     static let mist = "#9fd9f5"
-    /// The two inks a lit power square can be written in: Carbon's darkest grey, or white.
+    /// A light that says nothing of its colour: a plain warm bulb.
+    static let warm = "#ffc37a"
+    /// A cold white, which as it is would not show on a pale page.
+    static let cool = "#cbdcff"
+    /// A white colder than this, in kelvin, is `cool`.
+    static let coldAbove = 5000
+    /// The two inks a tile can be written in: Carbon's darkest grey, or white.
     static let darkInk = "#161616"
     static let lightInk = "#ffffff"
-    /// A light that says nothing of its colour: a plain warm bulb, in kelvin.
-    static let plain = 2700
     /// Colours nearer than this (a distance in OKLab) are one colour.
     static let near = 0.07
     /// Colours shown for one tile, at most.
     static let most = 5
     /// The least share of the bar a colour is given, however few lights show it.
     static let least = 0.12
-    /// By day the light on a tile is a wash: no darker than this (OKLCH lightness), no stronger than this chroma.
-    static let dayLightness = 0.8
-    static let dayChroma = 0.14
-    /// By night it is no lighter than this, so that Carbon's light text reads on it.
-    static let nightLightness = 0.52
-
-    /// A white by its temperature as the eye has it in a room: pale, warm below 5,700 K, plain white there,
-    /// cool above. Mixed in OKLab between these stops (`WHITES`).
-    private static let whites: [(kelvin: Double, lab: OKLab)] = {
-        let stops: [(Double, UInt32)] = [
-            (2000, 0xFFB46B), (2700, 0xFFCE97), (4000, 0xFFE5C1), (5000, 0xFFF5E3), (5700, 0xFFFFFF), (6500, 0xD8E9FF),
-            (9000, 0xBAD6FF),
-        ]
-        return stops.map { (kelvin: $0.0, lab: OKLab(RGBA($0.1))) }
-    }()
 
     /// The colours of the lights, each once and weighed; empty while none is on. Only a light that is on and
     /// answers counts, and a humidifier with an empty tank is on and makes no light.
@@ -148,52 +134,29 @@ struct Glow: Equatable {
         parts = zip(line, shares).map { group, share in
             let to = from + share / whole
             defer { from = to }
-            return Part(
-                lab: group.lab, weight: group.weight, from: from, to: to, hex: group.lab.hex,
-                day: Self.byDay(group.lab), night: Self.byNight(group.lab))
+            return Part(lab: group.lab, weight: group.weight, from: from, to: to, hex: group.lab.hex)
         }
     }
 
     var isLit: Bool { !parts.isEmpty }
-    /// The colours, each as it is, in the order round the colour circle that the pool and the bar have them.
+    /// The colours, each as it is, in the order round the colour circle that the bar has them.
     var colors: [String] { parts.map(\.hex) }
-    /// The colour most of the light is: the power square's. Of two as heavy, the first. Nil while nothing is lit.
+    /// The colour most of the light is: the tile is filled with it. Of two as heavy, the first. Nil while
+    /// nothing is lit.
     var solid: String? { heaviest?.hex }
     /// What is written on `solid`: whichever of the two inks stands out more against it (`--ink`); nil while
     /// nothing is lit.
-    var ink: String? {
-        guard let solid else { return nil }
-        guard let color = RGBA(hex: solid) else { return Self.darkInk }
-        return color.contrast(with: RGBA(0x161616)) >= color.contrast(with: RGBA(0xFFFFFF)) ? Self.darkInk : Self.lightInk
+    var ink: String? { solid.map(Self.ink(on:)) }
+
+    /// Whichever of the two inks stands out more against a colour (`inkOn`).
+    static func ink(on hex: String) -> String {
+        guard let color = RGBA(hex: hex) else { return darkInk }
+        return color.contrast(with: RGBA(0x161616)) >= color.contrast(with: RGBA(0xFFFFFF)) ? darkInk : lightInk
     }
-    /// The ink is dark, as it is while nothing is lit.
-    var inkIsDark: Bool { ink != Self.lightInk }
 
     private var heaviest: Part? {
         parts.reduce(nil) { best, part in best.map { part.weight > $0.weight ? part : $0 } ?? part }
     }
-
-    // ---- the pool ----
-
-    /// The colours of the pool by day or by night: one, or several that lie in rings about the corner.
-    func pool(night: Bool) -> [String] { parts.map { night ? $0.night : $0.day } }
-
-    /// How far a pool reaches, as a share of the tile's height: it grows with the level.
-    static func reach(level: Int) -> Double { 0.55 + 0.007 * Double(level) }
-
-    /// How strong it is, from 0 to 1.
-    static func strength(level: Int) -> Double { 0.6 + 0.004 * Double(level) }
-
-    /// Where the rings lie, each as a share of the reach from the corner: the first at 8%, the last at 70%.
-    static func rings(_ count: Int) -> [Double] {
-        count < 2 ? [0] : (0..<count).map { (8 + Double($0) * 62 / Double(count - 1)).rounded() / 100 }
-    }
-
-    /// How the pool fades from the corner to its reach, as a share of it: exp(-4.6 t²) by tenths of the way.
-    static let fade: [(at: Double, strength: Double)] = [
-        (0, 1), (0.1, 0.955), (0.2, 0.832), (0.3, 0.661), (0.4, 0.479), (0.5, 0.317), (0.6, 0.191), (0.7, 0.105),
-        (0.8, 0.053), (0.9, 0.024), (1, 0),
-    ]
 
     // ---- the bar ----
 
@@ -204,8 +167,8 @@ struct Glow: Equatable {
         var end: Double
     }
 
-    /// Each colour its share of a lit part `width` points long, with a line of the dark, two points wide,
-    /// between two colours.
+    /// Each colour its share of a lit part `width` points long, with a line two points wide between two colours
+    /// (of the ink: the bar draws it).
     func band(width: Double) -> [Stretch] {
         parts.enumerated().map { n, part in
             let start = part.from * width + (n == 0 ? 0 : 1)
@@ -216,28 +179,42 @@ struct Glow: Equatable {
 
     // ---- the colours ----
 
-    /// The colour a light shows: a white by its temperature, else its colour, else a plain warm white.
-    private static func shown(_ source: Source) -> OKLab {
-        if source.mist { return OKLab(RGBA(hex: mist) ?? RGBA(0xFFFFFF)) }
-        if let kelvin = source.kelvin, kelvin != 0 { return white(Double(kelvin)) }
-        if let color = source.color.flatMap(RGBA.init(hex:)) { return OKLab(color) }
-        return white(Double(plain))
+    /// What a white at a brightness looks like, for something that sets it (a preset): the white's colour, darker
+    /// the dimmer it is, and the ink that reads on it (`tint` in web/look.jsx).
+    static func tint(kelvin: Int, brightness: Int = 100) -> (solid: String, ink: String) {
+        let dark = OKLab(RGBA(0x161616))
+        let solid = dark.mixed(with: white(Double(kelvin)), by: 0.4 + 0.6 * (Double(brightness) / 100).squareRoot()).hex
+        return (solid, ink(on: solid))
     }
 
+    /// The colour a light shows: a cold white as a pale blue, else its colour, else a white by its temperature, else
+    /// a plain warm white.
+    private static func shown(_ source: Source) -> OKLab {
+        if source.mist { return OKLab(RGBA(hex: mist) ?? RGBA(0xFFFFFF)) }
+        if let kelvin = source.kelvin, kelvin > coldAbove { return OKLab(RGBA(hex: cool) ?? RGBA(0xFFFFFF)) }
+        if let color = source.color.flatMap(RGBA.init(hex:)) { return OKLab(color) }
+        if let kelvin = source.kelvin, kelvin != 0 { return white(Double(kelvin)) }
+        return OKLab(RGBA(hex: warm) ?? RGBA(0xFFFFFF))
+    }
+
+    /// A white of this temperature as a colour: a cold one as a pale blue, the rest as chroma.js has them.
     private static func white(_ kelvin: Double) -> OKLab {
-        let (first, last) = (whites[0], whites[whites.count - 1])
-        let t = min(max((kelvin - first.kelvin) / (last.kelvin - first.kelvin), 0), 1)
-        let position = { (n: Int) in (whites[n].kelvin - first.kelvin) / (last.kelvin - first.kelvin) }
-        for n in whites.indices {
-            if t <= position(n) || n == whites.count - 1 { return whites[n].lab }
-            if t < position(n + 1) {
-                // As chroma.js has it, from what a screen shows of the mixture: a white that mixes past what a
-                // screen can show is held to it.
-                let mixture = whites[n].lab.mixed(with: whites[n + 1].lab, by: (t - position(n)) / (position(n + 1) - position(n)))
-                return OKLab(mixture.color)
-            }
+        kelvin > Double(coldAbove) ? OKLab(RGBA(hex: cool) ?? RGBA(0xFFFFFF)) : OKLab(temperature(kelvin))
+    }
+
+    /// `chroma.temperature`: a blackbody's colour (Neil Bartlett's fit), each channel held to its range.
+    static func temperature(_ kelvin: Double) -> RGBA {
+        let temp = kelvin / 100
+        var red = 255.0, green = 0.0, blue = 255.0
+        if temp < 66 {
+            if temp >= 6 { green = -155.25485562709179 - 0.44596950469579133 * (temp - 2) + 104.49216199393888 * log(temp - 2) }
+            blue = temp < 20 ? 0 : -254.76935184120902 + 0.8274096064007395 * (temp - 10) + 115.67994401066147 * log(temp - 10)
+        } else {
+            red = 351.97690566805693 + 0.114206453784165 * (temp - 55) - 40.25366309332127 * log(temp - 55)
+            green = 325.4494125711974 + 0.07943456536662342 * (temp - 50) - 28.0852963507957 * log(temp - 50)
         }
-        return last.lab
+        func held(_ channel: Double) -> Double { min(max(channel, 0), 255) / 255 }
+        return RGBA(red: held(red), green: held(green), blue: held(blue))
     }
 
     /// The lights as a few colours, each weighed by how many show it and how bright: the two nearest are made
@@ -270,26 +247,5 @@ struct Glow: Equatable {
         }
         let first = round.indices.reduce(0) { best, n in gap(n) > gap(best) ? n : best }
         return Array(round[first...] + round[..<first])
-    }
-
-    /// By day a wash on a white layer: lightened and calmed, then brought to what a screen shows.
-    private static func byDay(_ lab: OKLab) -> String {
-        // As chroma.js does it, from what a screen shows of the colour: with its channels held to their range.
-        let (lightness, strong, hue) = OKLab(lab.color).lch
-        let l = max(lightness, dayLightness)
-        var chroma = min(strong, dayChroma)
-        var colour = OKLab(l: l, chroma: chroma, hue: hue)
-        while colour.isClipped && chroma > 0 {
-            chroma = max(0, chroma - 0.004)
-            colour = OKLab(l: l, chroma: chroma, hue: hue)
-        }
-        return colour.hex
-    }
-
-    /// By night the light itself, dimmed as a dimmer does (lightness and chroma together).
-    private static func byNight(_ lab: OKLab) -> String {
-        let dimmed = lab.l <= nightLightness
-            ? lab : OKLab(l: nightLightness, a: lab.a * nightLightness / lab.l, b: lab.b * nightLightness / lab.l)
-        return dimmed.hex
     }
 }

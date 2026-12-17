@@ -33,7 +33,7 @@ struct AutomationSheet: View {
         let shown = store.shown
         let saved = automation.flatMap { id in shown?.automations.first { $0.id == id } }
         VStack(spacing: 0) {
-            header(saved)
+            header(saved, shown)
             if let shown {
                 if let saved, !AutomationsLayout.isSimple(saved) {
                     api(saved, shown)
@@ -56,28 +56,22 @@ struct AutomationSheet: View {
         }
     }
 
-    /// The name, and the way to close it at the right: Carbon's side panel head.
-    private func header(_ saved: Automation?) -> some View {
-        HStack(alignment: .top, spacing: Theme.s03) {
-            Text(saved?.name ?? location.map(LeavingArrivingLayout.name) ?? "New automation")
-                .type(.heading03)
-                .foregroundStyle(Theme.textPrimary.color)
-                .lineLimit(2)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            Button {
-                onDone()
-            } label: {
-                CarbonIcon(name: .close)
-                    .foregroundStyle(Theme.iconPrimary.color)
-                    .frame(width: Theme.touchTarget, height: Theme.touchTarget)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close")
-            .accessibilityIdentifier("close-automation")
-        }
-        .padding(EdgeInsets(top: Theme.s06, leading: Theme.s05, bottom: Theme.s05, trailing: Theme.s02))
+    /// The name (the one typed, else what the automation does) with the pencil that changes it, and the way to close
+    /// at the right: Carbon's side panel head. The form keeps a new name until Save; one made through the API, which
+    /// the form cannot show, is renamed at once.
+    private func header(_ saved: Automation?, _ shown: Snapshot?) -> some View {
+        let places = shown.map { AutomationForm.places($0) + AutomationForm.lights($0) + AutomationForm.humidifiers($0) } ?? []
+        let typed = form.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let named = [typed, form.suggestedName(places), location.map(LeavingArrivingLayout.name)].compactMap { $0 }.first { !$0.isEmpty }
+        let made = saved.flatMap { AutomationsLayout.isSimple($0) ? nil : $0 }
+        return SheetHeader(
+            title: made?.name ?? named ?? "New automation",
+            onRename: { name in
+                if let made { return await store.updateAutomation(made.id, .object(["name": .string(name)])) }
+                form.name = name
+                return true
+            },
+            ready: store.canSend, closeIdentifier: "close-automation", onClose: onDone)
     }
 
     // ---- made through the API ----
@@ -154,14 +148,6 @@ struct AutomationSheet: View {
                                 value: AutomationsLayout.fades.first { $0 * 60_000 == form.fadeMs }.map(String.init)
                             ) { form.fadeMs = (Int($0) ?? 0) * 60_000 }
                         }
-                    }
-                    PanelSection {
-                        CarbonTextField(label: "Name", text: $form.name, prompt: form.suggestedName(all) ?? "")
-                            .autocorrectionDisabled()
-                            .onChange(of: form.name) { _, now in
-                                let kept = NameField.limited(now)
-                                if kept != now { form.name = kept }
-                            }
                     }
                     if let saved {
                         PanelSection {

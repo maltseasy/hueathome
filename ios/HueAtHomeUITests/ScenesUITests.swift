@@ -51,7 +51,8 @@ final class ScenesUITests: DemoTestCase {
         let new = app.element(id: "new-scene")
         app.reveal(new)
         new.tap()
-        let name = app.element(id: "scene-name")
+        // A new scene has its name field open at the title from the start.
+        let name = app.textFields["Name"]
         XCTAssertTrue(name.waitForExistence(timeout: DemoHome.patience), "The builder did not open")
 
         // Nothing can be saved yet.
@@ -59,9 +60,11 @@ final class ScenesUITests: DemoTestCase {
         let about = app.element(id: "scene-about")
         about.tap()
         about.typeText("Warm and low")
-        // Return in the name is what puts the keyboard away.
+        // Return in the name is what puts the keyboard away, and the field closes: the name is the title now.
         name.tap()
         name.typeText("Test dusk\n")
+        XCTAssertTrue(app.text("Test dusk").waitForExistence(timeout: DemoHome.patience), "The title did not take the name")
+        XCTAssertTrue(name.waitForNonExistence(timeout: DemoHome.patience))
         app.element(id: "scene-write").tap()
 
         // The stand-in writer gives every light of the room a look.

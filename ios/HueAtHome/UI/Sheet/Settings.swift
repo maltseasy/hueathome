@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A room's name and what is in it (`RoomSettings` in web/LightSheet.jsx).
+/// What is in a room: every light and sensor, one tap moves it in or out (`RoomSettings` in web/LightSheet.jsx).
 struct RoomSettings: View {
     let store: LiveStore
     var room: LightGroup
@@ -19,10 +19,7 @@ struct RoomSettings: View {
 
     var body: some View {
         let chosen = Set(held.value ?? room.deviceIds)
-        PanelSection(heading: "Details") {
-            NameField(name: room.name, ready: store.canSend) { name in
-                Task { await store.updateRoom(room.id, ["name": .string(name)]) }
-            }
+        PanelSection {
             Choice(
                 label: "In this room", wide: true,
                 options: SheetLayout.roomChoices(room, chosen: chosen, order: order, in: shown),
@@ -30,13 +27,13 @@ struct RoomSettings: View {
             ) { ids in
                 $held.hold(ids) { await store.updateRoom(room.id, ["deviceIds": .array(ids.map(JSONValue.string))]) }
             }
-            // None while nothing can be sent: it would move and move back. The name above keeps what is typed.
+            // None while nothing can be sent: it would move and move back.
             .allowsHitTesting(store.canSend)
         }
     }
 }
 
-/// A light's or sensor's name, and the room it is in: every room is in view, one tap moves it.
+/// The room a light or sensor is in: every room is in view, one tap moves it (`Where`).
 struct DeviceSettings: View {
     let store: LiveStore
     var device: Device
@@ -49,10 +46,7 @@ struct DeviceSettings: View {
     private static let none = "none"
 
     var body: some View {
-        PanelSection(heading: "Details") {
-            NameField(name: device.name, ready: store.canSend) { name in
-                Task { await store.rename(device: device.id, to: name) }
-            }
+        PanelSection {
             Choice(
                 label: device.isPresence ? "Room it watches" : "Room",
                 options: rooms.map { ChoiceOption(value: $0.id, label: $0.name) } + [ChoiceOption(value: Self.none, label: "None")],

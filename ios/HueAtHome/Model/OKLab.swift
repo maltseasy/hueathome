@@ -32,12 +32,6 @@ struct OKLab: Equatable {
             b: 0.0259040424655478 * long + 0.7827717124575296 * medium - 0.8086757549230774 * short)
     }
 
-    /// From lightness, chroma and hue (degrees), the polar form of the same space.
-    init(l: Double, chroma: Double, hue: Double) {
-        let angle = hue * .pi / 180
-        self.init(l: l, a: cos(angle) * chroma, b: sin(angle) * chroma)
-    }
-
     /// Red, green and blue from 0 to 255 as the maths gives them: below 0 or over 255 where a screen cannot
     /// show the colour.
     var channels: (red: Double, green: Double, blue: Double) {
@@ -58,13 +52,6 @@ struct OKLab: Equatable {
         )
     }
 
-    /// A screen cannot show it (`clipped()` in chroma.js). A colour on the edge of what a screen shows, that has
-    /// been round the maths and back, is a hair over it: that is not clipped.
-    var isClipped: Bool {
-        let (red, green, blue) = channels
-        return [red, green, blue].contains { $0 < -1e-6 || $0 > 255 + 1e-6 }
-    }
-
     /// What a screen shows of it: each channel held to its range.
     var color: RGBA {
         let (red, green, blue) = channels
@@ -74,12 +61,6 @@ struct OKLab: Equatable {
 
     /// `"#rrggbb"`, as chroma.js writes it.
     var hex: String { color.hex }
-
-    /// Lightness, chroma and hue in degrees; a colour with no chroma has the hue 0.
-    var lch: (l: Double, chroma: Double, hue: Double) {
-        let chroma = (a * a + b * b).squareRoot()
-        return (l, chroma, (chroma * 10000).rounded() == 0 ? 0 : hue)
-    }
 
     /// The angle round the colour circle, from 0 to 360.
     var hue: Double { (atan2(b, a) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360) }

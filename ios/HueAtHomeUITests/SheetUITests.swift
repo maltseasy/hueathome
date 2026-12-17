@@ -244,7 +244,9 @@ final class SheetUITests: DemoTestCase {
         XCTAssertTrue(target.waitForExistence(timeout: DemoHome.patience))
         DemoHome.waitUntil("sleep") { DemoHome.state(of: "Bedroom humidifier")?["mode"] as? String == "sleep" }
 
-        // It is no light to be removed from the home here.
+        // It is no light to be removed from the home here: its Details have no button for it.
+        app.buttons["Details"].tap()
+        XCTAssertTrue(app.text("Room").waitForExistence(timeout: DemoHome.patience))
         XCTAssertFalse(app.element(id: "remove").exists)
         app.closeSheet()
     }
@@ -266,7 +268,12 @@ final class SheetUITests: DemoTestCase {
         let first = app.staticTexts.matching(NSPredicate(format: "label == %@", "Someone there")).count
         XCTAssertGreaterThanOrEqual(first, 1)
         XCTAssertTrue(app.text("Night light").exists)
-        XCTAssertEqual(app.element(id: "remove").label, "Remove this sensor")
+        // Its first tab is its readings; taking it away is behind the other.
+        XCTAssertTrue(app.buttons["Readings"].exists && !app.element(id: "remove").exists)
+        app.buttons["Details"].tap()
+        let remove = app.element(id: "remove")
+        XCTAssertTrue(remove.waitForExistence(timeout: DemoHome.patience))
+        XCTAssertEqual(remove.label, "Remove this sensor")
     }
 
     // ---- what happened ----
@@ -285,6 +292,8 @@ final class SheetUITests: DemoTestCase {
         // The server wrote down that this phone did it.
         app.tile("Shelf strip").tap()
         XCTAssertTrue(app.element(id: "sheet-back").waitForExistence(timeout: DemoHome.patience))
+        // What happened to it is under Details.
+        app.buttons["Details"].tap()
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", said)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: DemoHome.patience), "The history never said \"\(said)\"")
         XCTAssertTrue(app.text("History").exists)
@@ -299,21 +308,25 @@ final class SheetUITests: DemoTestCase {
     // ---- what can be changed about a light ----
 
     @MainActor
-    func testALightCanBeRenamedAndMovedToAnotherRoomAndBack() {
+    func testALightIsRenamedAtItsTitleAndMovedToAnotherRoomAndBack() {
         let app = DemoHome.launch()
         // The kitchen has one light, so its tile is that light: it opens the light.
         open("Kitchen", in: app)
+        XCTAssertFalse(app.textFields["Name"].exists, "The name is in a field only once the pencil is tapped")
+
+        // The pencil by the title puts the name in a field right under it, which closes once it is saved.
+        app.element(id: "rename-sheet").tap()
         let name = app.textFields["Name"]
         XCTAssertTrue(name.waitForExistence(timeout: DemoHome.patience))
-        app.reveal(name)
-
-        name.tap()
         name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Pendant".count) + "Lantern\n")
         DemoHome.waitUntil("the light is called Lantern") { DemoHome.device("Lantern") != nil }
         XCTAssertTrue(app.text("Lantern").waitForExistence(timeout: DemoHome.patience), "The sheet did not follow the new name")
+        XCTAssertTrue(name.waitForNonExistence(timeout: DemoHome.patience), "The field stayed open after the name was saved")
 
+        // Where it is, is under Details.
+        app.buttons["Details"].tap()
         let hallway = app.buttons["Hallway"]
-        app.reveal(hallway)
+        XCTAssertTrue(hallway.waitForExistence(timeout: DemoHome.patience))
         hallway.tap()
         DemoHome.waitUntil("Lantern is in the hallway") { DemoHome.members(of: "Hallway")?.contains("Lantern") == true }
         XCTAssertEqual(DemoHome.members(of: "Kitchen"), [])
@@ -321,15 +334,43 @@ final class SheetUITests: DemoTestCase {
         app.buttons["Kitchen"].tap()
         DemoHome.waitUntil("Lantern is back in the kitchen") { DemoHome.members(of: "Kitchen") == ["Lantern"] }
 
-        name.tap()
+        app.element(id: "rename-sheet").tap()
+        XCTAssertTrue(name.waitForExistence(timeout: DemoHome.patience))
         name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Lantern".count) + "Pendant\n")
         DemoHome.waitUntil("the light is called Pendant again") { DemoHome.device("Pendant") != nil }
+    }
+
+    /// The presets are one row, each in a colour; the effects are put away until asked for.
+    @MainActor
+    func testEffectsAreClosedUntilAskedForAndPresetsAreOneRow() {
+        let app = DemoHome.launch()
+        open("Floor lamp", room: "Office", in: app)
+        let effects = app.element(id: "effects")
+        app.reveal(effects)
+        XCTAssertEqual(effects.label, "Effect · None")
+        XCTAssertEqual(effects.spokenValue, "Collapsed")
+        XCTAssertFalse(app.buttons["Rainbow"].exists, "The effects are in view before they are asked for")
+        effects.tap()
+        XCTAssertTrue(app.buttons["Rainbow"].waitForExistence(timeout: DemoHome.patience))
+        XCTAssertEqual(effects.spokenValue, "Expanded")
+        effects.tap()
+        XCTAssertTrue(app.buttons["Rainbow"].waitForNonExistence(timeout: DemoHome.patience))
+
+        // Bedside left has whites: its presets stand side by side, not one under another.
+        app.closeSheet()
+        open("Bedside left", room: "Bedroom", in: app)
+        let (bright, daylight) = (app.buttons["Bright"], app.buttons["Daylight"])
+        XCTAssertTrue(bright.waitForExistence(timeout: DemoHome.patience))
+        XCTAssertEqual(bright.frame.minY, daylight.frame.minY, accuracy: 1, "The presets are not in one row")
     }
 
     @MainActor
     func testRemovingALightNeedsASecondTapAndTheFirstOnlyArmsIt() {
         let app = DemoHome.launch()
         open("Kitchen", in: app)
+        // Taking a light away is behind Details.
+        XCTAssertFalse(app.element(id: "remove").exists)
+        app.buttons["Details"].tap()
         let remove = app.element(id: "remove")
         app.reveal(remove)
         XCTAssertEqual(remove.label, "Remove this light")

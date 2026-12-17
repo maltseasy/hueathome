@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// A light, a humidifier or a room as one tile, with a bar for how bright it is (`Tile` in web/Tile.jsx). While it
-/// is on it is lit by its lights, as light on Carbon's layer and never as a fill: a pool of their colours in its
-/// top right corner, its power square in their colour and the bar under its name in each by its share
-/// (`GlowPool`, `GlowSquare`, `GlowBar`). Its square button is power, a drag sideways across it dims it (up and down still scrolls), and a
+/// is on it is filled flat with the colour most of its lights show, and written in the ink that reads on it: its
+/// power square is that ink and the bar under its name has each colour by its share (`GlowSquare`, `GlowBar`).
+/// Its square button is power, a drag sideways across it dims it (up and down still scrolls), and a
 /// tap anywhere else opens it.
 struct GlowTile: View {
     let store: LiveStore
@@ -27,19 +27,21 @@ struct GlowTile: View {
         let glow = tile.glow
         let level = tile.level
         // One that does not answer is the same tile, greyed.
-        let ink = tile.away ? Theme.textDisabled.color : Theme.textPrimary.color
+        let ink = glow.ink(tile.away ? Theme.textDisabled.color : Theme.textPrimary.color)
         ZStack(alignment: .topLeading) {
-            ground.color
-            if glow.isLit { GlowPool(glow: glow, level: level) }
+            glow.ground(ground.color)
             touchArea
             VStack(alignment: .leading, spacing: Theme.s03) {
                 top(glow, ink: ink)
                 Spacer(minLength: 0)
-                words(ink: ink)
+                words(ink: ink, lit: glow.isLit)
                 if tile.dims { GlowBar(glow: glow, level: level, animated: dragFrom == nil) }
             }
             .padding(Theme.s05)
-            if pressed { Theme.backgroundSelected.color.allowsHitTesting(false).accessibilityHidden(true) }
+            if pressed {
+                (glow.isLit ? Color.black.opacity(0.08) : Theme.backgroundSelected.color)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
             if picked {
                 Rectangle().strokeBorder(Theme.borderInteractive.color, lineWidth: 2)
                     .allowsHitTesting(false).accessibilityHidden(true)
@@ -69,7 +71,7 @@ struct GlowTile: View {
     }
 
     /// Words only: a touch on them is the tile's, which is behind, and so is what is spoken of them.
-    private func words(ink: Color) -> some View {
+    private func words(ink: Color, lit: Bool) -> some View {
         VStack(alignment: .leading, spacing: Theme.s01) {
             Text(tile.name)
                 .type(tile.big ? .heading03 : .headingCompact02)
@@ -81,7 +83,7 @@ struct GlowTile: View {
                 // all the line says, and shrinks a little before the time would break in two.
                 Text(tile.about)
                     .type(tile.big ? .bodyCompact01 : .label01)
-                    .foregroundStyle(tile.away ? ink : Theme.textSecondary.color)
+                    .foregroundStyle(tile.away ? ink : lit ? ink.opacity(0.78) : Theme.textSecondary.color)
                     .lineLimit(tile.timed ? (tile.big ? nil : 2) : 1)
                     .minimumScaleFactor(tile.timed && !tile.big ? 0.7 : 1)
                     .multilineTextAlignment(.leading)

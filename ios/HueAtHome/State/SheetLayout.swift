@@ -45,6 +45,8 @@ struct ControlsModel: Identifiable, Equatable {
 
     var id: String { ref.kind.rawValue + ":" + ref.id + (showsPower ? "" : ":effects") }
     var hasRing: Bool { !segments.isEmpty }
+    /// What the closed Effect row says it runs: "Effect · Rainbow" (`Effect` in web/LightSheet.jsx).
+    var effectTitle: String { "Effect · \(Words.capitalised(effect))" }
     /// White and Colour are both offered.
     var picksMode: Bool { warmth != nil && canColor }
 }
@@ -89,13 +91,13 @@ struct SheetModel: Equatable {
     var controls: [ControlsModel]
     /// The room whose presence rule this panel holds: a sensor's, or a room's that has a sensor.
     var presence: LightGroup?
-    /// The room to rename and fill, when the panel is a room's.
+    /// The room whose members to choose, when the panel is a room's.
     var room: LightGroup?
     /// "In this room", in a room's panel: a tile for each thing in it, which opens that.
     var inside: TilesModel?
     /// The room a device's panel goes back to: the one it is in, where it is not alone.
     var back: LightGroup?
-    /// A device's own settings: its name, the room it is in.
+    /// A device's own settings: the room it is in.
     var device: Device?
     /// The room a device is in now, if any.
     var inRoom: String?
@@ -103,6 +105,14 @@ struct SheetModel: Equatable {
     var removal: String?
     /// What the armed button says where removing takes automations with it.
     var removalCost: String?
+
+    /// Every light: it has no Details and nothing to rename, and no tabs.
+    var isWholeHome: Bool { device == nil && room == nil }
+    /// The panel's two tabs: what is used, and behind the other what is only looked up or set once (where it is,
+    /// what happened to it, what it is, and taking it away). A sensor's first is its readings.
+    var tabs: [ChoiceOption]? {
+        isWholeHome ? nil : [ChoiceOption(value: "main", label: isSensor ? "Readings" : "Controls"), ChoiceOption(value: "details", label: "Details")]
+    }
 }
 
 /// A sensor, and how long its room waits before switching off while a light in it is on.

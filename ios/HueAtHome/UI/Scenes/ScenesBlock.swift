@@ -45,8 +45,8 @@ struct ScenesBlock: View {
     }
 }
 
-/// A scene as a tile lit by its colours, as a room's is by its lights: a pool in its corner, its square button and
-/// a bar of its palette. The button shows it on the lights (or, while its colours move, stops them), and a tap
+/// A scene as a tile filled with its colours, as a room's is by its lights: flat in the one most of it is, with its
+/// square button and a bar of its palette. The button shows it on the lights (or, while its colours move, stops them), and a tap
 /// anywhere else opens it to change (`SceneTile` in web/Scenes.jsx).
 struct SceneTile: View {
     let store: LiveStore
@@ -62,14 +62,13 @@ struct SceneTile: View {
 
     var body: some View {
         let glow = model.glow
-        let ink = Theme.textPrimary.color
+        let ink = glow.ink(Theme.textPrimary.color)
         ZStack(alignment: .topLeading) {
-            ground.color
-            if glow.isLit { GlowPool(glow: glow, level: 100) }
+            glow.ground(ground.color)
             Button(action: onOpen) {
                 Color.clear.contentShape(Rectangle())
             }
-            .buttonStyle(PressedTileStyle())
+            .buttonStyle(PressedTileStyle(lit: glow.isLit))
             .accessibilityLabel([model.name, model.about].filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityHint("Opens it")
             .accessibilityIdentifier("scene-\(model.name)")
@@ -84,7 +83,7 @@ struct SceneTile: View {
                         .accessibilityHidden(true)
                 }
                 Spacer(minLength: 0)
-                TileWords(name: model.name, about: model.about, ink: ink)
+                TileWords(name: model.name, about: model.about, ink: ink, lit: glow.isLit)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 if glow.isLit { GlowBar(glow: glow, level: 100) }
@@ -146,11 +145,12 @@ struct NewSceneTile: View {
     }
 }
 
-/// A tile's name, and under it what it is.
+/// A tile's name, and under it what it is: in the tile's ink, a little fainter, while the tile is filled with a colour.
 struct TileWords: View {
     var name: String
     var about: String
     var ink: Color
+    var lit = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.s01) {
@@ -162,7 +162,7 @@ struct TileWords: View {
             if !about.isEmpty {
                 Text(about)
                     .type(.label01)
-                    .foregroundStyle(Theme.textSecondary.color)
+                    .foregroundStyle(lit ? ink.opacity(0.78) : Theme.textSecondary.color)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -172,11 +172,13 @@ struct TileWords: View {
     }
 }
 
-/// A tile answers a finger by taking the colour of what is chosen.
+/// A tile answers a finger by taking the colour of what is chosen; one filled with a colour, by darkening.
 struct PressedTileStyle: ButtonStyle {
+    var lit = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.overlay {
-            if configuration.isPressed { Theme.backgroundSelected.color }
+            if configuration.isPressed { lit ? Color.black.opacity(0.08) : Theme.backgroundSelected.color }
         }
     }
 }

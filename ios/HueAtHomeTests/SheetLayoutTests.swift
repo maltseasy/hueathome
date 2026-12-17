@@ -150,9 +150,12 @@ struct SheetLayoutTests {
         #expect(effects.effects.map(\.label) == ["None", "Slow fade", "Candle"])
         #expect(effects.effects.map(\.value) == ["none", "slow_fade", "candle"])
         #expect(effects.effect == "candle")
+        // The row that is closed says which one runs.
+        #expect(effects.effectTitle == "Effect · Candle")
         // None is what a light says when it has no effect on.
         lamp.state["effect"] = nil
         #expect(try sheet(.device("a"), [lamp]).controls.last?.effect == "none")
+        #expect(try sheet(.device("a"), [lamp]).controls.last?.effectTitle == "Effect · None")
     }
 
     @Test func theTitleSaysWhichBulbItIsOrWhatReachesIt() throws {
@@ -187,6 +190,20 @@ struct SheetLayoutTests {
         #expect(model.removal == "Remove this light")
         #expect(model.room == nil && model.presence == nil)
         #expect(try sheet(.device("a"), [.light("a")]).inRoom == nil)
+    }
+
+    @Test func aDevicesAndARoomsPanelHaveTwoTabsAndASensorsFirstIsItsReadings() throws {
+        let room = LightGroup.room("r", "Office", ["a", "s"])
+        let devices: [Device] = [.light("a"), .sensor("s"), .humidifier("h")]
+        #expect(try sheet(.device("a"), devices, [room]).tabs?.map(\.label) == ["Controls", "Details"])
+        #expect(try sheet(.device("h"), devices, [room]).tabs?.map(\.label) == ["Controls", "Details"])
+        #expect(try sheet(.device("s"), devices, [room]).tabs?.map(\.label) == ["Readings", "Details"])
+        #expect(try sheet(.group("r"), devices, [room]).tabs?.map(\.value) == ["main", "details"])
+    }
+
+    @Test func theWholeHomeHasNoTabsAndNothingToRename() throws {
+        let model = try sheet(.all, [.light("a")], [.room("r", "Office", ["a"])])
+        #expect(model.tabs == nil && model.isWholeHome)
     }
 
     // ---- switch off in ----
