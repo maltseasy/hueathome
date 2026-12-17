@@ -325,3 +325,92 @@
     inline-size: auto;
   }
 }
+
+// The panel's two tabs: what is used, and behind the other what is only looked up or set once. The tab's
+// content is the panel's body as before; the one not shown takes no room.
+.sheet-tabs {
+  min-inline-size: 0;
+  > .sheet-back {
+    margin-block-end: $spacing-03;
+  }
+  .cds--tab-content {
+    padding: 0;
+    padding-block-start: $spacing-06;
+  }
+  .panel-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .panel-body[hidden] {
+    display: none;
+  }
+}
+// The button that renames what the panel is about: by the panel's title, beside the one that closes it.
+.c4p--side-panel .c4p--side-panel__action-toolbar {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: $spacing-09;
+  padding: 0;
+  background: transparent;
+  .cds--btn {
+    min-block-size: $spacing-09;
+    inline-size: $spacing-09;
+    justify-content: center;
+    padding: 0;
+  }
+}
+// The name, in a field right under the title while it is being changed.
+.panel-rename {
+  margin-block-end: $spacing-06;
+}
+
+// The presets: one row, each in the colour of the light it sets, more of them a swipe to the side away.
+.choice.presets fieldset {
+  min-inline-size: 0; // a fieldset is as wide as what is in it, unless told
+}
+.choice.presets .cds--tile-group > div {
+  display: flex;
+  grid-template-columns: none;
+  gap: $spacing-02;
+  overflow-x: auto;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+  // With a mouse there is nothing to swipe with: a thin bar to drag.
+  @media (hover: hover) and (pointer: fine) {
+    padding-block-end: $spacing-02;
+    scrollbar-width: thin;
+    &::-webkit-scrollbar {
+      display: block;
+    }
+  }
+}
+.choice.presets .preset {
+  flex: none;
+  inline-size: 6.5rem;
+  .cds--tile {
+    align-items: flex-end;
+    block-size: 4.5rem;
+    padding: $spacing-03;
+    background: var(--solid);
+    color: var(--ink);
+    border-color: transparent;
+  }
+  .cds--tile__checkmark svg {
+    fill: var(--ink);
+  }
+  // The one the lights show now: a line of the ink inside its edge.
+  .cds--tile-input:checked + .cds--tile {
+    box-shadow: inset 0 0 0 2px var(--ink);
+  }
+}
+
+// Effects, put away: Carbon's accordion as wide as the panel, its content with the panel's own edges.
+.effects.cds--accordion {
+  .cds--accordion__heading {
+    padding-inline: 0;
+  }
+  .cds--accordion__content {
+    padding-inline: 0;
+  }
+}

@@ -204,7 +204,11 @@ function Form({ snap, automation, opened, onClose, from }) {
       from={from}
       opened={opened}
       onClose={onClose}
-      title={automation ? automation.name : 'New automation'}
+      title={form.name.trim() || named}
+      onRename={(name) => {
+        put('name')(name);
+        return true;
+      }}
       actions={[
         {
           label: automation ? 'Save changes' : 'Add automation',
@@ -307,17 +311,6 @@ function Form({ snap, automation, opened, onClose, from }) {
             />
           )}
         </section>
-        <section>
-          <TextInput
-            id={`${id}-name`}
-            size="lg"
-            labelText="Name"
-            placeholder={named}
-            maxLength={32}
-            value={form.name}
-            onChange={put('name')}
-          />
-        </section>
         {automation && (
           <section>
             <Confirm onConfirm={() => call('DELETE', `/automations/${automation.id}`).then(onClose)}>
@@ -337,7 +330,7 @@ function Editor({ snap, automation, ...panel }) {
   const it = automation ?? was;
   if (!it || simple(it)) return <Form snap={snap} automation={it} {...panel} />;
   return (
-    <Sheet {...panel} title={it.name}>
+    <Sheet {...panel} title={it.name} onRename={(name) => call('PATCH', `/automations/${it.id}`, { name })}>
       <div className="panel-body editor">
         <section>
           <p>{it.actions.map((action) => doesText(snap, action)).join('; ')}</p>

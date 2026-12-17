@@ -128,18 +128,23 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   one tile (`Tile.jsx`) for the room, and under it a line for each sensor and humidifier with what it says. The
   room's lights, sensors and humidifiers each have a tile inside the room's panel ("In this room"), and a
   light's panel leads back to its room; one that is not answering keeps its tile there, greyed, never a name on
-  a line, and the room's tile counts it. A tile that is on is lit by its lights (`look.jsx`): it stays
-  Carbon's layer with Carbon's text, a soft pool of their colours falls into its top right corner (further the
-  brighter they are), its power button is their colour and the bar under its name shows each colour by its
-  share. Colours a person would call the same are one (whites that hardly differ), and a white is drawn pale,
-  by its temperature, never as the strong orange a bridge reports: a tile filled edge to edge with its colours
-  was tried and the owner found it ugly. A tile says what bulb it is; its square button is power, a drag across it dims it (throttled; up
+  a line, and the room's tile counts it. A tile that is on is filled flat with its lights' colour (`look.jsx`):
+  the one most of its light is, written in the ink that reads on it, its power button in that ink. Colours a
+  person would call the same are one (whites that hardly differ); where the lights show several, the bar under
+  the tile's name has each by its share, as flat stretches. Nothing on a tile blends into anything: a gradient
+  across the tile and a pool of light in its corner were both tried, and the owner rejected both. Every page is
+  one column of the same width (`.narrow`). A tile says what bulb it is; its square button is power, a drag across it dims it (throttled; up
   and down still scrolls), a tap opens the
   panel: over the page on a phone, at the right on a laptop (`useWide`, Carbon's lg, 66rem) with the page still in
   use beside it. A panel with a white to set has the presets (`PRESETS`: a white and a brightness, by Hue's
-  names). A room's panel, and the whole home's, has its scenes under its brightness (`Scenes.jsx`): a tile each
+  names) in one row, each in the colour of the light it sets (`tint`). What is rarely used or only looked up
+  is put away: effects under a heading that opens and says which one runs, and in a panel's Details tab the
+  room, the history, what the device is and removing it (a room's: what is in it, and deleting it). What a
+  panel is about is renamed at its title, by the pencil beside the close button (`Sheet`'s `onRename`, the one
+  `NameField`): a light, sensor, humidifier or room at once, an automation or a scene with the rest of it on
+  Save; a new scene has the field open from the start. A room's panel, and the whole home's, has its scenes under its brightness (`Scenes.jsx`): a tile each
   in its colours, whose square button shows it on the lights (or stops one that moves) and which opens the
-  scene builder in the panel: a name, a few words and up to five colours for the writer, the lights as they
+  scene builder in the panel: a few words and up to five colours for the writer, the lights as they
   are now, a tile per light with what it will show (a tap sets it by hand: lit, off or left as it is, then
   that light's own controls, each change seen on the light), "Try it on the lights", the scene's brightness, whether its
   colours move and how fast, Save. The panel of a light, room or the whole home that is on has "Switch off in": a timer (Automations
@@ -161,10 +166,11 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
 - **The look is IBM Carbon**, a vetted design system, as it comes: its components, icons, type (IBM Plex Sans),
   spacing and themes (g10 by day, g100 by night); the page's own styles use its tokens. On top, the owner's:
   no rounded corners anywhere (`styles.scss` makes every corner square; never add one back), and a tile that is
-  on glows in its lights' colours, as light on a neutral tile, never as a fill. Whatever can be tapped shows it: a hover marks it, a press answers, and a
+  on is filled with its lights' colour, flat: never a gradient, a glow or a blend. Whatever can be tapped shows it: a hover marks it, a press answers, and a
   keyboard focus is outlined.
-- **No dropdowns, number boxes or pop-up dialogs**: every choice is in view and one tap (`Choice`,
-  Carbon's tiles; a content switcher; a slider).
+- **No dropdowns, number boxes or pop-up dialogs**: a choice is in view and one tap (`Choice`,
+  Carbon's tiles; a content switcher; a slider), except what is rarely used, which opens in place (Carbon's
+  accordion) or sits behind a tab (Carbon's tabs).
 
 ## Testing
 

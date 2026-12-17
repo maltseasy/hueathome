@@ -1,32 +1,27 @@
 import chroma from 'chroma-js';
 import { isLit } from './api.js';
 
-/** A white by its temperature as the eye has it in a room, not as a screen's white point has it: a pale
- *  colour, warm below 5,700 K, plain white there, cool above. A bridge reports a warm white as a strong
- *  orange, which fills a page with orange. */
-const WHITES = chroma
-  .scale(['#ffb46b', '#ffce97', '#ffe5c1', '#fff5e3', '#ffffff', '#d8e9ff', '#bad6ff'])
-  .domain([2000, 2700, 4000, 5000, 5700, 6500, 9000])
-  .mode('oklab');
-const PLAIN = 2700; // a light that says nothing of its colour: a plain warm bulb
+const WARM = '#ffc37a'; // a light that says nothing of its colour: a plain warm bulb
+const COOL = '#cbdcff'; // a cold white, which as it is would not show on a pale page
 const MIST = '#9fd9f5'; // a humidifier that is on
 const NEAR = 0.07; // colours nearer than this (a distance in OKLab) are one colour: whites that hardly differ
 const MOST = 5; // colours shown for one tile, at most
 const LEAST = 0.12; // the least share of the bar a colour is given, however few lights show it
-const DAY = { lightness: 0.8, chroma: 0.14 }; // by day the light on a tile is a wash: no darker or stronger
-const NIGHT = 0.52; // by night it is no lighter than this, so that Carbon's light text reads on it
 const DARK = '#161616';
 export const cx = (...names) => names.filter(Boolean).join(' ');
 
-/** The colour a light shows: a white by its temperature, else its colour, else a plain warm white. */
-const shown = ({ kind, state }) =>
-  kind === 'humidifier'
-    ? chroma(MIST)
-    : state.kelvin
-      ? WHITES(state.kelvin)
-      : state.color
-        ? chroma(state.color)
-        : WHITES(PLAIN);
+/** A white of this temperature as a colour: what the server says of it, a cold one as a pale blue. */
+const white = (kelvin) => (kelvin > 5000 ? chroma(COOL) : chroma.temperature(kelvin));
+/** The colour a light shows: its own, a white by its temperature, else a plain warm white. */
+const shown = ({ kind, state }) => {
+  if (kind === 'humidifier') return chroma(MIST);
+  if (state.kelvin > 5000) return chroma(COOL);
+  if (state.color) return chroma(state.color);
+  return state.kelvin ? white(state.kelvin) : chroma(WARM);
+};
+/** The darkest grey or white, whichever reads better on a colour. */
+const inkOn = (colour) =>
+  chroma.contrast(colour, DARK) >= chroma.contrast(colour, '#ffffff') ? DARK : '#ffffff';
 
 /** The lights as a few colours, each weighed by how many show it and how bright: the two nearest are made
  *  one, at their weighed middle, until none are near and there are no more than five. */
@@ -62,60 +57,48 @@ function ordered(groups) {
   return [...round.slice(first), ...round.slice(0, first)];
 }
 
-/** By day a wash on a white layer: lightened and calmed, then brought to what a screen shows. */
-function byDay(lab) {
-  let [l, c, h] = chroma.oklab(...lab).oklch();
-  if (Number.isNaN(h)) h = 0;
-  [l, c] = [Math.max(l, DAY.lightness), Math.min(c, DAY.chroma)];
-  let colour = chroma.oklch(l, c, h);
-  while (colour.clipped() && c > 0) colour = chroma.oklch(l, (c = Math.max(0, c - 0.004)), h);
-  return colour.hex();
-}
-/** By night the light itself, dimmed as a dimmer does (lightness and chroma together). */
-const byNight = ([l, a, b]) =>
-  (l <= NIGHT ? chroma.oklab(l, a, b) : chroma.oklab(NIGHT, (a * NIGHT) / l, (b * NIGHT) / l)).hex();
-
-/** One colour, or the colours in rings about the tile's top right corner, each blending into the next: the
- *  first at the corner, the last where the light thins out. */
-const pool = (colours) =>
-  colours.length === 1
-    ? colours[0]
-    : `radial-gradient(circle farthest-side at 100% 0 in oklab, ${colours
-        .map((each, n) => `${each} ${Math.round(8 + (n * 62) / (colours.length - 1))}%`)
-        .join(', ')})`;
-
 /**
- * The colours of the lights that are on, for a tile that shows them: the light they cast into its corner by
- * day and by night (`--pool`, `--pool-night`), the bar under its name with each colour by its share
- * (`--band`), the colour most of them show (`--solid`) and an ink to write on that (`--ink`). Near-equal
- * colours are one. Nothing while none is on; a humidifier with an empty tank is on and makes nothing.
+ * The colours of the lights that are on, for a tile that shows them: the one colour it is filled with, flat
+ * (`--solid`: the colour most of its light is) and the ink that reads on it (`--ink`). Near-equal colours are
+ * one. Where the lights show several, the bar under the tile's name has each by its share, as flat stretches
+ * with a line of the ink between two and about them (`--band`, `--edge`, and `--bar`, its height). Nothing
+ * blends into anything. Nothing while none is on; a humidifier with an empty tank is on and makes nothing.
  */
 export function glow(lights) {
   const lit = lights.filter((light) => isLit(light) && !light.state.tankEmpty);
   if (lit.length === 0) return {};
   const line = ordered(gather(lit));
+  const hexes = line.map(({ lab }) => chroma.oklab(...lab).hex());
+  const solid = hexes[line.indexOf(line.toSorted((a, b) => b.weight - a.weight)[0])];
+  const ink = inkOn(solid);
+  if (line.length === 1) return { '--solid': solid, '--ink': ink };
   const total = line.reduce((sum, { weight }) => sum + weight, 0);
   const shares = line.map(({ weight }) => Math.max(weight / total, LEAST));
   const whole = shares.reduce((sum, share) => sum + share, 0);
-  const hexes = line.map(({ lab }) => chroma.oklab(...lab).hex());
   const band = [];
   let from = 0;
   hexes.forEach((hex, n) => {
     const to = from + (shares[n] / whole) * 100;
     const last = n === hexes.length - 1;
-    // Each colour its share of the bar, a line of the dark between two.
+    // Each colour its share of the bar, with hard edges and a line of the ink between two.
     band.push(
       `${hex} ${n ? `calc(${from.toFixed(1)}% + 1px)` : '0'} ${last ? '100%' : `calc(${to.toFixed(1)}% - 1px)`}`,
     );
-    if (!last) band.push(`${DARK} calc(${to.toFixed(1)}% - 1px) calc(${to.toFixed(1)}% + 1px)`);
+    if (!last) band.push(`${ink} calc(${to.toFixed(1)}% - 1px) calc(${to.toFixed(1)}% + 1px)`);
     from = to;
   });
-  const solid = hexes[line.indexOf(line.toSorted((a, b) => b.weight - a.weight)[0])];
   return {
-    '--pool': pool(line.map(({ lab }) => byDay(lab))),
-    '--pool-night': pool(line.map(({ lab }) => byNight(lab))),
-    '--band': `linear-gradient(90deg, ${band.join(', ')})`,
     '--solid': solid,
-    '--ink': chroma.contrast(solid, DARK) >= chroma.contrast(solid, '#ffffff') ? DARK : '#ffffff',
+    '--ink': ink,
+    '--band': `linear-gradient(90deg, ${band.join(', ')})`,
+    '--edge': ink,
+    '--bar': '0.375rem',
   };
+}
+
+/** What a white at a brightness looks like, for something that sets it (a preset): the white's colour, darker
+ *  the dimmer it is, and the ink that reads on it. */
+export function tint(kelvin, brightness = 100) {
+  const solid = chroma.mix(DARK, white(kelvin), 0.4 + 0.6 * Math.sqrt(brightness / 100), 'oklab').hex();
+  return { '--solid': solid, '--ink': inkOn(solid) };
 }

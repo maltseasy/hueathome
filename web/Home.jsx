@@ -75,7 +75,7 @@ export function Home({ snap, open, picked }) {
   const rooms = snap.groups.map((room) => ({ ...room, devices: of(room) }));
   const away = lamps.length - all.length;
   return (
-    <>
+    <div className="narrow">
       <div className="page-head">
         <h1>Home</h1>
       </div>
@@ -123,6 +123,6 @@ export function Home({ snap, open, picked }) {
           <Room name="Not in a room" devices={loose} {...{ open, picked }} automations={snap.automations} />
         )}
       </div>
-    </>
+    </div>
   );
 }

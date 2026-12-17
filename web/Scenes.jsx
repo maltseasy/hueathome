@@ -7,13 +7,12 @@ import {
   InlineNotification,
   Switch,
   TextArea,
-  TextInput,
   Toggle,
 } from '@carbon/react';
 import chroma from 'chroma-js';
 import { useEffect, useId, useRef, useState } from 'react';
 import { byName, call, isLight } from './api.js';
-import { Confirm, Level, useHeld } from './controls.jsx';
+import { Confirm, Level, useHeld, useTop } from './controls.jsx';
 import { Colour, Controls, partName } from './LightSheet.jsx';
 import { cx, glow } from './look.jsx';
 import { Words } from './Tile.jsx';
@@ -206,12 +205,12 @@ const asState = (set) => ({
 const PLACES = ['lit', 'off', 'left'];
 
 /**
- * The scene builder, in the panel: a name; a few words and colours from which the scene writer makes a look
+ * The scene builder, in the panel, under its name at the panel's title (`name`): a few words and colours from which the scene writer makes a look
  * for every light of the room, each as its light can show it; or the lights as they are now. A tap on a light
  * sets its look by hand: lit, off, or left as it is, and what it shows, seen on the light as it is set. What
  * the builder holds is tried on the lights, and kept once saved.
  */
-export function SceneBody({ snap, it, open }) {
+export function SceneBody({ snap, it, open, name }) {
   const { scene, group } = it;
   const id = useId();
   const [draft, setDraft] = useState({ ...BLANK, ...scene });
@@ -227,7 +226,6 @@ export function SceneBody({ snap, it, open }) {
     }
   };
   const { about, colors, lights, brightness, dynamic } = draft;
-  const name = draft.name.trim();
   const writer = snap.integrations.find((each) => each.id === 'claude');
   const fill = async (path, body) => change((await call('POST', path, body)) ?? {});
   const save = async () => {
@@ -287,21 +285,13 @@ export function SceneBody({ snap, it, open }) {
     return put(light, lookOf(light) ? look : asItIs(light));
   };
   const waits = (what, words) => busy === what && <InlineLoading description={words} />;
+  const top = useTop();
   return (
-    <div className="panel-body sheet scene-builder">
+    <div className="panel-body sheet scene-builder" ref={top}>
       <Button kind="ghost" size="sm" className="sheet-back" onClick={() => open({ group })}>
         <ArrowLeft size={16} />
         {it.about}
       </Button>
-      <section>
-        <TextInput
-          id={`${id}-name`}
-          labelText="Name"
-          maxLength={32}
-          value={draft.name}
-          onChange={(event) => change({ name: event.currentTarget.value })}
-        />
-      </section>
       {writer && (
         <section>
           <h3 className="label">Describe it</h3>
