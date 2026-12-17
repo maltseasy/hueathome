@@ -184,16 +184,20 @@ function Hour({ sensor, list, now }) {
   return <ComboChart data={data} options={options} />;
 }
 
-/** Each change it reported, newest first, saying only what changed. */
+/** Each change it reported, newest first, saying only what changed. A sensor that sees people lists their
+ *  comings and goings and its own silences, with what it read then: its readings change every half minute,
+ *  and would bury those. One that only measures lists a reading when what is written of it changes. */
 function Feed({ sensor, list }) {
-  // Someone coming or going, or the sensor going quiet, stands out from its readings.
+  const written = (state) =>
+    new Map(readings(sensor, state).map(({ key, label, value }) => [key, `${label} ${value}`]));
   const said = (before, { at, reachable, state }) => {
     if (!reachable) return before?.reachable !== false && { at, words: 'Unreachable', big: true };
     const was = before?.reachable ? before.state : {};
     const big = was.occupied !== state.occupied;
+    if (isPresence(sensor) && !big) return false;
+    const old = written(was);
     const words = big ? [sees({ reachable, state })] : [];
-    for (const { key, label, value } of readings(sensor, state))
-      if (was[key] !== state[key]) words.push(`${label} ${value}`);
+    for (const [key, now] of written(state)) if (old.get(key) !== now) words.push(now);
     return words.length > 0 && { at, words: words.join(' · '), big };
   };
   const rows = list.map((entry, i) => said(list[i - 1], entry)).filter(Boolean);
