@@ -13,7 +13,8 @@ struct WholeHomeBlock: View {
         VStack(alignment: .leading, spacing: Theme.s01) {
             // The tile Home waits for before it says it has appeared.
             GlowTile(store: store, tile: tile, picked: picked, identifier: "home-summary", onOpen: open)
-            // The whole home's scenes go here, under its tile.
+            // The whole home's scenes, under its tile; nothing while it has none.
+            ScenesBlock(store: store, group: TargetRef.allID)
         }
     }
 }

@@ -6,6 +6,8 @@ struct LightSheet: View {
     let store: LiveStore
     /// What it is about: what it was opened for, then a light of that room, or the room of that light.
     @State private var ref: TargetRef
+    /// A scene being made or changed here, in place of what the panel shows of its room.
+    @State private var scene: SceneTarget?
 
     @Environment(\.dismiss) private var dismiss
     /// What happened to the device lately: fetched here, not by the block, which is there only when it has some.
@@ -20,9 +22,16 @@ struct LightSheet: View {
         var states: [Values]
     }
 
-    init(store: LiveStore, ref: TargetRef) {
+    /// Where the panel is open to: the scene builder, from a scene tile on Home.
+    private struct Place: Hashable {
+        var ref: TargetRef
+        var scene: SceneTarget?
+    }
+
+    init(store: LiveStore, ref: TargetRef, scene: SceneTarget? = nil) {
         self.store = store
         _ref = State(initialValue: ref)
+        _scene = State(initialValue: scene)
     }
 
     var body: some View {
@@ -30,18 +39,23 @@ struct LightSheet: View {
         let target = store.target(ref)
         let model = target.flatMap { target in shown.map { SheetLayout.sheet(for: target, in: $0) } }
         let states = model?.device.map { device in [device.state] + (target?.parts.map(\.state) ?? []) } ?? []
+        let building = scene.flatMap { scene in shown.flatMap { SceneLayout.subject(scene, in: $0) } }
         VStack(spacing: 0) {
-            header(model)
+            header(title: building?.title ?? model?.title, about: building?.about ?? model?.about)
             ScrollView {
-                if let model, let shown {
+                if let building {
+                    SceneBuilder(store: store, subject: building) { scene = nil }
+                } else if let model, let shown {
                     // Keyed: the panel can go from one light straight to the next, and nothing half-done goes along.
                     content(model, shown, parts: target?.parts ?? []).id(model.ref)
                 }
             }
             .scrollIndicators(.hidden)
-            // From a room to one of its lights, or back: the panel starts at its top again.
-            .id(ref)
+            .scrollDismissesKeyboard(.interactively)
+            // From a room to one of its lights, or back, or to a scene: the panel starts at its top again.
+            .id(Place(ref: ref, scene: scene))
         }
+        .environment(\.openScene, OpenScene { scene = $0 })
         .background(Theme.layer.color)
         .statusOverlays(store)
         .haptics(store)
@@ -52,6 +66,10 @@ struct LightSheet: View {
         .onChange(of: target == nil, initial: true) { _, gone in
             // Removed, here or by someone else: there is nothing left to show.
             if gone { dismiss() }
+        }
+        .onChange(of: building == nil) { _, gone in
+            // The scene was deleted by someone else, or its room went: back to what the panel shows of the room.
+            if gone { scene = nil }
         }
         .task(id: HistoryKey(id: model?.device?.id, reachable: model?.device?.reachable ?? false, states: states)) {
             await loadHistory(of: model?.device?.id)
@@ -71,15 +89,15 @@ struct LightSheet: View {
     // ---- the title ----
 
     /// Its name and under it what it is, with the way to close it at the right: Carbon's side panel head.
-    private func header(_ model: SheetModel?) -> some View {
+    private func header(title: String?, about: String?) -> some View {
         HStack(alignment: .top, spacing: Theme.s03) {
             VStack(alignment: .leading, spacing: Theme.s02) {
-                Text(model?.title ?? "")
+                Text(title ?? "")
                     .type(.heading03)
                     .foregroundStyle(Theme.textPrimary.color)
                     .lineLimit(2)
                     .accessibilityAddTraits(.isHeader)
-                Text(model?.about ?? "")
+                Text(about ?? "")
                     .type(.bodyCompact01)
                     .foregroundStyle(Theme.textSecondary.color)
                     .lineLimit(1)

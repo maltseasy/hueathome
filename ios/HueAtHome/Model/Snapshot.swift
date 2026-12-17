@@ -135,9 +135,10 @@ struct Snapshot: Decodable, Equatable {
     var devices: [Device] = []
     var groups: [LightGroup] = []
     var automations: [Automation] = []
+    var scenes: [LightScene] = []
 
     private enum CodingKeys: String, CodingKey {
-        case home, integrations, devices, groups, automations
+        case home, integrations, devices, groups, automations, scenes
     }
 
     init() {}
@@ -149,6 +150,7 @@ struct Snapshot: Decodable, Equatable {
         devices = try container.decodeIfPresent(LossyList<Device>.self, forKey: .devices)?.items ?? []
         groups = try container.decodeIfPresent(LossyList<LightGroup>.self, forKey: .groups)?.items ?? []
         automations = try container.decodeIfPresent(LossyList<Automation>.self, forKey: .automations)?.items ?? []
+        scenes = try container.decodeIfPresent(LossyList<LightScene>.self, forKey: .scenes)?.items ?? []
     }
 
     /// Folds one `change` event in (docs/api.md, "Live updates"): a whole document, or its removal.
@@ -160,6 +162,7 @@ struct Snapshot: Decodable, Equatable {
         case .device(let id, let value): Self.fold(&devices, id: id, value: value)
         case .group(let id, let value): Self.fold(&groups, id: id, value: value)
         case .automation(let id, let value): Self.fold(&automations, id: id, value: value)
+        case .scene(let id, let value): Self.fold(&scenes, id: id, value: value)
         case .unknown: break
         }
     }
@@ -183,6 +186,7 @@ enum DocumentChange: Decodable, Equatable {
     case device(id: String, Device?)
     case group(id: String, LightGroup?)
     case automation(id: String, Automation?)
+    case scene(id: String, LightScene?)
     case unknown
 
     private enum CodingKeys: String, CodingKey {
@@ -202,6 +206,7 @@ enum DocumentChange: Decodable, Equatable {
         case "devices": self = .device(id: id, try value(Device.self))
         case "groups": self = .group(id: id, try value(LightGroup.self))
         case "automations": self = .automation(id: id, try value(Automation.self))
+        case "scenes": self = .scene(id: id, try value(LightScene.self))
         default: self = .unknown
         }
     }

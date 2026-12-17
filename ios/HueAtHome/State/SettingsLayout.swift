@@ -96,7 +96,9 @@ enum SettingsLayout {
         if !lights.isEmpty { counts.append("\(lights.filter(\.isLit).count) on") }
         let (word, mark) = status(integration)
         return ConnectionModel(
-            integration: integration, counts: counts.isEmpty ? "No devices yet" : counts.joined(separator: " · "),
+            integration: integration, counts: counts.isEmpty
+                ? (integration.id == SceneLayout.writerID ? "Writes scenes" : "No devices yet")
+                : counts.joined(separator: " · "),
             devices: devices.map { line($0, in: snapshot) }, word: word, mark: mark)
     }
 

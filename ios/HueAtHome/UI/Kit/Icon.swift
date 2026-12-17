@@ -12,6 +12,9 @@ struct CarbonIcon: View {
         case warningAltFilled = "warning-alt-filled"
         case errorFilled = "error-filled"
         case informationFilled = "information-filled"
+        case playFilledAlt = "play-filled-alt"
+        case stopFilledAlt = "stop-filled-alt"
+        case magicWandFilled = "magic-wand-filled"
     }
 
     var name: Name
