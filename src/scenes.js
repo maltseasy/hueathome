@@ -18,6 +18,7 @@ export function createScenes({ home, writer, pace = paced }) {
   data.scenes = data.scenes.filter((scene) => Array.isArray(scene.lights));
   const moving = new Map(); // scene id -> the timer that moves its colours
   const turns = new Map(); // scene id -> how often it was played, stopped or saved: what began before, ends
+  const starting = new Map(); // scene id -> in whose name its lights are being set, while they are
   const serve = (scene) => ({ ...scene, playing: moving.has(scene.id) });
   const tell = (scene) => home.emit('scenes', scene.id, serve(scene));
   const lampOf = (id) => data.devices.find((each) => each.id === id)?.parent ?? id;
@@ -57,6 +58,7 @@ export function createScenes({ home, writer, pace = paced }) {
 
   function stop(id) {
     turns.set(id, (turns.get(id) ?? 0) + 1);
+    starting.delete(id);
     if (!moving.has(id)) return;
     clearInterval(moving.get(id));
     moving.delete(id);
@@ -112,8 +114,12 @@ export function createScenes({ home, writer, pace = paced }) {
     // A light that has left the room since is no longer the scene's to set.
     const here = within(scene.group).map((each) => each.id);
     const lights = scene.lights.filter(({ device }) => here.includes(device));
-    const results = await show(lights, scene.brightness, `scene "${scene.name}"`);
-    // A stop, a change or another play that came meanwhile has the last word.
+    const by = `scene "${scene.name}"`;
+    starting.set(id, by);
+    const results = await show(lights, scene.brightness, by).finally(
+      () => turns.get(id) === mine && starting.delete(id),
+    );
+    // A stop, a change, another play or a hand on one of its lights that came meanwhile has the last word.
     if (scene.dynamic && data.scenes.includes(scene) && turns.get(id) === mine) move(scene);
     return results;
   }
@@ -124,9 +130,16 @@ export function createScenes({ home, writer, pace = paced }) {
       : { id: home.newId(), brightness: 100, colors: [], about: '', dynamic: null };
     const group = patch.group ?? scene.group;
     if (group !== 'all') home.find('groups', group);
-    const allowed = within(group).map((each) => each.id);
+    const allowed = new Map(within(group).map((each) => [each.id, each]));
     Object.assign(scene, patch);
-    scene.lights = scene.lights.filter(({ device }) => allowed.includes(device));
+    // Each look as its light can show it: a white within its range, no colour for one that takes none. One
+    // that is switched off is only that.
+    scene.lights = scene.lights
+      .filter(({ device }) => allowed.has(device))
+      .map(({ device, set }) => ({
+        device,
+        set: set.on === false ? { on: false } : home.fit(allowed.get(device), set),
+      }));
     if (!id) data.scenes.push(scene);
     stop(scene.id); // what moves is the scene as it was
     tell(scene);
@@ -223,9 +236,10 @@ export function createScenes({ home, writer, pace = paced }) {
   /** A command from elsewhere that gives a moving scene's light another look, or switches it off, ends it;
    *  a room or light that is removed takes its scenes, or its place in them, along. */
   function start() {
-    home.events.on('command', ({ device, set }) => {
+    home.events.on('command', ({ device, set, by }) => {
       if (set.on !== false && !LOOKS.some((key) => key in set)) return;
-      for (const id of [...moving.keys()]) {
+      for (const id of new Set([...moving.keys(), ...starting.keys()])) {
+        if (starting.get(id) === by) continue; // its own lights being set, before it moves
         const scene = data.scenes.find((each) => each.id === id);
         if (scene?.lights.some((each) => lampOf(each.device) === lampOf(device))) stop(id);
       }

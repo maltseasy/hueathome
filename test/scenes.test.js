@@ -19,6 +19,7 @@ test('a scene gives each light its own look, at the scene’s share of its brigh
   const made = await api('POST', '/scenes', { name: 'Evening', group: 'all', brightness: 50, lights });
   assert.equal(made.status, 201);
   assert.equal(made.body.lights.length, 3); // a light that is not there is not kept
+  assert.equal(made.body.lights[1].set.kelvin, 2000); // and a look is kept as its light can show it
   const { body } = await api('POST', `/scenes/${made.body.id}/play`);
   assert.deepEqual(
     body.results.map((result) => result.ok),
@@ -78,7 +79,7 @@ const steps = (bridge, id) =>
   bridge.puts.filter((put) => put.id === id && put.body.dynamics?.duration === PACE).length;
 
 test('a scene played twice at once, or stopped while it starts, is still stopped by a stop', async (t) => {
-  const { api, state, device, bridge } = await startApp(t, { pace: () => PACE });
+  const { api, state, device, bridge, act } = await startApp(t, { pace: () => PACE });
   const [desk, , shelf] = await ids(device);
   const { id } = (await api('POST', '/scenes', drift('all', desk, shelf))).body;
   await Promise.all([api('POST', `/scenes/${id}/play`), api('POST', `/scenes/${id}/play`)]);
@@ -92,6 +93,14 @@ test('a scene played twice at once, or stopped while it starts, is still stopped
   await wait(1);
   await api('POST', `/scenes/${id}/stop`);
   await playing;
+  await wait(PACE * 6);
+  assert.equal((await state()).scenes[0].playing, false);
+  assert.equal(steps(bridge, 'light-1'), sent);
+  // Nor does it start to move over another look that a hand gives one of its lights meanwhile.
+  const again = api('POST', `/scenes/${id}/play`);
+  await wait(1);
+  await act({ device: desk, set: { color: '#00ff00' } });
+  await again;
   await wait(PACE * 6);
   assert.equal((await state()).scenes[0].playing, false);
   assert.equal(steps(bridge, 'light-1'), sent);

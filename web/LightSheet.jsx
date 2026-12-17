@@ -10,7 +10,7 @@ import {
   Switch,
   Toggle,
 } from '@carbon/react';
-import { useMove, useThrottledCallback } from '@mantine/hooks';
+import { useMove } from '@mantine/hooks';
 import chroma from 'chroma-js';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -29,7 +29,7 @@ import {
   setter,
   timedIds,
 } from './api.js';
-import { Choice, Confirm, Level, NameField, Sheet, useHeld } from './controls.jsx';
+import { Choice, Confirm, Level, NameField, Sheet, useHeld, useThrottledSend } from './controls.jsx';
 import { HumidifierControls, MODES } from './Humidifier.jsx';
 import { cx } from './look.jsx';
 import { SceneBody, Scenes } from './Scenes.jsx';
@@ -247,13 +247,13 @@ export function Controls({ target, capabilities, state, name, noEffect, children
   const colourful = writable(capabilities.color);
   const [mode, setMode] = useState(state.kelvin || !colourful ? 'White' : 'Colour');
   const [color, holdColor, sentColor] = useHeld(state.color ?? '#ffffff');
-  const sendColor = useThrottledCallback((next) => sentColor(set({ color: next })), 250);
+  const sendColor = useThrottledSend((next) => sentColor(set({ color: next })), 250);
   const ringed = writable(capabilities.segments);
   const [chosen, choose] = useState([]); // the segments a colour goes to; none, all of it
   const [segments, holdSegments, sentSegments] = useHeld(
     state.segments ?? Array(capabilities.segments?.count ?? 0).fill(state.color ?? '#ffffff'),
   );
-  const sendSegments = useThrottledCallback((next) => {
+  const sendSegments = useThrottledSend((next) => {
     const request = set({ segments: next });
     sentSegments(request);
     sentColor(request);

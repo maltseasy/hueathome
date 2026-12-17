@@ -113,10 +113,10 @@ whose time has passed, or giving a room a name another room has, answers 409 too
 `{error: {code, message, field?}}`.
 
 An automation's `when` is `{time, days?}`, `{at}` (a timer; written as `{inMs}`) or `{location: "leave" | "arrive"}`:
-that one has no `nextRunAt` and runs when a phone reports it. The iPhone app watches the home location saved in it
+that one's `nextRunAt` is `null`, and it runs when a phone reports it. The iPhone app watches the home location saved in it
 (the coordinates stay on the phone) and sends `POST /location` `{event: "leave" | "arrive", at}` each time it
-crosses its edge, `at` being when. The answer is `{ran, ignored}`: how many automations were started, and why none
-were, if so. Only a change runs them. The first report ever (`"first"`), one that says what the last said
+crosses its edge, `at` being when. The answer is `{ran, ignored}`: how many automations were started, and `ignored`, why the report was not
+taken as a change (`null` when it was; `ran` can still be 0 where nothing that is switched on waits for it). Only a change runs them. The first report ever (`"first"`), one that says what the last said
 (`"same"`) and one that arrives more than ten minutes after `at` (`"late"`) only set where the owner is, which the
 snapshot gives as `home.location`: `{event, at}`, or `null` before any report; a `change` event of type `home`,
 without an `id`, carries the new `home`. A report not newer than the last one taken is left out (`"old"`), and an

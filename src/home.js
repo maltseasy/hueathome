@@ -221,7 +221,7 @@ export function createHome({ db, drivers, log, version, history }) {
     const away = serve(device).reachable ? undefined : `${device.name} was not answering`;
     settle(device);
     // Said before it is sent: a scene that moves stops here, so no step of it can follow this command.
-    if (!quiet) events.emit('command', { device: device.id, set });
+    if (!quiet) events.emit('command', { device: device.id, set, by });
     try {
       await send(device, change);
       settle(device);

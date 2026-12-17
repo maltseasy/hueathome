@@ -188,11 +188,28 @@ export function Choice({ label, data, value, onChange, multiple = false, wide = 
   );
 }
 
+/** A throttled send that does not lose its last value when its control goes away before that was sent: a
+ *  panel closed, or another light picked, right after a slider or a colour was moved. */
+export function useThrottledSend(send, ms) {
+  const latest = useRef(send);
+  latest.current = send;
+  const unsent = useRef(null); // what was last asked for, until it has gone out
+  const throttled = useThrottledCallback((...args) => {
+    unsent.current = null;
+    latest.current(...args);
+  }, ms);
+  useEffect(() => () => unsent.current && latest.current(...unsent.current), []);
+  return (...args) => {
+    unsent.current = args;
+    throttled(...args);
+  };
+}
+
 /** Carbon's slider, following the finger and sending about five values a second while it moves.
  *  `hint` says the value in words after the label ("Brightness · 60%"). */
 export function Level({ label, hint, value, onSend, className, min, max, step = 1 }) {
   const [shown, hold, sent, holding] = useHeld(value ?? min);
-  const send = useThrottledCallback((next) => sent(onSend(next)), 200);
+  const send = useThrottledSend((next) => sent(onSend(next)), 200);
   // While the finger's value is held, Carbon's slider keeps its own: handing it each value back would race
   // its own state one step behind, forever. It takes the server's again once nothing is held.
   const given = useRef(shown);

@@ -274,6 +274,11 @@
     }
   }
 }
+// A light's place in the scene and its controls under it are one thing: no line between them.
+.panel-body > .scene-light + section {
+  border-block-start: 0;
+  padding-block-start: 0;
+}
 .scene-looks .home-tile {
   min-block-size: 5rem;
   border: 0;

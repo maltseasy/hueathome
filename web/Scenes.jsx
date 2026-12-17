@@ -10,6 +10,7 @@ import {
   TextInput,
   Toggle,
 } from '@carbon/react';
+import chroma from 'chroma-js';
 import { useEffect, useId, useRef, useState } from 'react';
 import { byName, call, isLight } from './api.js';
 import { Confirm, Level, useHeld } from './controls.jsx';
@@ -26,10 +27,12 @@ const looks = ({ colors, lights }) =>
   colors.length > 0
     ? colors.flatMap((color) => showing({ color }))
     : lights.filter(({ set }) => set.on !== false).flatMap(({ set }) => showing(set));
+/** Whether a look runs an effect: `none` is kept in a look to end one that runs, and is none. */
+const lively = (set) => Boolean(set.effect) && set.effect !== 'none';
 /** A look in a few words: "Colour · 80%", "2,700 K · 40%", "Off". */
 function said(set) {
   if (set.on === false) return 'Off';
-  const look = set.effect
+  const look = lively(set)
     ? titled(set.effect)
     : set.segments
       ? `${new Set(set.segments).size} colours`
@@ -155,33 +158,45 @@ const BLANK = { name: '', about: '', colors: [], lights: [], brightness: 100, dy
 /** What a light shows is one of these, as the server keeps it. */
 const LOOKS = ['segments', 'effect', 'color', 'kelvin'];
 const unlooked = (set) => Object.fromEntries(Object.entries(set).filter(([key]) => !LOOKS.includes(key)));
-/** A look with a change to it: a new white, colour, ring or effect takes the place of the one there was. */
+const writable = (capability) => Boolean(capability) && capability.access !== 'r';
+/** Whether a set gives its light a look of its own: a white, a colour, a ring or an effect, and not "off". */
+const looked = (set) =>
+  Boolean(set) && set.on !== false && LOOKS.some((key) => set[key] && set[key] !== 'none');
+/** A look with a change to it: a new white, colour, ring or effect takes the place of the one there was.
+ *  An effect set to none stays in the look, so that it ends the effect on the light. */
 function relook(set, change) {
-  const fresh = LOOKS.find((key) => change[key] && change[key] !== 'none');
-  const next = { ...(fresh ? unlooked(set) : set), ...change };
-  if (next.effect === 'none') delete next.effect;
+  const next = { ...(looked(change) ? unlooked(set) : set), ...change };
   delete next.on;
   return next;
 }
+/** A look as its light can take it: without what it cannot be sent, a white within its range. */
+function suited({ capabilities }, set) {
+  const fits = ([key]) => key === 'on' || writable(capabilities[key]);
+  const next = Object.fromEntries(Object.entries(set).filter(fits));
+  const { min = next.kelvin, max = next.kelvin } = capabilities.kelvin ?? {};
+  if (next.kelvin) next.kelvin = Math.min(Math.max(next.kelvin, min), max);
+  return next;
+}
 /** A light as it is now, as a look; and a look as the state the controls show. */
-function asItIs({ state: { brightness, effect, segments, kelvin, color } }) {
-  const look =
-    effect && effect !== 'none'
-      ? { effect }
-      : segments
-        ? { segments }
-        : kelvin
-          ? { kelvin }
-          : color
-            ? { color }
-            : {};
-  return { ...(brightness && { brightness }), ...look };
+function asItIs(light) {
+  const { brightness, effect, segments, kelvin, color } = light.state;
+  const look = lively(light.state)
+    ? { effect }
+    : segments
+      ? { segments }
+      : kelvin
+        ? { kelvin }
+        : color
+          ? { color }
+          : {};
+  return suited(light, { ...(brightness && { brightness }), ...look });
 }
 const asState = (set) => ({
   on: true,
   brightness: set.brightness ?? 100,
   kelvin: set.kelvin ?? null,
-  color: set.color ?? null,
+  // A white, or a ring, as a colour too: the colour field and a ring's untouched segments start from it.
+  color: set.color ?? (set.kelvin ? chroma.temperature(set.kelvin).hex() : set.segments?.[0]) ?? null,
   segments: set.segments ?? null,
   effect: set.effect ?? 'none',
   speed: set.speed ?? 50,
@@ -228,27 +243,40 @@ export function SceneBody({ snap, it, open }) {
   const lookOf = (light) => kept.find((each) => each.device === light.id)?.set;
   const [editing, setEditing] = useState(null);
   const edited = all.find((each) => each.id === editing);
+  const look = edited && lookOf(edited);
   const editor = useRef(null);
   // In braces: a newer browser's scrollIntoView answers with a promise, which an effect must not hand back.
   useEffect(() => {
     editor.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [editing]);
-  /** Gives one light its look (none: it is left as it is), and shows it on the light. A lamp's own look covers
-   *  its parts, and a part's look takes the lamp's away: they do not go together. */
-  const put = (light, set) => {
-    const looked = set && LOOKS.some((key) => key in set);
+  /**
+   * Gives one light its look (none: it is left as it is), and shows it on the light. `edit` is what was
+   * changed about it. A lamp and its parts are one thing: a lamp that goes off takes its parts' looks along,
+   * a new look of its own covers theirs (one it has switched off stays off), a part that is given a look
+   * takes the lamp's own away, and a part that is lit lights its lamp.
+   */
+  const put = (light, set, edit = set) => {
+    const next = set && suited(light, set);
+    const [off, fresh] = [next?.on === false, looked(edit)];
     const parts = all.filter((each) => each.parent === light.id).map((each) => each.id);
-    const others = kept
-      .filter(({ device }) => device !== light.id && !(looked && parts.includes(device)))
-      .map((each) => (looked && each.device === light.parent ? { ...each, set: unlooked(each.set) } : each));
-    change({ lights: set ? [...others, { device: light.id, set }] : others });
-    return set && call('POST', '/scenes/try', { lights: [{ device: light.id, set }], brightness });
+    const others = kept.flatMap((each) => {
+      if (each.device === light.id) return [];
+      if (parts.includes(each.device) && (off || (fresh && each.set.on !== false))) return [];
+      if (each.device === light.parent && next && !off) {
+        if (each.set.on === false) return [];
+        if (fresh) return [{ ...each, set: unlooked(each.set) }];
+      }
+      return [each];
+    });
+    change({ lights: next ? [...others, { device: light.id, set: next }] : others });
+    return next && call('POST', '/scenes/try', { lights: [{ device: light.id, set: next }], brightness });
   };
+  /** Lit, off, or left as it is. One switched off keeps its look for when it is lit again. */
   const place = (light, where) => {
-    const set = lookOf(light);
+    const { on, ...look } = lookOf(light) ?? {};
     if (where === 'left') return put(light, null);
-    if (where === 'off') return put(light, { on: false });
-    return put(light, set && set.on !== false ? set : asItIs(light));
+    if (where === 'off') return put(light, { ...look, on: false });
+    return put(light, lookOf(light) ? look : asItIs(light));
   };
   const waits = (what, words) => busy === what && <InlineLoading description={words} />;
   return (
@@ -349,40 +377,31 @@ export function SceneBody({ snap, it, open }) {
           {waits('try', 'Setting the lights…')}
         </div>
       </section>
-      {edited &&
-        (() => {
-          const set = lookOf(edited);
-          const title = `${edited.name} in this scene`;
-          const where = (
-            <div ref={editor}>
-              <ContentSwitcher
-                size="lg"
-                aria-label={title}
-                selectedIndex={PLACES.indexOf(!set ? 'left' : set.on === false ? 'off' : 'lit')}
-                onChange={({ name: chosen }) => place(edited, chosen)}
-              >
-                <Switch name="lit" text="Lit" />
-                <Switch name="off" text="Off" />
-                <Switch name="left" text="Left as it is" />
-              </ContentSwitcher>
-            </div>
-          );
-          return set && set.on !== false ? (
-            <Controls
-              key={edited.id}
-              name={title}
-              lead={where}
-              capabilities={edited.capabilities}
-              state={asState(set)}
-              set={(next) => put(edited, relook(set, next))}
-            />
-          ) : (
-            <section>
-              <h3 className="label">{title}</h3>
-              {where}
-            </section>
-          );
-        })()}
+      {edited && (
+        <section ref={editor} className="scene-light">
+          <h3 className="label">{edited.name} in this scene</h3>
+          <ContentSwitcher
+            size="lg"
+            selectionMode="manual"
+            aria-label={`${edited.name} in this scene`}
+            selectedIndex={PLACES.indexOf(!look ? 'left' : look.on === false ? 'off' : 'lit')}
+            onChange={({ name: chosen }) => place(edited, chosen)}
+          >
+            <Switch name="lit" text="Lit" />
+            <Switch name="off" text="Off" />
+            <Switch name="left" text="Left as it is" />
+          </ContentSwitcher>
+        </section>
+      )}
+      {edited && look && look.on !== false && (
+        <Controls
+          key={edited.id}
+          lead={false}
+          capabilities={edited.capabilities}
+          state={asState(look)}
+          set={(next) => put(edited, relook(look, next), next)}
+        />
+      )}
       <section>
         <Level
           label="Scene brightness"
