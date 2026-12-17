@@ -14,7 +14,7 @@ import chroma from 'chroma-js';
 import { useEffect, useId, useRef, useState } from 'react';
 import { byName, call, isLight } from './api.js';
 import { Confirm, Level, useHeld } from './controls.jsx';
-import { Colour, Controls } from './LightSheet.jsx';
+import { Colour, Controls, partName } from './LightSheet.jsx';
 import { cx, glow } from './look.jsx';
 import { Words } from './Tile.jsx';
 
@@ -238,12 +238,18 @@ export function SceneBody({ snap, it, open }) {
   const mine = (each) =>
     group === 'all' ? each.kind === 'light' : isLight(each) && room?.deviceIds.includes(each.id);
   const tops = snap.devices.filter((each) => !each.parent && mine(each)).sort(byName);
-  const all = tops.flatMap((top) => [top, ...snap.devices.filter((each) => each.parent === top.id)]);
+  const partsOf = (top) => snap.devices.filter((each) => each.parent === top.id);
+  const all = tops.flatMap((top) => [top, ...partsOf(top)]);
+  // A lamp's part by what it is ("Ring"): it comes right after its lamp.
+  const lampOf = (light) => tops.find((each) => each.id === light.parent);
+  const nameOf = (light) =>
+    lampOf(light) ? partName({ ...lampOf(light), parts: partsOf(lampOf(light)) }, light) : light.name;
   const kept = lights.filter(({ device }) => all.some((each) => each.id === device));
   const lookOf = (light) => kept.find((each) => each.device === light.id)?.set;
   const [editing, setEditing] = useState(null);
   const edited = all.find((each) => each.id === editing);
   const look = edited && lookOf(edited);
+  const title = edited && [lampOf(edited)?.name, nameOf(edited)].filter(Boolean).join(' · ');
   const editor = useRef(null);
   // In braces: a newer browser's scrollIntoView answers with a promise, which an effect must not hand back.
   useEffect(() => {
@@ -351,7 +357,7 @@ export function SceneBody({ snap, it, open }) {
                 aria-pressed={editing === light.id}
                 onClick={() => setEditing(editing === light.id ? null : light.id)}
               >
-                <Words name={light.name} about={set ? said(set) : 'Left as it is'} />
+                <Words name={nameOf(light)} about={set ? said(set) : 'Left as it is'} />
               </button>
             );
           })}
@@ -379,11 +385,11 @@ export function SceneBody({ snap, it, open }) {
       </section>
       {edited && (
         <section ref={editor} className="scene-light">
-          <h3 className="label">{edited.name} in this scene</h3>
+          <h3 className="label">{title} in this scene</h3>
           <ContentSwitcher
             size="lg"
             selectionMode="manual"
-            aria-label={`${edited.name} in this scene`}
+            aria-label={`${title} in this scene`}
             selectedIndex={PLACES.indexOf(!look ? 'left' : look.on === false ? 'off' : 'lit')}
             onChange={({ name: chosen }) => place(edited, chosen)}
           >

@@ -56,7 +56,17 @@ const writable = (capability) => Boolean(capability) && capability.access !== 'r
 const titled = (word) => word[0].toUpperCase() + word.slice(1).replaceAll('_', ' ');
 const same = (one, other) => one.toLowerCase() === other.toLowerCase();
 /** A lamp's part by its own name, without the lamp's in front. */
-const partName = (lamp, part) => titled(part.name.replace(`${lamp.name} `, ''));
+/** What a lamp's part is called beside its lamp: its name without the words it shares with the lamp's other
+ *  parts ("Floor lamp ring" is "Ring"). A part keeps the name its lamp had when it was first seen, so the
+ *  name the lamp has now may not be in it. */
+export function partName(lamp, part) {
+  const names = lamp.parts.map((each) => each.name.split(' '));
+  const sharing = (n) => names.every((words) => words.length > n + 1 && words[n] === names[0][n]);
+  let shared = 0;
+  while (names.length > 1 && sharing(shared)) shared += 1;
+  const own = shared ? part.name.split(' ').slice(shared).join(' ') : part.name.replace(`${lamp.name} `, '');
+  return titled(own);
+}
 
 /** What the panel is about: a device with its parts, or a group with what its lights can do together. */
 function subject(snap, target) {
