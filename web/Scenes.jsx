@@ -29,13 +29,15 @@ const looks = ({ colors, lights }) =>
     : lights.filter(({ set }) => set.on !== false).flatMap(({ set }) => showing(set));
 /** Whether a look runs an effect: `none` is kept in a look to end one that runs, and is none. */
 const lively = (set) => Boolean(set.effect) && set.effect !== 'none';
+/** A ring's colours in words: how many there are, or "Colour" where they are all the one. */
+const several = (segments) => (new Set(segments).size > 1 ? `${new Set(segments).size} colours` : 'Colour');
 /** A look in a few words: "Colour · 80%", "2,700 K · 40%", "Off". */
 function said(set) {
   if (set.on === false) return 'Off';
   const look = lively(set)
     ? titled(set.effect)
     : set.segments
-      ? `${new Set(set.segments).size} colours`
+      ? several(set.segments)
       : set.kelvin
         ? `${set.kelvin.toLocaleString()} K`
         : set.color && 'Colour';
