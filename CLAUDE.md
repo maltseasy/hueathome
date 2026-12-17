@@ -36,7 +36,7 @@ leaves running. They meet on Mosquitto (`brew services start mosquitto`, on 127.
 ```
 src/main.js          buildApp: Fastify, the two lowdb files, the drivers; run directly, it listens
 src/home.js          everything the server owns: devices (ids, names), rooms, actions
-src/automations.js   automations: a time (croner) or a timer; and rooms that follow their presence sensor
+src/automations.js   automations: a time (croner), a timer, or the phone leaving home or coming back; rooms that follow their sensor
 src/scenes.js        scenes: a look per light of a room, shown with one tap; colours that move; written or taken
 src/history.js       what happened to each device, in data/history.db (node:sqlite), kept for good: commands, by whom
 src/api.js           /api/v1: zod schemas, the routes, the event stream, the Host/Origin guard
@@ -102,6 +102,12 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   the writer should know that capabilities do not say (the lamp lights two parts at most). Its key is typed in
   Settings and kept in `data/config.json`; without one the SDK's own search applies (`ANTHROPIC_API_KEY`, a
   sign-in made with `ant auth login`). Tests and the demo put a stub in its place: they never call the API.
+- **Leaving home and coming back** are automations whose `when` is `{location: 'leave' | 'arrive'}`. The iPhone
+  app holds the home location and its geofence (the coordinates never reach the server) and reports each
+  crossing to `POST /location` with when it happened; `automations.js` (`located`) runs what waits for it only
+  when that is a change and is news: the first report, a repeated one and a late one (over ten minutes) only
+  set `home.location`, an older one is left out. One phone is one owner: a second phone would need its own
+  state before "the last one out" could mean anything.
 - **Validate at the edge** with the zod schemas in `api.js`; drivers may assume a change is valid.
 - **Errors:** `fail(status, code, message)` for anything expected, with a message a person can act on.
   Anything else is a bug and answers 500.
@@ -138,7 +144,8 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   its last hour as a chart and what it reported, and, like its room's, holds the room's presence rule. Automations
   shows each room that follows its sensor, with its rule to change right there, then what runs at a time as rows
   (the time large, its days, what it does, when next, a switch), in order of the time of day (a timer for a later
-  day after all of today's), that open to edit. Settings lists each connection with every device it has and what
+  day after all of today's), that open to edit; above them, once there is one or the app has reported, what runs
+  on leaving home and coming back, with where the owner is now ("Home since", "Away since"). Settings lists each connection with every device it has and what
   that device is doing, the rooms (each with its lights, its rule and Delete room), the server, and the last ten
   things that happened anywhere ("Show more": fifty). Removing sits behind a second tap, which says how many
   automations go too. British spelling.

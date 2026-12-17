@@ -5,7 +5,7 @@ home talks to a Philips Hue Bridge, Govee lamps (LAN API), ESPHome boards, Zigbe
 (through [Zigbee2MQTT](https://www.zigbee2mqtt.io)) and Dreo humidifiers (through Dreo's cloud), reads Aranet4
 air sensors over Bluetooth, and serves one
 page: a card per room, a card per light inside it, power, brightness, white and colour, scenes (built by hand
-or written from a few words), automations (a time, a timer) and rooms that follow a presence sensor. The page updates live when a light changes,
+or written from a few words), automations (a time, a timer, leaving home and coming back) and rooms that follow a presence sensor. The page updates live when a light changes,
 wherever it was changed from.
 
 The server keeps its own names, rooms and ids in `data/home.json`; keys stay in `data/config.json`.
@@ -91,6 +91,7 @@ The page uses `/api/v1`, and so can anything else on the network.
 | Request                                     | What it does                                                            |
 | ------------------------------------------- | ----------------------------------------------------------------------- |
 | `GET /state`                                | `home`, `integrations`, `devices`, `groups`, `automations`, `scenes`    |
+| `POST /location`                            | A phone says its owner left home or came back (see below)               |
 | `GET /events`                               | Server-Sent Events: `state` once, then `change` `{type, id, value}`     |
 | `POST /actions`                             | `{actions: [{device \| group, set}]}`                                   |
 | `GET /history`                              | What happened, latest first: `?device=<id>&limit=<n>` (see below)       |
@@ -109,6 +110,17 @@ state while it shows one colour. A group is a room's id, or `all`. Changing a li
 off answers 409 unless the change says `on`; in a group such lights are left alone. Turning on or saving a timer
 whose time has passed, or giving a room a name another room has, answers 409 too. Errors are
 `{error: {code, message, field?}}`.
+
+An automation's `when` is `{time, days?}`, `{at}` (a timer; written as `{inMs}`) or `{location: "leave" | "arrive"}`:
+that one has no `nextRunAt` and runs when a phone reports it. The iPhone app watches the home location saved in it
+(the coordinates stay on the phone) and sends `POST /location` `{event: "leave" | "arrive", at}` each time it
+crosses its edge, `at` being when. The answer is `{ran, ignored}`: how many automations were started, and why none
+were, if so. Only a change runs them. The first report ever (`"first"`), one that says what the last said
+(`"same"`) and one that arrives more than ten minutes after `at` (`"late"`) only set where the owner is, which the
+snapshot gives as `home.location`: `{event, at}`, or `null` before any report; a `change` event of type `home`,
+without an `id`, carries the new `home`. A report not newer than the last one taken is left out (`"old"`), and an
+`at` in the future is taken as now. So a report the phone could not send until it was back in reach switches
+nothing.
 
 A timer whose one action switches a light, a room or `all` off is removed once that has been switched off some
 other way (every one of its lights), so it cannot switch off what is switched on later. A timer that only switches

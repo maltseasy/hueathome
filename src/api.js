@@ -47,7 +47,13 @@ const When = z.union([
   }),
   z.strictObject({ at: z.iso.datetime() }),
   z.strictObject({ inMs: z.int().min(1000).max(2_592_000_000) }),
+  z.strictObject({ location: z.enum(['leave', 'arrive']) }), // when the owner's phone says so
 ]);
+/** What a phone reports as it crosses the edge of home: which way, and when that was. */
+const Located = z.strictObject({
+  event: z.enum(['leave', 'arrive']),
+  at: z.iso.datetime({ offset: true }),
+});
 /** How a room follows the presence sensor in it: on when someone comes (between two times, if given, and only
  *  while the sensor's light is under `darkBelowLx`, if given), off after no one. A rule written without
  *  `darkBelowLx` keeps the room's; `null` takes it away. */
@@ -162,6 +168,9 @@ export function registerApi(app, { home, automations, scenes, webDir, hostname }
 
   // What happened to the devices, the latest first: `?device=<id>&limit=<n>`.
   app.get(`${API}/history`, (req) => ({ history: home.past(History.parse(req.query)) }));
+
+  // The owner's phone has left home or come back: what waits for that runs, if it is a change and is news.
+  app.post(`${API}/location`, (req) => automations.located(Located.parse(req.body)));
 
   // A scene: written from a few words or taken from the lights as they are (nothing is saved or shown),
   // tried on the lights unsaved, shown, stopped.

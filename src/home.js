@@ -24,7 +24,14 @@ export const switchedWithRoom = (device) => device.kind !== 'sensor' && device.k
  * A driver is `{id, name, start(report, changed), stop(), status(), actions, set(nativeId, change), remove?}`.
  */
 export function createHome({ db, drivers, log, version, history }) {
-  const data = Object.assign(db.data, { devices: [], groups: [], automations: [], scenes: [], ...db.data });
+  const data = Object.assign(db.data, {
+    devices: [],
+    groups: [],
+    automations: [],
+    scenes: [],
+    location: null,
+    ...db.data,
+  });
   const events = new EventEmitter().setMaxListeners(0);
   const byDriver = Object.fromEntries(drivers.map((driver) => [driver.id, driver]));
   const live = new Map(); // device id -> { state, reachable } as its driver last reported
@@ -316,7 +323,7 @@ export function createHome({ db, drivers, log, version, history }) {
   }
 
   const snapshot = () => ({
-    home: { version },
+    home: { version, location: data.location },
     integrations: drivers.map(integration),
     devices: data.devices.map(serve),
     groups: data.groups,

@@ -163,6 +163,11 @@ await api('POST', '/automations', {
   when: { time: '23:30' },
   actions: [{ group: ids.Bedroom, set: { on: false } }],
 });
+await api('POST', '/automations', {
+  name: 'Leaving home',
+  when: { location: 'leave' },
+  actions: [{ group: 'all', set: { on: false } }],
+});
 for (const [name, group, about, dynamic] of [
   ['Sunset', ids.Office, 'A slow sunset', { speed: 60 }],
   ['Evening', 'all', 'Warm and low everywhere', null],
