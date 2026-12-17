@@ -1,17 +1,19 @@
 import { Add, ArrowLeft, MagicWandFilled, PlayFilledAlt, StopFilledAlt } from '@carbon/icons-react';
 import {
   Button,
+  ContentSwitcher,
   IconButton,
   InlineLoading,
   InlineNotification,
+  Switch,
   TextArea,
   TextInput,
   Toggle,
 } from '@carbon/react';
-import { useId, useState } from 'react';
-import { byName, call } from './api.js';
+import { useEffect, useId, useRef, useState } from 'react';
+import { byName, call, isLight } from './api.js';
 import { Confirm, Level, useHeld } from './controls.jsx';
-import { Colour } from './LightSheet.jsx';
+import { Colour, Controls } from './LightSheet.jsx';
 import { cx, glow } from './look.jsx';
 import { Words } from './Tile.jsx';
 
@@ -149,11 +151,47 @@ function Palette({ colors, onChange }) {
 }
 
 const BLANK = { name: '', about: '', colors: [], lights: [], brightness: 100, dynamic: null };
+/** What a light shows is one of these, as the server keeps it. */
+const LOOKS = ['segments', 'effect', 'color', 'kelvin'];
+const unlooked = (set) => Object.fromEntries(Object.entries(set).filter(([key]) => !LOOKS.includes(key)));
+/** A look with a change to it: a new white, colour, ring or effect takes the place of the one there was. */
+function relook(set, change) {
+  const fresh = LOOKS.find((key) => change[key] && change[key] !== 'none');
+  const next = { ...(fresh ? unlooked(set) : set), ...change };
+  if (next.effect === 'none') delete next.effect;
+  delete next.on;
+  return next;
+}
+/** A light as it is now, as a look; and a look as the state the controls show. */
+function asItIs({ state: { brightness, effect, segments, kelvin, color } }) {
+  const look =
+    effect && effect !== 'none'
+      ? { effect }
+      : segments
+        ? { segments }
+        : kelvin
+          ? { kelvin }
+          : color
+            ? { color }
+            : {};
+  return { ...(brightness && { brightness }), ...look };
+}
+const asState = (set) => ({
+  on: true,
+  brightness: set.brightness ?? 100,
+  kelvin: set.kelvin ?? null,
+  color: set.color ?? null,
+  segments: set.segments ?? null,
+  effect: set.effect ?? 'none',
+  speed: set.speed ?? 50,
+});
+const PLACES = ['lit', 'off', 'left'];
 
 /**
  * The scene builder, in the panel: a name; a few words and colours from which the scene writer makes a look
- * for every light of the room, each as its light can show it; or the lights as they are now. What it holds is
- * tried on the lights, and kept once saved.
+ * for every light of the room, each as its light can show it; or the lights as they are now. A tap on a light
+ * sets its look by hand: lit, off, or left as it is, and what it shows, seen on the light as it is set. What
+ * the builder holds is tried on the lights, and kept once saved.
  */
 export function SceneBody({ snap, it, open }) {
   const { scene, group } = it;
@@ -175,14 +213,42 @@ export function SceneBody({ snap, it, open }) {
   const writer = snap.integrations.find((each) => each.id === 'claude');
   const fill = async (path, body) => change((await call('POST', path, body)) ?? {});
   const save = async () => {
-    const body = { name, group, about: about.trim(), colors, lights, brightness, dynamic };
+    const body = { name, group, about: about.trim(), colors, lights: kept, brightness, dynamic };
     const path = scene ? `/scenes/${scene.id}` : '/scenes';
     if (await call(scene ? 'PATCH' : 'POST', path, body)) open({ group });
   };
-  const known = lights.flatMap(({ device, set }) => {
-    const light = snap.devices.find((each) => each.id === device);
-    return light ? [{ light, set }] : [];
-  });
+  // Every light a scene of this room may set, a lamp before its parts; and of the looks, those of lights still here.
+  const room = snap.groups.find((each) => each.id === group);
+  const mine = (each) =>
+    group === 'all' ? each.kind === 'light' : isLight(each) && room?.deviceIds.includes(each.id);
+  const tops = snap.devices.filter((each) => !each.parent && mine(each)).sort(byName);
+  const all = tops.flatMap((top) => [top, ...snap.devices.filter((each) => each.parent === top.id)]);
+  const kept = lights.filter(({ device }) => all.some((each) => each.id === device));
+  const lookOf = (light) => kept.find((each) => each.device === light.id)?.set;
+  const [editing, setEditing] = useState(null);
+  const edited = all.find((each) => each.id === editing);
+  const editor = useRef(null);
+  // In braces: a newer browser's scrollIntoView answers with a promise, which an effect must not hand back.
+  useEffect(() => {
+    editor.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [editing]);
+  /** Gives one light its look (none: it is left as it is), and shows it on the light. A lamp's own look covers
+   *  its parts, and a part's look takes the lamp's away: they do not go together. */
+  const put = (light, set) => {
+    const looked = set && LOOKS.some((key) => key in set);
+    const parts = all.filter((each) => each.parent === light.id).map((each) => each.id);
+    const others = kept
+      .filter(({ device }) => device !== light.id && !(looked && parts.includes(device)))
+      .map((each) => (looked && each.device === light.parent ? { ...each, set: unlooked(each.set) } : each));
+    change({ lights: set ? [...others, { device: light.id, set }] : others });
+    return set && call('POST', '/scenes/try', { lights: [{ device: light.id, set }], brightness });
+  };
+  const place = (light, where) => {
+    const set = lookOf(light);
+    if (where === 'left') return put(light, null);
+    if (where === 'off') return put(light, { on: false });
+    return put(light, set && set.on !== false ? set : asItIs(light));
+  };
   const waits = (what, words) => busy === what && <InlineLoading description={words} />;
   return (
     <div className="panel-body sheet scene-builder">
@@ -239,22 +305,27 @@ export function SceneBody({ snap, it, open }) {
       )}
       <section>
         <h3 className="label">Lights</h3>
-        {known.length === 0 && (
-          <p className="helper">
-            Nothing yet. {writer ? 'Have the scene written, or set' : 'Set'} the lights by hand and take them
-            as they are.
-          </p>
-        )}
+        <p className="helper">
+          {kept.length === 0 && 'Nothing yet. '}
+          {writer ? 'Have the scene written, take' : 'Take'} the lights as they are, or tap a light to set it.
+        </p>
         <div className="home-room__tiles scene-looks">
-          {known.map(({ light, set }) => (
-            <div
-              key={light.id}
-              className={cx('home-tile', set.on !== false && 'on')}
-              style={set.on === false ? undefined : glow(showing(set))}
-            >
-              <Words name={light.name} about={said(set)} />
-            </div>
-          ))}
+          {all.map((light) => {
+            const set = lookOf(light);
+            const lit = set && set.on !== false;
+            return (
+              <button
+                type="button"
+                key={light.id}
+                className={cx('home-tile', lit && 'on', !set && 'left', editing === light.id && 'picked')}
+                style={lit ? glow(showing(set)) : undefined}
+                aria-pressed={editing === light.id}
+                onClick={() => setEditing(editing === light.id ? null : light.id)}
+              >
+                <Words name={light.name} about={set ? said(set) : 'Left as it is'} />
+              </button>
+            );
+          })}
         </div>
         <div className="scene-actions">
           <Button
@@ -268,8 +339,8 @@ export function SceneBody({ snap, it, open }) {
           <Button
             kind="tertiary"
             size="md"
-            disabled={known.length === 0 || Boolean(busy)}
-            onClick={() => run('try', () => call('POST', '/scenes/try', { lights, brightness }))}
+            disabled={kept.length === 0 || Boolean(busy)}
+            onClick={() => run('try', () => call('POST', '/scenes/try', { lights: kept, brightness }))}
           >
             Try it on the lights
           </Button>
@@ -277,6 +348,40 @@ export function SceneBody({ snap, it, open }) {
           {waits('try', 'Setting the lights…')}
         </div>
       </section>
+      {edited &&
+        (() => {
+          const set = lookOf(edited);
+          const title = `${edited.name} in this scene`;
+          const where = (
+            <div ref={editor}>
+              <ContentSwitcher
+                size="lg"
+                aria-label={title}
+                selectedIndex={PLACES.indexOf(!set ? 'left' : set.on === false ? 'off' : 'lit')}
+                onChange={({ name: chosen }) => place(edited, chosen)}
+              >
+                <Switch name="lit" text="Lit" />
+                <Switch name="off" text="Off" />
+                <Switch name="left" text="Left as it is" />
+              </ContentSwitcher>
+            </div>
+          );
+          return set && set.on !== false ? (
+            <Controls
+              key={edited.id}
+              name={title}
+              lead={where}
+              capabilities={edited.capabilities}
+              state={asState(set)}
+              set={(next) => put(edited, relook(set, next))}
+            />
+          ) : (
+            <section>
+              <h3 className="label">{title}</h3>
+              {where}
+            </section>
+          );
+        })()}
       <section>
         <Level
           label="Scene brightness"
@@ -311,13 +416,13 @@ export function SceneBody({ snap, it, open }) {
           <Button
             kind="primary"
             size="md"
-            disabled={!name || known.length === 0 || Boolean(busy)}
+            disabled={!name || kept.length === 0 || Boolean(busy)}
             onClick={() => run('save', save)}
           >
             Save
           </Button>
           {waits('save', 'Saving…')}
-          {(!name || known.length === 0) && (
+          {(!name || kept.length === 0) && (
             <span className="helper">{name ? 'It has no lights yet.' : 'Give it a name.'}</span>
           )}
         </div>

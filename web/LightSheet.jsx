@@ -205,7 +205,8 @@ function Effect({ capabilities, state, set }) {
 /**
  * A control for each thing the target can do. A change to something that is off switches it on too. With
  * a `name` it is one part of something bigger: its own section, its controls only while it is on. `noEffect`
- * leaves the effects out, where the panel has them further down.
+ * leaves the effects out, where the panel has them further down. Given a `set` of its own it sends nothing
+ * itself: the scene builder sets a light's look with it, and puts its own switch (`lead`) where power is.
  */
 /** Whites for a purpose, one tap each, by the names Hue gives them: a white and how bright. */
 const PRESETS = [
@@ -241,8 +242,8 @@ function Presets({ capabilities, state, set, onSet }) {
   );
 }
 
-function Controls({ target, capabilities, state, name, noEffect, children }) {
-  const set = setter(target, state.on);
+export function Controls({ target, capabilities, state, name, noEffect, children, set: given, lead }) {
+  const set = given ?? setter(target, state.on);
   const colourful = writable(capabilities.color);
   const [mode, setMode] = useState(state.kelvin || !colourful ? 'White' : 'Colour');
   const [color, holdColor, sentColor] = useHeld(state.color ?? '#ffffff');
@@ -267,7 +268,7 @@ function Controls({ target, capabilities, state, name, noEffect, children }) {
   return (
     <section>
       {name && <h3 className="label">{name}</h3>}
-      <OnOff on={state.on === true} onSend={(on) => set({ on })} />
+      {lead ?? <OnOff on={state.on === true} onSend={(on) => set({ on })} />}
       {(!name || state.on) && (
         <>
           {capabilities.brightness && (

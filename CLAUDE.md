@@ -129,7 +129,8 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   names). A room's panel, and the whole home's, has its scenes under its brightness (`Scenes.jsx`): a tile each
   in its colours, whose square button shows it on the lights (or stops one that moves) and which opens the
   scene builder in the panel: a name, a few words and up to five colours for the writer, the lights as they
-  are now, a tile per light with what it will show, "Try it on the lights", the scene's brightness, whether its
+  are now, a tile per light with what it will show (a tap sets it by hand: lit, off or left as it is, then
+  that light's own controls, each change seen on the light), "Try it on the lights", the scene's brightness, whether its
   colours move and how fast, Save. The panel of a light, room or the whole home that is on has "Switch off in": a timer (Automations
   lists it), one for each of them, and its tile says "Off at"; a room shown as its one light shares its timers
   with it, and a timer that only switches something off goes once that is off some other way. A sensor's tile shows what it sees ("Someone

@@ -252,7 +252,7 @@
 }
 
 // Scenes: a tile each in its colours, and one to make another. In the builder, a tile for each light as the
-// scene will have it, which is nothing to tap.
+// scene will have it, tapped to set it by hand; one the scene leaves as it is, is pale.
 .home-tile.scene-new {
   align-items: flex-start;
   justify-content: space-between;
@@ -276,11 +276,11 @@
 }
 .scene-looks .home-tile {
   min-block-size: 5rem;
-  cursor: default;
-  &,
-  &:hover,
-  &:active {
-    filter: none;
+  border: 0;
+  font: inherit;
+  text-align: start;
+  &.left {
+    color: $text-secondary;
   }
 }
 .scene-builder {
