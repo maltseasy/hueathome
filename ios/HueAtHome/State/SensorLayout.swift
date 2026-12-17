@@ -192,7 +192,7 @@ enum SensorLayout {
     private static func said(_ sensor: Device, before: HourPoint?, _ entry: HourPoint) -> FeedRow? {
         guard let at = Moments.parse(entry.at) else { return nil }
         if !entry.reachable {
-            return before?.reachable != false ? FeedRow(at: at, words: "Not answering", big: true) : nil
+            return before?.reachable != false ? FeedRow(at: at, words: "Unreachable", big: true) : nil
         }
         let was = before?.reachable == true ? before?.state ?? [:] : [:]
         // A value that was missing is not one that was null, as in the page.

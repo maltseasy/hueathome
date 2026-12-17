@@ -4,7 +4,8 @@ import SwiftUI
 /// switch and brightness (`LightSheet` in web/LightSheet.jsx), from the bottom.
 struct LightSheet: View {
     let store: LiveStore
-    let ref: TargetRef
+    /// What it is about: what it was opened for, then a light of that room, or the room of that light.
+    @State private var ref: TargetRef
 
     @Environment(\.dismiss) private var dismiss
     /// What happened to the device lately: fetched here, not by the block, which is there only when it has some.
@@ -17,6 +18,11 @@ struct LightSheet: View {
         var id: String?
         var reachable: Bool
         var states: [Values]
+    }
+
+    init(store: LiveStore, ref: TargetRef) {
+        self.store = store
+        _ref = State(initialValue: ref)
     }
 
     var body: some View {
@@ -33,6 +39,8 @@ struct LightSheet: View {
                 }
             }
             .scrollIndicators(.hidden)
+            // From a room to one of its lights, or back: the panel starts at its top again.
+            .id(ref)
         }
         .background(Theme.layer.color)
         .statusOverlays(store)
@@ -96,8 +104,23 @@ struct LightSheet: View {
 
     private func content(_ model: SheetModel, _ shown: Snapshot, parts: [Device]) -> some View {
         VStack(alignment: .leading, spacing: Theme.s07) {
+            // From a light back to its room, where the others are.
+            if let back = model.back {
+                Button {
+                    ref = .group(back.id)
+                } label: {
+                    HStack(spacing: Theme.s03) {
+                        CarbonIcon(name: .arrowLeft, size: 16)
+                        Text(back.name)
+                    }
+                }
+                .buttonStyle(.carbon(.ghost, size: .small))
+                .padding(.leading, -Theme.s05)
+                .padding(.bottom, -Theme.s05)
+                .accessibilityIdentifier("sheet-back")
+            }
             if model.notAnswering, let device = model.device {
-                Notice(kind: .warning, title: "Not answering", text: SheetLayout.awayText(device, trouble: model.trouble, past: past))
+                Notice(kind: .warning, title: "Unreachable", text: SheetLayout.awayText(device, trouble: model.trouble, past: past))
             }
             PanelBody {
                 if let sensor = model.sensor {
@@ -122,6 +145,12 @@ struct LightSheet: View {
                         SwitchOffBlock(store: store, ref: model.ref, model: switchOff)
                     }
                     controls(model.controls.dropFirst())
+                    if let inside = model.inside {
+                        PanelSection(heading: "In this room") {
+                            TileGrid(store: store, model: inside) { ref = $0 }
+                                .environment(\.tileGround, Theme.layer2)
+                        }
+                    }
                     presence(model)
                 }
                 if let room = model.room {

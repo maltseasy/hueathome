@@ -6,9 +6,12 @@ import SwiftUI
 struct GlowTile: View {
     let store: LiveStore
     var tile: TileModel
+    /// The open panel is about it, or about something in it.
+    var picked = false
     var onOpen: (TargetRef) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.tileGround) private var ground
     /// The level where the finger came down, and where it was, while it drags.
     @State private var dragFrom: Int?
     @State private var anchor: CGFloat?
@@ -19,7 +22,10 @@ struct GlowTile: View {
     var body: some View {
         let glow = tile.glow
         let level = tile.level
-        let ink = glow.isLit ? (glow.inkIsDark ? Theme.darkInk : Color.white) : Theme.textPrimary.color
+        // One that does not answer is the same tile, greyed.
+        let ink =
+            tile.away
+            ? Theme.textDisabled.color : glow.isLit ? (glow.inkIsDark ? Theme.darkInk : Color.white) : Theme.textPrimary.color
         ZStack(alignment: .topLeading) {
             fill(glow)
             touchArea
@@ -31,6 +37,10 @@ struct GlowTile: View {
             }
             .padding(Theme.s05)
             if pressed { Theme.backgroundSelected.color.allowsHitTesting(false).accessibilityHidden(true) }
+            if picked {
+                Rectangle().strokeBorder(Theme.borderInteractive.color, lineWidth: 2)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
         }
         .frame(maxWidth: .infinity, minHeight: tile.big ? Theme.bigTileHeight : Theme.tileHeight, alignment: .topLeading)
         .background(GeometryReader { geometry in Color.clear.onChange(of: geometry.size.width, initial: true) { _, width in tileWidth = width } })
@@ -44,7 +54,7 @@ struct GlowTile: View {
     @ViewBuilder private func fill(_ glow: Glow) -> some View {
         let colors = glow.gradient.compactMap(Color.init(hex:))
         if colors.isEmpty {
-            Theme.layer.color
+            ground.color
         } else {
             // Mixed in the eye's own space, as the page's `in oklab` does.
             Rectangle()
@@ -59,7 +69,7 @@ struct GlowTile: View {
 
     private func top(_ glow: Glow, ink: Color) -> some View {
         HStack(alignment: .top) {
-            PowerButton(name: tile.name, isOn: tile.isOn, glow: glow, onGlow: glow.isLit) { on in
+            PowerButton(name: tile.name, isOn: tile.isOn, glow: glow, onGlow: glow.isLit, enabled: !tile.away) { on in
                 store.set(["on": .bool(on)], on: tile.ref)
             }
             Spacer(minLength: 0)
@@ -85,7 +95,7 @@ struct GlowTile: View {
                 // all the line says, and shrinks a little before the time would break in two.
                 Text(tile.about)
                     .type(tile.big ? .bodyCompact01 : .label01)
-                    .foregroundStyle(glow.isLit ? ink.opacity(0.78) : Theme.textSecondary.color)
+                    .foregroundStyle(tile.away ? ink : glow.isLit ? ink.opacity(0.78) : Theme.textSecondary.color)
                     .lineLimit(tile.timed ? (tile.big ? nil : 2) : 1)
                     .minimumScaleFactor(tile.timed && !tile.big ? 0.7 : 1)
                     .multilineTextAlignment(.leading)

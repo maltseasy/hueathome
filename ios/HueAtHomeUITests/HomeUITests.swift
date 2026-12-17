@@ -5,7 +5,7 @@ final class HomeUITests: DemoTestCase {
     // ---- what shows ----
 
     @MainActor
-    func testHomeShowsEachRoomWithItsLightsItsSensorAndTheLightsThatDoNotAnswer() {
+    func testHomeShowsEachRoomAsOneTileWithItsNewsAndItsLightsAreInItsPanel() {
         let app = DemoHome.launch()
         let summary = app.element(id: "home-summary").label
         XCTAssertNotNil(
@@ -15,29 +15,50 @@ final class HomeUITests: DemoTestCase {
         XCTAssertFalse(app.element(id: "connecting").exists)
         XCTAssertFalse(app.element(id: "offline-pill").exists)
 
-        // A room is a tile of its own, and then a tile for each of its lights.
+        // A room is one tile: its lights have none on Home.
         XCTAssertTrue(app.tile("Office").exists)
-        XCTAssertTrue(app.tile("Desk lamp").exists)
-        XCTAssertTrue(app.tile("Ceiling").exists)
+        XCTAssertFalse(app.tile("Desk lamp").exists)
+        XCTAssertFalse(app.tile("Ceiling").exists)
 
-        // Further down: the Bedroom with its sensor, a room with one light, the light that is away.
-        let sensor = app.text("Bedroom sensor, Someone there", beginsWith: true)
+        // Further down: the Bedroom with a line for its sensor and one for its humidifier, which is no light: the
+        // room counts three.
+        let sensor = app.news("Bedroom sensor")
         app.reveal(sensor)
-        XCTAssertTrue(sensor.exists)
-        // The humidifier has a tile in its room, says what it is doing, and is no light: the room counts three.
-        let humidifier = app.tile("Bedroom humidifier")
+        XCTAssertTrue(sensor.label.hasPrefix("Bedroom sensor, Someone there"), sensor.label)
+        let humidifier = app.news("Bedroom humidifier")
         app.reveal(humidifier)
         XCTAssertEqual(humidifier.label, "Bedroom humidifier, 44% · Auto to 50%")
         XCTAssertTrue(app.tile("Bedroom").label.contains("All 3 on"), app.tile("Bedroom").label)
-        // A room with one light is that light: one tile, which carries the room's name and the light's.
+        XCTAssertFalse(app.tile("Reading light").exists)
+        // A room that is one light carries the room's name and the light's.
         XCTAssertTrue(app.tile("Kitchen").waitForExistence(timeout: DemoHome.patience))
         XCTAssertFalse(app.tile("Pendant").exists)
         XCTAssertTrue(app.tile("Kitchen").label.contains("Pendant"))
-        let landing = app.control("Landing")
-        app.reveal(landing)
-        XCTAssertTrue(app.text("Not answering").exists)
-        XCTAssertTrue(landing.isHittable)
+        // A light that does not answer is counted on its room's tile, and named nowhere on Home.
+        let hallway = app.tile("Hallway")
+        app.reveal(hallway)
+        XCTAssertTrue(hallway.label.contains("1 unreachable"), hallway.label)
+        XCTAssertFalse(app.control("Landing").exists)
         XCTAssertFalse(app.text("Garage").exists, "An empty room has no block")
+
+        // A line of news opens its room, not the sensor: there each thing has its tile.
+        app.reveal(sensor)
+        sensor.tap()
+        XCTAssertTrue(app.text("In this room").waitForExistence(timeout: DemoHome.patience))
+        app.reveal(app.tile("Reading light"))
+        app.closeSheet()
+
+        // The light that does not answer keeps its tile there, greyed: it opens, and switches nothing.
+        app.openRoom("Hallway")
+        let landing = app.tile("Landing")
+        app.reveal(landing)
+        XCTAssertEqual(landing.label, "Landing, Unreachable")
+        XCTAssertFalse(app.power("Landing").isEnabled)
+        landing.tap()
+        XCTAssertTrue(app.text("Unreachable").waitForExistence(timeout: DemoHome.patience), "Its panel did not open")
+        // And back to its room.
+        app.element(id: "sheet-back").tap()
+        XCTAssertTrue(app.text("In this room").waitForExistence(timeout: DemoHome.patience))
     }
 
     @MainActor
@@ -65,7 +86,9 @@ final class HomeUITests: DemoTestCase {
     @MainActor
     func testThePowerButtonOnATileTurnsItsLightOffAndOnAgain() {
         let app = DemoHome.launch()
+        app.openRoom("Office")
         let power = app.power("Desk lamp")
+        app.reveal(power)
         let before = power.spokenValue
 
         power.tap()
@@ -81,6 +104,7 @@ final class HomeUITests: DemoTestCase {
     @MainActor
     func testTheHumidifierSwitchesOnItsOwnAndItsRoomAndAllLightsLeaveItAlone() {
         let app = DemoHome.launch()
+        app.openRoom("Bedroom")
         let power = app.power("Bedroom humidifier")
         app.reveal(power)
         XCTAssertEqual(power.spokenValue, "On")
@@ -88,17 +112,22 @@ final class HomeUITests: DemoTestCase {
         power.tap()
         power.waitForValue("off") { $0 == "Off" }
         DemoHome.waitUntil("the humidifier off") { DemoHome.state(of: "Bedroom humidifier")?["on"] as? Bool == false }
-        let tile = app.tile("Bedroom humidifier")
-        XCTAssertEqual(tile.label, "Bedroom humidifier, Humidity 44%")
+        XCTAssertEqual(app.tile("Bedroom humidifier").label, "Bedroom humidifier, Humidity 44%")
+        app.closeSheet()
 
-        // The room's button and All lights switch lights only: switching the room off and on leaves it off.
+        // The room's button and All lights switch lights only: switching the room off and on leaves it off, as
+        // its line under the room says.
         let room = app.power("Bedroom")
+        app.reveal(room)
         room.tap()
         room.waitForValue("off") { $0 == "Off" }
         room.tap()
         room.waitForValue("on") { $0 == "On" }
-        XCTAssertEqual(power.spokenValue, "Off")
+        XCTAssertEqual(app.news("Bedroom humidifier").label, "Bedroom humidifier, Humidity 44%")
 
+        app.openRoom("Bedroom")
+        app.reveal(power)
+        XCTAssertEqual(power.spokenValue, "Off")
         power.tap()
         power.waitForValue("on again") { $0 == "On" }
         XCTAssertEqual(app.tile("Bedroom humidifier").label, "Bedroom humidifier, 44% · Auto to 50%")
@@ -117,12 +146,12 @@ final class HomeUITests: DemoTestCase {
         let summary = app.element(id: "home-summary")
         let off = NSPredicate(format: "label == %@", "No lights on")
         wait(for: [expectation(for: off, evaluatedWith: summary)], timeout: DemoHome.patience)
-        XCTAssertEqual(app.power("Desk lamp").spokenValue, "Off")
+        XCTAssertEqual(app.power("Office").spokenValue, "Off")
 
         // Leave the demo lit for whoever looks at it next.
         all.tap()
         all.waitForValue("on") { $0 == "On" }
-        XCTAssertEqual(app.power("Desk lamp").spokenValue, "On")
+        XCTAssertEqual(app.power("Office").spokenValue, "On")
     }
 
     // ---- dimming across a tile ----
@@ -130,9 +159,9 @@ final class HomeUITests: DemoTestCase {
     @MainActor
     func testDraggingAcrossATileDimsItAndATapOnItOpensIt() throws {
         let app = DemoHome.launch()
-        let tile = app.tile("Desk lamp")
+        let tile = app.tile("Office")
         app.reveal(tile)
-        XCTAssertEqual(app.power("Desk lamp").spokenValue, "On")
+        XCTAssertEqual(app.power("Office").spokenValue, "On")
 
         tile.drag(from: CGVector(dx: 0.15, dy: 0.7), to: CGVector(dx: 0.95, dy: 0.7))
         tile.waitForValue("bright") { ($0.percent ?? 0) >= 95 }
@@ -157,7 +186,7 @@ final class HomeUITests: DemoTestCase {
     @MainActor
     func testASwipeUpThatStartsOnATileScrollsThePageAndChangesNothing() {
         let app = DemoHome.launch()
-        let tile = app.tile("Desk lamp")
+        let tile = app.tile("Office")
         XCTAssertTrue(tile.waitForExistence(timeout: DemoHome.patience))
         let before = tile.spokenValue
         let top = tile.frame.minY

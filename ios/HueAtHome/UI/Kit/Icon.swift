@@ -4,7 +4,8 @@ import SwiftUI
 /// They are the page's own (`@carbon/icons-react`), as vector images in the asset catalog.
 struct CarbonIcon: View {
     enum Name: String {
-        case power, home, time, settings, add, close, checkmark, sensor, pedestrian
+        case power, home, time, settings, add, close, checkmark, sensor, pedestrian, humidity
+        case arrowLeft = "arrow-left"
         case chevronRight = "chevron-right"
         case checkmarkFilled = "checkmark-filled"
         case warningFilled = "warning-filled"

@@ -188,7 +188,7 @@ struct SnapshotTests {
         #expect(sensor.state.occupied == true && sensor.state.illuminance == 12.4 && sensor.isSensor)
         #expect(Words.sees(sensor) == "Someone there")
         #expect(Words.sees(Device(id: "s", name: "S", kind: "sensor")) == "No reading yet")
-        #expect(Words.sees(Device(id: "s", name: "S", kind: "sensor", reachable: false)) == "Sensor not answering")
+        #expect(Words.sees(Device(id: "s", name: "S", kind: "sensor", reachable: false)) == "Sensor unreachable")
     }
 
     @Test func removingADocumentThatIsNotThereChangesNothing() throws {

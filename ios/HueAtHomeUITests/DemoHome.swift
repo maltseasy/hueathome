@@ -8,7 +8,8 @@ import XCTest
 /// Floor lamp with its parts), Bedroom (Bedside left, Bedside right, Reading light, a sensor with a
 /// presence rule, and the Bedroom humidifier, on in Auto at 50 % with 3 mist), Kitchen (Pendant), Hallway
 /// (Hallway, and Landing, which does not answer) and an empty Garage; and one automation, "Bedroom off at
-/// night". The tests leave it as they found it.
+/// night". Home shows each room as one tile; what is in it has its tile in the room's panel (`openRoom`). The
+/// tests leave it as they found it.
 enum DemoHome {
     static let port = UInt16(ProcessInfo.processInfo.environment["DEMO_PORT"] ?? "") ?? 8788
     static let address = "http://localhost:\(port)"
@@ -126,10 +127,25 @@ extension XCUIApplication {
         return descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
     }
 
-    /// A tile on Home by the name it carries: its label is "Desk lamp, Hue color lamp · LCT015".
+    /// A tile on Home or in a room's panel by the name it carries: its label is "Desk lamp, Hue color lamp · LCT015".
+    /// Never a line of news on Home, which says the same of a sensor or a humidifier and stays under an open panel.
     @MainActor
     func tile(_ name: String) -> XCUIElement {
-        descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "\(name), ")).firstMatch
+        descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@ AND NOT identifier BEGINSWITH 'news-'", "\(name), ")).firstMatch
+    }
+
+    /// A room's line of news on Home, for a sensor or a humidifier in it.
+    @MainActor
+    func news(_ name: String) -> XCUIElement { element(id: "news-\(name)") }
+
+    /// Opens a room from its tile on Home: its lights, sensors and humidifiers have their tiles in its panel.
+    @MainActor
+    func openRoom(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let room = tile(name)
+        reveal(room, file: file, line: line)
+        room.tap()
+        XCTAssertTrue(text("In this room").waitForExistence(timeout: DemoHome.patience), "\(name) did not open", file: file, line: line)
     }
 
     /// The round power button of a tile, the sheet or a part.

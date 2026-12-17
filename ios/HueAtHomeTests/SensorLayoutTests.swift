@@ -45,7 +45,7 @@ struct SensorLayoutTests {
         #expect(SensorLayout.seen(empty, offAfterMs: 300_000, now: now.addingTimeInterval(240)) == "No one there")
         // Someone is there, or the sensor does not answer, or the server is not counting: no countdown.
         #expect(SensorLayout.seen(sensor(occupied: true, offAt: ahead), offAfterMs: 300_000, now: now) == "Someone there")
-        #expect(SensorLayout.seen(sensor(occupied: false, reachable: false, offAt: ahead), offAfterMs: 300_000, now: now) == "Sensor not answering")
+        #expect(SensorLayout.seen(sensor(occupied: false, reachable: false, offAt: ahead), offAfterMs: 300_000, now: now) == "Sensor unreachable")
         #expect(SensorLayout.seen(sensor(occupied: false, since: moment(60)), offAfterMs: 300_000, now: now) == "No one there")
         #expect(SensorLayout.seen(sensor(occupied: nil), offAfterMs: 300_000, now: now) == "No reading yet")
     }
@@ -197,7 +197,7 @@ struct SensorLayoutTests {
         let read = SensorLayout.spoken(sensor(occupied: false, since: since))
         #expect(read == "Bedroom sensor, No one there, Light 12 lx, Temperature 20 °C, Air (VOCs) 95 ppb, since \(Moments.clock(at))")
         #expect(SensorLayout.spoken(.airSensor("m", name: "Air")) == "Air, CO₂ 520 ppm, Temperature 22 °C")
-        #expect(SensorLayout.spoken(sensor(reachable: false, since: since)) == "Bedroom sensor, Sensor not answering")
+        #expect(SensorLayout.spoken(sensor(reachable: false, since: since)) == "Bedroom sensor, Sensor unreachable")
     }
 
     @Test func aSensorThatOnlyMeasuresTheAirLeadsWithItsCO2AndChartsIt() {
@@ -214,7 +214,7 @@ struct SensorLayoutTests {
         air.state = [:]
         #expect(SensorLayout.headline(air) == "No reading yet")
         air.reachable = false
-        #expect(SensorLayout.headline(air) == "Sensor not answering")
+        #expect(SensorLayout.headline(air) == "Sensor unreachable")
         // One that sees people leads with what it sees, also when it measures light.
         #expect(SensorLayout.headline(sensor(occupied: true)) == "Someone there")
     }
@@ -253,7 +253,7 @@ struct SensorLayoutTests {
         ]
         let feed = SensorLayout.feed(sensor(), list)
         // Away is said once, not again while it stays away; back, it is as if it said it all for the first time.
-        #expect(feed.map(\.words) == ["Someone there · Light 10 lx", "Not answering", "Someone there · Light 10 lx"])
+        #expect(feed.map(\.words) == ["Someone there · Light 10 lx", "Unreachable", "Someone there · Light 10 lx"])
         #expect(feed.map(\.big) == [true, true, true])
     }
 

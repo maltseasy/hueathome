@@ -281,7 +281,33 @@ struct SheetLayoutTests {
 
     @Test func aRoomWhoseLightsAllAreAwayIsOfferedNothing() throws {
         let model = try sheet(.group("r"), [.light("a", reachable: false)], [.room("r", "Office", ["a"])])
-        #expect(model.about == "Not answering" && !model.reachable && model.controls.isEmpty)
+        #expect(model.about == "Unreachable" && !model.reachable && model.controls.isEmpty)
+    }
+
+    /// "In this room": its sensors first, then its lights and humidifiers by name, never a lamp's part; one that
+    /// does not answer keeps its tile, greyed. Only a room's panel has it.
+    @Test func aRoomsPanelHasATileForEachThingInIt() throws {
+        let devices: [Device] = [
+            .light("b", name: "Shelf", reachable: false), .light("a", name: "Desk"), .part("p", of: "a", name: "Desk ring"),
+            .humidifier("h", name: "Mist"), .sensor("s", name: "Sensor"),
+        ]
+        let rule = Presence(on: true, offAfterMs: 300_000)
+        let rooms = [LightGroup.room("r", "Office", ["b", "a", "h", "s"], presence: rule), .room("e", "Empty", [])]
+        let inside = try #require(try sheet(.group("r"), devices, rooms).inside)
+        #expect(inside.sensors.map(\.name) == ["Sensor"] && inside.tiles.map(\.name) == ["Desk", "Shelf", "Mist"])
+        #expect(inside.tiles.map(\.away) == [false, true, false] && inside.tiles.map(\.opens) == [.device("a"), .device("b"), .device("h")])
+        #expect(inside.offAfterMs == 300_000 && inside.off == nil)
+        #expect(try sheet(.device("a"), devices, rooms).inside == nil && sheet(.all, devices, rooms).inside == nil)
+        #expect(try sheet(.group("e"), devices, rooms).inside == nil)
+    }
+
+    /// A device's panel goes back to its room, where the room holds more than it.
+    @Test func aDevicesPanelGoesBackToItsRoomWhereItIsNotAlone() throws {
+        let devices: [Device] = [.light("a"), .part("p", of: "a", name: "Ring"), .sensor("s"), .light("k"), .light("loose")]
+        let rooms = [LightGroup.room("r", "Office", ["a", "s"]), .room("k", "Kitchen", ["k"])]
+        #expect(try sheet(.device("a"), devices, rooms).back?.id == "r" && sheet(.device("s"), devices, rooms).back?.name == "Office")
+        #expect(try sheet(.device("k"), devices, rooms).back == nil && sheet(.device("loose"), devices, rooms).back == nil)
+        #expect(try sheet(.group("r"), devices, rooms).back == nil)
     }
 
     /// Deleting takes automations along, which is said before it happens.

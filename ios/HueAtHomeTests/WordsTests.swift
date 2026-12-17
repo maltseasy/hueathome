@@ -11,7 +11,7 @@ struct WordsTests {
         #expect(Words.sees(reachable: true, state: ["occupied": false]) == "No one there")
         #expect(Words.sees(reachable: true, state: [:]) == "No reading yet")
         #expect(Words.sees(reachable: true, state: ["occupied": .null]) == "No reading yet")
-        #expect(Words.sees(reachable: false, state: ["occupied": true]) == "Sensor not answering")
+        #expect(Words.sees(reachable: false, state: ["occupied": true]) == "Sensor unreachable")
     }
 
     @Test func aWaitIsInSecondsMinutesOrHoursRoundedAsThePageRounds() {

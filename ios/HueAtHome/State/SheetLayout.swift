@@ -87,6 +87,10 @@ struct SheetModel: Equatable {
     var presence: LightGroup?
     /// The room to rename and fill, when the panel is a room's.
     var room: LightGroup?
+    /// "In this room", in a room's panel: a tile for each thing in it, which opens that.
+    var inside: TilesModel?
+    /// The room a device's panel goes back to: the one it is in, where it is not alone.
+    var back: LightGroup?
     /// A device's own settings: its name, the room it is in.
     var device: Device?
     /// The room a device is in now, if any.
@@ -132,6 +136,8 @@ enum SheetLayout {
         // A light of the room that is on, as the page has it: never a sensor's night light, nor a humidifier.
         let here = room.map { room in snapshot.devices.filter { room.deviceIds.contains($0.id) && $0.isLight && $0.reachable } } ?? []
         let lit = here.contains(where: \.isLit)
+        let tops = room.map { room in snapshot.devices.filter { $0.parent == nil && room.deviceIds.contains($0.id) } } ?? []
+        let inside = HomeLayout.tiles(tops, presence: room?.presence) { HomeLayout.offAt(snapshot.automations, of: $0) }
         let integration = snapshot.integrations.first { $0.id == device?.integration }
         let via = integration?.name
         let own = controls(for: target, name: sensor ? "Night light" : nil)
@@ -184,6 +190,8 @@ enum SheetLayout {
             controls: target.reachable && settable ? [main] + parts + after : parts,
             presence: (device?.isPresence == true || target.group != nil) && watched ? room : nil,
             room: target.group,
+            inside: target.group != nil && !inside.isEmpty ? inside : nil,
+            back: device != nil && tops.count > 1 ? room : nil,
             device: device,
             inRoom: device.flatMap { device in snapshot.groups.first { $0.deviceIds.contains(device.id) }?.id },
             aboutRows: device.map { about($0, via: via) } ?? [],

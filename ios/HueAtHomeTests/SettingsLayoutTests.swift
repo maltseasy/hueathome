@@ -9,14 +9,14 @@ struct SettingsLayoutTests {
     @Test func aConnectionsStatusIsAWordAndAMark() {
         #expect(SettingsLayout.status(hue("ok")).word == "Working" && SettingsLayout.status(hue("ok")).mark == .ok)
         #expect(SettingsLayout.status(hue("setup")).word == "Needs setting up" && SettingsLayout.status(hue("setup")).mark == .warn)
-        #expect(SettingsLayout.status(hue("unreachable")).word == "Not answering" && SettingsLayout.status(hue("unreachable")).mark == .error)
+        #expect(SettingsLayout.status(hue("unreachable")).word == "Unreachable" && SettingsLayout.status(hue("unreachable")).mark == .error)
     }
 
     @Test func aDeviceSaysWhatItIsDoing() {
         #expect(SettingsLayout.now(.light("a", on: false)).state == "Off")
         #expect(SettingsLayout.now(.light("a", on: true, brightness: 80, color: "#ff0000")).state == "On · 80%")
         #expect(SettingsLayout.now(.light("a", on: true, brightness: nil)).state == "On")
-        #expect(SettingsLayout.now(.light("a", reachable: false)).state == "Not answering")
+        #expect(SettingsLayout.now(.light("a", reachable: false)).state == "Unreachable")
         #expect(SettingsLayout.now(.light("a", reachable: false)).mark == .error)
         #expect(SettingsLayout.now(.humidifier("h")).state == "44% · Auto to 50%")
         #expect(SettingsLayout.now(.humidifier("h")).mark == .glow("#9fd9f5"))
@@ -59,9 +59,9 @@ struct SettingsLayoutTests {
             devices: [.light("a"), .light("b", reachable: false), .part("p", of: "a", name: "Ring")],
             groups: [.room("r", "Den", ["a"])])
         func facts() -> [String] { SettingsLayout.facts(snapshot).map { "\($0.label) \($0.value)" } }
-        #expect(facts() == ["Version —", "Devices 2", "Rooms 1", "Automations 0", "Not answering 1"])
+        #expect(facts() == ["Version —", "Devices 2", "Rooms 1", "Automations 0", "Unreachable 1"])
         snapshot.devices[1].reachable = true
         snapshot.home.version = "0.1.0"
-        #expect(facts() == ["Version 0.1.0", "Devices 2", "Rooms 1", "Automations 0", "Not answering None"])
+        #expect(facts() == ["Version 0.1.0", "Devices 2", "Rooms 1", "Automations 0", "Unreachable None"])
     }
 }

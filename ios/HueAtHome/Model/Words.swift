@@ -14,7 +14,7 @@ enum Words {
 
     /// The same from what it last said: a sensor, or one point of its last hour.
     static func sees(reachable: Bool, state: Values) -> String {
-        if !reachable { return "Sensor not answering" }
+        if !reachable { return "Sensor unreachable" }
         guard let occupied = state.occupied else { return "No reading yet" }
         return occupied ? "Someone there" : "No one there"
     }

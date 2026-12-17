@@ -14,7 +14,7 @@ struct DeviceLine: Equatable, Identifiable {
     var name: String
     /// "Office · Hue color lamp · LCT015".
     var detail: String
-    /// "On · 80%", "Off", "Not answering", "41% · Auto to 50%".
+    /// "On · 80%", "Off", "Unreachable", "41% · Auto to 50%".
     var state: String
     var mark: Mark
 }
@@ -55,13 +55,13 @@ enum SettingsLayout {
         switch integration.status {
         case "ok": ("Working", .ok)
         case "setup": ("Needs setting up", .warn)
-        default: ("Not answering", .error)
+        default: ("Unreachable", .error)
         }
     }
 
     /// What a device is doing now, and how that shows, with the colour of its light while it is on (`now`).
     static func now(_ device: Device) -> (state: String, mark: Mark) {
-        if !device.reachable { return ("Not answering", .error) }
+        if !device.reachable { return ("Unreachable", .error) }
         if device.isSensor {
             return (SensorLayout.headline(device), device.state.occupied == true ? .ok : device.isPresence ? .quiet : .none)
         }
@@ -121,7 +121,7 @@ enum SettingsLayout {
             ("Devices", String(devices.count)),
             ("Rooms", String(snapshot.groups.count)),
             ("Automations", String(snapshot.automations.count)),
-            ("Not answering", away == 0 ? "None" : String(away)),
+            ("Unreachable", away == 0 ? "None" : String(away)),
         ]
     }
 }

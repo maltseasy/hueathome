@@ -3,15 +3,19 @@ import XCTest
 /// The sheet over Home, against the demo server: a colour light, a white one, the floor lamp with its
 /// parts, the bedroom with its sensor, and what can be changed about a light itself.
 final class SheetUITests: DemoTestCase {
-    /// Opens a light's or a room's sheet with a tap on its tile.
+    /// Opens a room's sheet with a tap on its tile, or the sheet of something in `room` with a tap on its tile
+    /// in that room's.
     @MainActor
-    private func open(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    private func open(
+        _ name: String, room: String? = nil, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        if let room { app.openRoom(room, file: file, line: line) }
         let tile = app.tile(name)
         app.reveal(tile, file: file, line: line)
         tile.tap()
         XCTAssertTrue(
-            app.element(id: "close-sheet").waitForExistence(timeout: DemoHome.patience), "\(name) did not open",
-            file: file, line: line)
+            app.element(id: room == nil ? "close-sheet" : "sheet-back").waitForExistence(timeout: DemoHome.patience),
+            "\(name) did not open", file: file, line: line)
     }
 
     // ---- colour ----
@@ -19,7 +23,7 @@ final class SheetUITests: DemoTestCase {
     @MainActor
     func testDraggingOnTheColourFieldSetsTheColourAndNeverMovesTheSheet() {
         let app = DemoHome.launch()
-        open("Desk lamp", in: app)
+        open("Desk lamp", room: "Office", in: app)
         if app.buttons["Colour"].exists { app.buttons["Colour"].tap() }
         let field = app.control("Desk lamp colour")
         XCTAssertTrue(field.waitForExistence(timeout: DemoHome.patience))
@@ -55,7 +59,7 @@ final class SheetUITests: DemoTestCase {
     @MainActor
     func testTheWarmthBarSetsAWhite() {
         let app = DemoHome.launch()
-        open("Bedside left", in: app)
+        open("Bedside left", room: "Bedroom", in: app)
         let bar = app.control("Bedside left warmth")
         XCTAssertTrue(bar.waitForExistence(timeout: DemoHome.patience))
 
@@ -86,7 +90,7 @@ final class SheetUITests: DemoTestCase {
     @MainActor
     func testAFloorLampShowsItsPartsEachWithItsOwnSwitchAndControlsOnlyWhileItIsOn() {
         let app = DemoHome.launch()
-        open("Floor lamp", in: app)
+        open("Floor lamp", room: "Office", in: app)
         for name in ["Ripple", "Ring", "Lower light"] {
             XCTAssertTrue(part(name, in: app).waitForExistence(timeout: DemoHome.patience), "No \(name)")
         }
@@ -110,7 +114,7 @@ final class SheetUITests: DemoTestCase {
     @MainActor
     func testAColourPickedWithOneRingSegmentChosenPaintsOnlyThatSegment() throws {
         let app = DemoHome.launch()
-        open("Floor lamp", in: app)
+        open("Floor lamp", room: "Office", in: app)
         switchOn("Ring", in: app)
         let segment = app.control("Segment 1")
         app.reveal(segment)
@@ -120,6 +124,17 @@ final class SheetUITests: DemoTestCase {
         XCTAssertTrue(segment.isSelected, "A tap on a segment chooses it")
         let field = app.control("Floor lamp ring colour")
         app.reveal(field)
+        // The swipes that brought the segment up may have taken the field, which is over the ring, under the
+        // sheet's header: back down until the low part of it shows.
+        let head = app.element(id: "close-sheet").frame.maxY
+        var tries = 0
+        while field.frame.minY + field.frame.height * 0.7 < head, tries < 8 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).press(
+                forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)),
+                withVelocity: .slow, thenHoldForDuration: 0.1)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+            tries += 1
+        }
         // From low on the field: scrolled down to the ring, its top is under the sheet's header.
         field.drag(from: CGVector(dx: 0.5, dy: 0.85), to: CGVector(dx: 0.0, dy: 0.0), rests: true)
 
@@ -172,7 +187,7 @@ final class SheetUITests: DemoTestCase {
     @MainActor
     func testAHumidifierSetsItsModeAndTheLevelThatModeTakesAndCannotBeRemoved() {
         let app = DemoHome.launch()
-        open("Bedroom humidifier", in: app)
+        open("Bedroom humidifier", room: "Bedroom", in: app)
         XCTAssertTrue(app.text("Humidity now, 44%").waitForExistence(timeout: DemoHome.patience))
 
         // In Auto it keeps a humidity.
@@ -206,12 +221,9 @@ final class SheetUITests: DemoTestCase {
     }
 
     @MainActor
-    func testASensorOpensFromItsChipAndShowsWhatItSeesMeasuresAndReported() {
+    func testASensorOpensFromItsTileInItsRoomAndShowsWhatItSeesMeasuresAndReported() {
         let app = DemoHome.launch()
-        let chip = app.text("Bedroom sensor, Someone there", beginsWith: true)
-        app.reveal(chip)
-        chip.tap()
-        XCTAssertTrue(app.element(id: "close-sheet").waitForExistence(timeout: DemoHome.patience))
+        open("Bedroom sensor", room: "Bedroom", in: app)
 
         // The sensor's own panel, not its room's: its name, and what it sees and measures with the words the
         // sensor gives each (a reading is its name and its value, read as one).
@@ -233,6 +245,7 @@ final class SheetUITests: DemoTestCase {
     @MainActor
     func testTheHistoryTellsWhoSwitchedALightAndWhen() {
         let app = DemoHome.launch()
+        app.openRoom("Office")
         let power = app.power("Shelf strip")
         app.reveal(power)
         let before = power.spokenValue
@@ -241,15 +254,15 @@ final class SheetUITests: DemoTestCase {
         let said = before == "On" ? "Off from the iPhone app" : "On from the iPhone app"
 
         // The server wrote down that this phone did it.
-        let tile = app.tile("Shelf strip")
-        tile.tap()
-        XCTAssertTrue(app.element(id: "close-sheet").waitForExistence(timeout: DemoHome.patience))
+        app.tile("Shelf strip").tap()
+        XCTAssertTrue(app.element(id: "sheet-back").waitForExistence(timeout: DemoHome.patience))
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", said)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: DemoHome.patience), "The history never said \"\(said)\"")
         XCTAssertTrue(app.text("History").exists)
 
-        // Put it back, which is one more line.
-        app.closeSheet()
+        // Back to its room, to put it back, which is one more line.
+        app.element(id: "sheet-back").tap()
+        app.reveal(power)
         power.tap()
         power.waitForValue("back as it was") { $0 == before }
     }

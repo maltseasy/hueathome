@@ -23,7 +23,7 @@ struct ConnectedView: View {
             // All three stay alive, so a tab is as it was left: its scroll, what is half typed.
             ZStack {
                 screen(.home) {
-                    HomeScreen(store: store, onForget: settings.askAgain, onSettings: { tab = .settings })
+                    HomeScreen(store: store, onForget: settings.askAgain, onSettings: { tab = .settings }, picked: sheet)
                 }
                 screen(.automations) { AutomationsScreen(store: store) }
                 screen(.settings) { SettingsScreen(settings: settings, store: store, visible: tab == .settings) }

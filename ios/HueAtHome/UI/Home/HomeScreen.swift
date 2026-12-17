@@ -1,12 +1,15 @@
 import SwiftUI
 
-/// Home: a block per room, and in it a tile for the room and one for each of its lights (web/Home.jsx).
+/// Home: a block per room, and in it one tile for the room with a line for each of its sensors and humidifiers
+/// (web/Home.jsx).
 struct HomeScreen: View {
     let store: LiveStore
     /// The way back to the question of where the server is, while it has never answered.
     var onForget: () -> Void
     /// Where lights are connected, offered while there are none.
     var onSettings: () -> Void
+    /// What the open panel is about: its room's tile is marked.
+    var picked: TargetRef?
 
     @Environment(\.openSheet) private var open
 
@@ -133,7 +136,7 @@ struct HomeScreen: View {
         }
         // Dimmed while a tap would send nothing: what is shown may be out of date.
         ForEach(model.rooms) { room in
-            RoomBlock(store: store, model: room, open: open.callAsFunction)
+            RoomBlock(store: store, model: room, picked: picked, open: open.callAsFunction)
                 .opacity(store.canSend ? 1 : 0.5)
         }
     }
