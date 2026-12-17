@@ -286,9 +286,10 @@ private struct ConnectionList: View {
             label: field.label, text: Binding(get: { fields[field.name] ?? "" }, set: { fields[field.name] = $0 }),
             secure: field.isSecret
         )
-        // A password has every key; an address has its dots at hand.
+        // A password has every key; an address has its dots at hand. Only a password is offered to AutoFill: a key
+        // for the scene writer is none of the keychain's.
         .keyboardType(field.isSecret ? .default : field.name == "email" ? .emailAddress : field.name == "ip" ? .numbersAndPunctuation : .URL)
-        .textContentType(field.isSecret ? .password : field.name == "email" ? .username : nil)
+        .textContentType(field.name == "password" ? .password : field.name == "email" ? .username : nil)
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .accessibilityIdentifier("field-\(field.name)")

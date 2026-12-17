@@ -10,6 +10,8 @@ struct ConnectedView: View {
     /// What the sheet is open for. Kept here, above everything a live update redraws, so an update
     /// never takes an open sheet down.
     @State private var sheet: TargetRef?
+    /// A scene to open the sheet at, when it was a scene's tile that was tapped.
+    @State private var sceneAtOpen: SceneTarget?
     @State private var tab = AppTab.home
     @Environment(\.scenePhase) private var scenePhase
 
@@ -32,8 +34,12 @@ struct ConnectedView: View {
             TabBar(selection: $tab)
         }
         .environment(\.openSheet, OpenSheet { sheet = $0 })
-        .sheet(item: $sheet) { ref in
-            LightSheet(store: store, ref: ref)
+        .environment(\.openScene, OpenScene { target in
+            sceneAtOpen = target
+            sheet = .group(target.group)
+        })
+        .sheet(item: $sheet, onDismiss: { sceneAtOpen = nil }) { ref in
+            LightSheet(store: store, ref: ref, scene: sceneAtOpen)
         }
         .modifier(SiriNames(store: store))
         .haptics(store, front: sheet == nil)

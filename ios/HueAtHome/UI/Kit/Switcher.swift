@@ -57,6 +57,8 @@ struct CarbonToggle: View {
     var isOn: Bool
     /// The small one that sits in a row, with no words beside it.
     var small = false
+    /// What it says beside the track while off and on.
+    var words = (off: "Off", on: "On")
     var onChange: (Bool) -> Void
 
     var body: some View {
@@ -88,7 +90,7 @@ struct CarbonToggle: View {
                     .frame(width: track.width, height: track.height)
                     .animation(.easeInOut(duration: 0.11), value: isOn)
                     if !small {
-                        Text(isOn ? "On" : "Off")
+                        Text(isOn ? words.on : words.off)
                             .type(.bodyCompact01)
                             .foregroundStyle(Theme.textPrimary.color)
                     }

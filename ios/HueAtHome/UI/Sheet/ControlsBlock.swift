@@ -6,6 +6,11 @@ import SwiftUI
 struct ControlsBlock: View {
     let store: LiveStore
     var model: ControlsModel
+    /// Where a change goes when it is not the light's own state: the scene builder sets the look it holds. Nil
+    /// sends it to the light (`store.set`).
+    var send: ((Change) -> Void)?
+    /// In place of the power switch, which a look in a scene has none of: lit, off or left as it is.
+    var lead: AnyView?
 
     private enum Pane: String, CaseIterable, Identifiable {
         case white = "White", colour = "Colour"
@@ -23,9 +28,11 @@ struct ControlsBlock: View {
 
     var body: some View {
         PanelSection(heading: model.name) {
-            if model.showsPower {
+            if let lead {
+                lead
+            } else if model.showsPower {
                 CarbonToggle(label: "Power", isOn: model.isOn) { on in
-                    store.set(["on": .bool(on)], on: model.ref)
+                    go(["on": .bool(on)])
                 }
                 .accessibilityLabel(model.name.map { "\($0) power" } ?? "Power")
                 .accessibilityIdentifier("sheet-power" + (model.name.map { "-" + $0 } ?? ""))
@@ -38,6 +45,11 @@ struct ControlsBlock: View {
     @ViewBuilder private var controls: some View {
         if let field = model.brightness {
             level("Brightness", field, look: .fill)
+        }
+        // A room's scenes, and the whole home's: one tap each, before the whites and colours set by hand.
+        if let group = model.scenes {
+            ScenesBlock(store: store, group: group, add: true)
+                .environment(\.tileGround, Theme.layer2)
         }
         if model.picksMode {
             ContentSwitcher(
@@ -59,7 +71,7 @@ struct ControlsBlock: View {
         }
         if !model.effects.isEmpty {
             Choice(label: "Effect", wide: true, options: model.effects, value: model.effect) { effect in
-                store.set(["effect": .string(effect)], on: model.ref)
+                go(["effect": .string(effect)])
             }
         }
         if let field = model.speed {
@@ -72,8 +84,12 @@ struct ControlsBlock: View {
             label: title, hint: field.text.isEmpty ? nil : field.text, value: field.value, range: field.range,
             step: field.step, look: look, spokenName: "\(model.subject) \(title.lowercased())"
         ) { value in
-            store.set([field.name: .number(Double(value))], on: model.ref)
+            go([field.name: .number(Double(value))])
         }
+    }
+
+    private func go(_ change: Change) {
+        if let send { send(change) } else { store.set(change, on: model.ref) }
     }
 
     /// A colour picked: for the segments chosen, if any, and else for the light.
@@ -83,9 +99,9 @@ struct ControlsBlock: View {
         pin = hex
         if model.hasRing, !chosen.isEmpty {
             let painted = model.segments.enumerated().map { chosen.contains($0.offset) ? hex : $0.element }
-            store.set(["segments": .array(painted.map(JSONValue.string))], on: model.ref)
+            go(["segments": .array(painted.map(JSONValue.string))])
         } else {
-            store.set(["color": .string(hex)], on: model.ref)
+            go(["color": .string(hex)])
         }
     }
 }

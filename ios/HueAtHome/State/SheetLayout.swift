@@ -38,6 +38,8 @@ struct ControlsModel: Identifiable, Equatable {
     var speed: NumberField?
     /// False for a lamp's effects, listed by themselves after its parts.
     var showsPower = true
+    /// The room (or `all`) whose scenes are shown under the brightness: a room's panel and the whole home's.
+    var scenes: String?
 
     var id: String { ref.kind.rawValue + ":" + ref.id + (showsPower ? "" : ":effects") }
     var hasRing: Bool { !segments.isEmpty }
@@ -149,6 +151,7 @@ enum SheetLayout {
         // Effects come after "Switch off in" and a lamp's parts, which would else be screens down under them; a
         // sensor's night light keeps its own.
         var main = own
+        main.scenes = target.ref.kind == .group ? target.ref.id : nil
         var after: [ControlsModel] = []
         if !sensor && !own.effects.isEmpty {
             var effects = own
