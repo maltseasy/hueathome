@@ -8,6 +8,10 @@ const VISIT_MS = 5 * 60_000;
 const STALE_MS = 5 * 60_000;
 /** A switch-off that came due while the server was not running is still done, unless this much later. */
 const LATE_MS = 60 * 60_000;
+/** A report that the owner left home or came back, arriving this much after it happened, runs nothing. */
+const REPORT_LATE_MS = 10 * 60_000;
+/** How long a "left home" stands before it switches anything. */
+const LEFT_MS = 2 * 60_000;
 /** A timer that does nothing but switch one thing off: what "Switch off in" makes. */
 const offTimer = ({ enabled, when, actions: [step, ...more] }) =>
   enabled && Boolean(when.at) && !more.length && step?.set.on === false;
@@ -17,10 +21,10 @@ const within = (from, to, at = clock()) =>
   !from || !to || (from <= to ? from <= at && at < to : at >= from || at < to);
 
 /**
- * Runs what happens by itself: automations at a wall time on some days or once, and rooms that follow the
- * presence sensor in them.
+ * Runs what happens by itself: automations at a wall time on some days or once, or when the owner leaves home
+ * or comes back (their phone says so), and rooms that follow the presence sensor in them.
  */
-export function createAutomations({ home, log }) {
+export function createAutomations({ home, log, leftMs = LEFT_MS }) {
   const { data } = home;
   const jobs = new Map(); // automation id -> its croner job
   const waiting = new Map(); // sensor id -> {timer, from, due}: the countdown to switching its room off
@@ -32,6 +36,7 @@ export function createAutomations({ home, log }) {
   const dimmed = new Map(); // sensor id -> when a light in its room went off, until it sends a new level
   const missed = new Map(); // device id -> the switch-off that came due while the server was not running
   let telling = false; // the change being heard only says when a room will be switched off: nothing was seen
+  let leaving = null; // the timer of a "left home" that has not yet run what waits for it
 
   function schedule(automation) {
     jobs.get(automation.id)?.stop();
@@ -212,6 +217,45 @@ export function createAutomations({ home, log }) {
     home.save();
   }
 
+  /**
+   * The phone says its owner has left home or come back (`at`: when). Only a change runs the automations that
+   * wait for it. The first report ever, one that says what the last said, and one that arrives long after it
+   * happened only set where the owner is; one older than the last taken is left out altogether. So a report
+   * the phone could not send until it was back in reach switches nothing, and the next one is a change again.
+   * Leaving runs what waits for it only after `leftMs`: a phone at the edge of its fence leaves and is back,
+   * and the arriving that follows within the wait takes the leaving back, with nothing switched off or on.
+   */
+  function located({ event, at }) {
+    const now = Date.now();
+    const when = Math.min(Date.parse(at), now); // a phone whose clock runs ahead does not hold up what follows
+    const last = data.location;
+    if (last && when <= Date.parse(last.at)) return { ran: 0, ignored: 'old' };
+    data.location = { event, at: new Date(when).toISOString() };
+    home.emit('home', undefined, home.snapshot().home);
+    home.save();
+    const back = event === 'arrive' && leaving !== null;
+    if (back) leaving = clearTimeout(leaving) ?? null;
+    const late = now - when > REPORT_LATE_MS;
+    const ignored = !last ? 'first' : last.event === event ? 'same' : late ? 'late' : back ? 'back' : null;
+    const due = () => data.automations.filter((each) => each.enabled && each.when.location === event);
+    const ran = ignored ? 0 : due().length;
+    log.info({ event, ignored, automations: ran }, 'The owner left home or came back');
+    // Answered once they are started, or set to start: the phone has seconds.
+    const go = () => due().forEach(run);
+    if (!ignored && event === 'arrive') go();
+    if (!ignored && event === 'leave')
+      leaving = setTimeout(() => ((leaving = null), go()), Math.max(0, when + leftMs - now));
+    return { ran, ignored };
+  }
+
+  /** The app has forgotten its home: where the owner is, is not known, and the next report is a first one. */
+  function unlocated() {
+    leaving = clearTimeout(leaving) ?? null;
+    data.location = null;
+    home.emit('home', undefined, home.snapshot().home);
+    home.save();
+  }
+
   const serve = (automation) => ({
     ...automation,
     nextRunAt: jobs.get(automation.id)?.nextRun()?.toISOString() ?? null,
@@ -263,6 +307,7 @@ export function createAutomations({ home, log }) {
     home.events.off('change', sensed);
     jobs.forEach((job) => job.stop());
     waiting.forEach(({ timer }) => clearTimeout(timer));
+    clearTimeout(leaving);
   }
-  return { serve, save, remove, start, stop };
+  return { serve, save, remove, start, stop, located, unlocated };
 }

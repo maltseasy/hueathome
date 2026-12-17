@@ -713,3 +713,81 @@ test("a lamp's history holds what was done to its parts, and says once that it s
     [ring, 'command'],
   ]);
 });
+
+test('a phone that leaves home or comes back runs what waits for that only when it is a change, and news', async (t) => {
+  const { api, state, act } = await startApp(t);
+  await act({ group: 'all', set: { on: true } });
+  const lit = async () => (await state()).devices.filter((each) => each.state.on === true).length;
+  const all = await lit();
+  assert.ok(all >= 3);
+  const step = (on) => [{ group: 'all', set: { on } }];
+  await api('POST', '/automations', {
+    name: 'Leaving home',
+    when: { location: 'leave' },
+    actions: step(false),
+  });
+  const arriving = { name: 'Arriving home', when: { location: 'arrive' }, actions: step(true) };
+  const back = (await api('POST', '/automations', arriving)).body;
+  assert.equal(back.nextRunAt, null);
+  const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const report = async (event, at) => (await api('POST', '/location', { event, at })).body;
+  // The first report only says where the phone is; and what the phone could not send until long after runs
+  // nothing, but is where the phone was: the next report is a change again.
+  assert.deepEqual(await report('arrive', ago(40)), { ran: 0, ignored: 'first' });
+  assert.deepEqual(await report('leave', ago(30)), { ran: 0, ignored: 'late' });
+  assert.deepEqual(await report('arrive', ago(20)), { ran: 0, ignored: 'late' });
+  assert.equal((await state()).home.location.event, 'arrive');
+  assert.equal(await lit(), all);
+  // Leaving just now is a change, and news: everything goes off.
+  assert.deepEqual(await report('leave', ago(0.1)), { ran: 1, ignored: null });
+  await until(async () => (await lit()) === 0);
+  // Said again, or older than what was last taken: nothing.
+  assert.deepEqual(await report('leave', ago(0.01)), { ran: 0, ignored: 'same' });
+  assert.deepEqual(await report('arrive', ago(5)), { ran: 0, ignored: 'old' });
+  assert.equal((await state()).home.location.event, 'leave');
+  // One that is switched off does not run; and a phone whose clock runs ahead is taken to mean now.
+  await api('PATCH', `/automations/${back.id}`, { enabled: false });
+  assert.deepEqual(await report('arrive', ago(0)), { ran: 0, ignored: null });
+  await wait(5);
+  assert.deepEqual(await report('leave', ago(-60)), { ran: 1, ignored: null });
+  assert.ok(Date.parse((await state()).home.location.at) <= Date.now());
+  assert.equal(await lit(), 0);
+  assert.equal((await api('POST', '/location', { event: 'gone', at: ago(0) })).status, 400);
+});
+
+test('a phone that is back within the wait after leaving has switched nothing off, and switches nothing on', async (t) => {
+  const { api, state, act, device } = await startApp(t, { leftMs: 150 });
+  await act({ group: 'all', set: { on: true } });
+  await act({ device: (await device('Desk lamp')).id, set: { on: false } }); // put out by hand
+  const lit = async () => (await state()).devices.filter((each) => each.state.on === true).length;
+  const before = await lit();
+  const step = (on) => [{ group: 'all', set: { on } }];
+  await api('POST', '/automations', {
+    name: 'Leaving home',
+    when: { location: 'leave' },
+    actions: step(false),
+  });
+  await api('POST', '/automations', {
+    name: 'Arriving home',
+    when: { location: 'arrive' },
+    actions: step(true),
+  });
+  const report = async (event, minutesAgo = 0) =>
+    (await api('POST', '/location', { event, at: new Date(Date.now() - minutesAgo * 60_000).toISOString() }))
+      .body;
+  await report('arrive', 40);
+  // At the edge of its fence a phone leaves and is back: nothing went off, and what a hand put out stays out.
+  assert.deepEqual(await report('leave'), { ran: 1, ignored: null });
+  await wait(20);
+  assert.deepEqual(await report('arrive'), { ran: 0, ignored: 'back' });
+  await wait(300);
+  assert.equal(await lit(), before);
+  // A leaving that stands switches off once the wait is over, not before.
+  await wait(5);
+  assert.deepEqual(await report('leave'), { ran: 1, ignored: null });
+  assert.equal(await lit(), before);
+  await until(async () => (await lit()) === 0);
+  // Forgetting home: where the owner is, is no longer known.
+  assert.equal((await api('DELETE', '/location')).status, 204);
+  assert.equal((await state()).home.location, null);
+});

@@ -218,18 +218,20 @@ $ease: motion(standard, productive);
   transition: none;
 }
 
-// On: filled with its lights' colours and written in the ink that reads on them. Its power button is the ink.
+// On: filled flat with its lights' colour (the one most of its light is) and written in the ink that reads on
+// it; its power button is the ink. Where its lights show several colours, the bar has each by its share, as
+// flat stretches with a line about them. No colour blends into another, here or anywhere on a tile.
 .home-tile.on {
-  background: var(--glow);
+  background: var(--solid);
   color: var(--ink);
   @media (hover: hover) {
     &:hover {
-      background: var(--glow);
+      background: var(--solid);
       filter: brightness(1.06);
     }
   }
   &:active:not(.dragging) {
-    background: var(--glow);
+    background: var(--solid);
     filter: brightness(0.92);
   }
   .home-tile__about {
@@ -237,10 +239,13 @@ $ease: motion(standard, productive);
     opacity: 0.78;
   }
   .home-tile__bar {
+    block-size: var(--bar, #{$spacing-02});
+    margin-block-end: 1px; // room for the line about the colours
     background: color-mix(in srgb, var(--ink) 22%, transparent);
   }
   .home-tile__bar::before {
-    background: var(--ink);
+    background: var(--band, var(--ink));
+    outline: 1px solid var(--edge, transparent);
   }
   .power.on.cds--btn {
     background: var(--ink);

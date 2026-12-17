@@ -1,5 +1,5 @@
 import { SidePanel } from '@carbon/ibm-products';
-import { Power as PowerIcon } from '@carbon/icons-react';
+import { Edit, Power as PowerIcon } from '@carbon/icons-react';
 import {
   Button,
   IconButton,
@@ -11,7 +11,7 @@ import {
   TileGroup,
 } from '@carbon/react';
 import { useMediaQuery, useThrottledCallback } from '@mantine/hooks';
-import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { refocus } from './api.js';
 import { cx } from './look.jsx';
 
@@ -99,7 +99,22 @@ export function Live({ children }) {
  * `beside`, next to the page, which stays in use, so a tap on another tile shows that one. `from` holds
  * what opened it, where the keyboard goes back to.
  */
-export function Sheet({ opened, onClose, title, subtitle, actions, children, beside = false, from }) {
+export function Sheet({
+  opened,
+  onClose,
+  title,
+  subtitle,
+  actions,
+  children,
+  beside = false,
+  from,
+  onRename,
+  unnamed = false,
+}) {
+  // With `onRename`, a button by the title puts the name in a field right there, until it is saved or left;
+  // what is `unnamed` (a new scene) has the field from the start, empty.
+  const [renaming, setRenaming] = useState(unnamed);
+  useEffect(() => setRenaming(unnamed), [title, opened, unnamed]);
   const wide = useWide();
   const offline = useContext(Offline);
   const slide = wide && beside;
@@ -128,6 +143,17 @@ export function Sheet({ opened, onClose, title, subtitle, actions, children, bes
       includeOverlay={!slide}
       preventCloseOnClickOutside={slide}
       actions={actions?.map((action) => ({ ...action, disabled: offline || action.disabled }))}
+      actionToolbarButtons={
+        onRename && [
+          {
+            label: 'Rename',
+            renderIcon: Edit,
+            hasIconOnly: true,
+            disabled: offline,
+            onClick: () => setRenaming(!renaming),
+          },
+        ]
+      }
       launcherButtonRef={opener}
       closeIconDescription="Close"
       selectorPrimaryFocus=".panel-start"
@@ -135,9 +161,31 @@ export function Sheet({ opened, onClose, title, subtitle, actions, children, bes
       {/* Where focus starts, so it is not on the close button with its tooltip showing. */}
       <span className="panel-start" tabIndex={-1} />
       {offline && !slide && <Lost />}
-      <Live>{children}</Live>
+      <Live>
+        {onRename && renaming && (
+          <div className="panel-rename">
+            <NameField
+              name={unnamed ? '' : title}
+              onSave={onRename}
+              onDone={() => setRenaming(false)}
+              autoFocus={!unnamed}
+            />
+          </div>
+        )}
+        {children}
+      </Live>
     </SidePanel>
   );
+}
+
+/** What a panel shows starts at the panel's top: from a room to one of its lights or scenes, or back, nothing
+ *  stays scrolled. The ref goes on the content's first element. */
+export function useTop() {
+  const top = useRef(null);
+  useLayoutEffect(() => {
+    top.current?.closest('.c4p--side-panel__inner-content')?.scrollTo(0, 0);
+  }, []);
+  return top;
 }
 
 /**
@@ -188,11 +236,28 @@ export function Choice({ label, data, value, onChange, multiple = false, wide = 
   );
 }
 
+/** A throttled send that does not lose its last value when its control goes away before that was sent: a
+ *  panel closed, or another light picked, right after a slider or a colour was moved. */
+export function useThrottledSend(send, ms) {
+  const latest = useRef(send);
+  latest.current = send;
+  const unsent = useRef(null); // what was last asked for, until it has gone out
+  const throttled = useThrottledCallback((...args) => {
+    unsent.current = null;
+    latest.current(...args);
+  }, ms);
+  useEffect(() => () => unsent.current && latest.current(...unsent.current), []);
+  return (...args) => {
+    unsent.current = args;
+    throttled(...args);
+  };
+}
+
 /** Carbon's slider, following the finger and sending about five values a second while it moves.
  *  `hint` says the value in words after the label ("Brightness · 60%"). */
 export function Level({ label, hint, value, onSend, className, min, max, step = 1 }) {
   const [shown, hold, sent, holding] = useHeld(value ?? min);
-  const send = useThrottledCallback((next) => sent(onSend(next)), 200);
+  const send = useThrottledSend((next) => sent(onSend(next)), 200);
   // While the finger's value is held, Carbon's slider keeps its own: handing it each value back would race
   // its own state one step behind, forever. It takes the server's again once nothing is held.
   const given = useRef(shown);
@@ -261,7 +326,7 @@ export function Confirm({
 }
 
 /** A name, saved when the field is left or on Enter. Left empty, or refused, the saved one comes back. */
-export function NameField({ name, onSave }) {
+export function NameField({ name, onSave, onDone, autoFocus = false }) {
   const id = useId();
   const [typed, setTyped] = useState(null); // what is in the field while that is not the saved name
   const save = async () => {
@@ -269,11 +334,13 @@ export function NameField({ name, onSave }) {
     // A name the server refuses stays in the field, to be put right.
     if (next && next !== name && !(await onSave(next))) return;
     setTyped((now) => (now === typed ? null : now)); // unless typing went on meanwhile
+    onDone?.();
   };
   return (
     <TextInput
       id={id}
       labelText="Name"
+      autoFocus={autoFocus}
       maxLength={32}
       value={typed ?? name}
       onChange={(event) => setTyped(event.currentTarget.value)}

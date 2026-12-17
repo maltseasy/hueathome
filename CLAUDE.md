@@ -36,7 +36,7 @@ leaves running. They meet on Mosquitto (`brew services start mosquitto`, on 127.
 ```
 src/main.js          buildApp: Fastify, the two lowdb files, the drivers; run directly, it listens
 src/home.js          everything the server owns: devices (ids, names), rooms, actions
-src/automations.js   automations: a time (croner) or a timer; and rooms that follow their presence sensor
+src/automations.js   automations: a time (croner), a timer, or the phone leaving home or coming back; rooms that follow their sensor
 src/scenes.js        scenes: a look per light of a room, shown with one tap; colours that move; written or taken
 src/history.js       what happened to each device, in data/history.db (node:sqlite), kept for good: commands, by whom
 src/api.js           /api/v1: zod schemas, the routes, the event stream, the Host/Origin guard
@@ -102,6 +102,13 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   the writer should know that capabilities do not say (the lamp lights two parts at most). Its key is typed in
   Settings and kept in `data/config.json`; without one the SDK's own search applies (`ANTHROPIC_API_KEY`, a
   sign-in made with `ant auth login`). Tests and the demo put a stub in its place: they never call the API.
+- **Leaving home and coming back** are automations whose `when` is `{location: 'leave' | 'arrive'}`. The iPhone
+  app holds the home location and its geofence (the coordinates never reach the server) and reports each
+  crossing to `POST /location` with when it happened; `automations.js` (`located`) runs what waits for it only
+  when that is a change and is news: the first report, a repeated one and a late one (over ten minutes) only
+  set `home.location`, an older one is left out. Leaving waits two minutes before it switches anything, and an arrival
+  within that takes it back: a phone at the edge of its fence must not put the lights out, nor on again. One phone is one owner: a second phone would need its own
+  state before "the last one out" could mean anything.
 - **Validate at the edge** with the zod schemas in `api.js`; drivers may assume a change is valid.
 - **Errors:** `fail(status, code, message)` for anything expected, with a message a person can act on.
   Anything else is a bug and answers 500.
@@ -121,15 +128,25 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   one tile (`Tile.jsx`) for the room, and under it a line for each sensor and humidifier with what it says. The
   room's lights, sensors and humidifiers each have a tile inside the room's panel ("In this room"), and a
   light's panel leads back to its room; one that is not answering keeps its tile there, greyed, never a name on
-  a line, and the room's tile counts it. A tile glows with its lights' colours (`look.jsx`), a gradient where
-  they differ, and says what bulb it is; its square button is power, a drag across it dims it (throttled; up
+  a line, and the room's tile counts it. A tile that is on is filled flat with its lights' colour (`look.jsx`):
+  the one most of its light is, written in the ink that reads on it, its power button in that ink. Colours a
+  person would call the same are one (whites that hardly differ); where the lights show several, the bar under
+  the tile's name has each by its share, as flat stretches. Nothing on a tile blends into anything: a gradient
+  across the tile and a pool of light in its corner were both tried, and the owner rejected both. Every page is
+  one column of the same width (`.narrow`). A tile says what bulb it is; its square button is power, a drag across it dims it (throttled; up
   and down still scrolls), a tap opens the
   panel: over the page on a phone, at the right on a laptop (`useWide`, Carbon's lg, 66rem) with the page still in
   use beside it. A panel with a white to set has the presets (`PRESETS`: a white and a brightness, by Hue's
-  names). A room's panel, and the whole home's, has its scenes under its brightness (`Scenes.jsx`): a tile each
+  names) in one row, each in the colour of the light it sets (`tint`). What is rarely used or only looked up
+  is put away: effects under a heading that opens and says which one runs, and in a panel's Details tab the
+  room, the history, what the device is and removing it (a room's: what is in it, and deleting it). What a
+  panel is about is renamed at its title, by the pencil beside the close button (`Sheet`'s `onRename`, the one
+  `NameField`): a light, sensor, humidifier or room at once, an automation or a scene with the rest of it on
+  Save; a new scene has the field open from the start. A room's panel, and the whole home's, has its scenes under its brightness (`Scenes.jsx`): a tile each
   in its colours, whose square button shows it on the lights (or stops one that moves) and which opens the
-  scene builder in the panel: a name, a few words and up to five colours for the writer, the lights as they
-  are now, a tile per light with what it will show, "Try it on the lights", the scene's brightness, whether its
+  scene builder in the panel: a few words and up to five colours for the writer, the lights as they
+  are now, a tile per light with what it will show (a tap sets it by hand: lit, off or left as it is, then
+  that light's own controls, each change seen on the light), "Try it on the lights", the scene's brightness, whether its
   colours move and how fast, Save. The panel of a light, room or the whole home that is on has "Switch off in": a timer (Automations
   lists it), one for each of them, and its tile says "Off at"; a room shown as its one light shares its timers
   with it, and a timer that only switches something off goes once that is off some other way. A sensor's tile shows what it sees ("Someone
@@ -137,7 +154,8 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   its last hour as a chart and what it reported, and, like its room's, holds the room's presence rule. Automations
   shows each room that follows its sensor, with its rule to change right there, then what runs at a time as rows
   (the time large, its days, what it does, when next, a switch), in order of the time of day (a timer for a later
-  day after all of today's), that open to edit. Settings lists each connection with every device it has and what
+  day after all of today's), that open to edit; above them, once there is one or the app has reported, what runs
+  on leaving home and coming back, with where the owner is now ("Home since", "Away since"). Settings lists each connection with every device it has and what
   that device is doing, the rooms (each with its lights, its rule and Delete room), the server, and the last ten
   things that happened anywhere ("Show more": fifty). Removing sits behind a second tap, which says how many
   automations go too. British spelling.
@@ -148,10 +166,11 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
 - **The look is IBM Carbon**, a vetted design system, as it comes: its components, icons, type (IBM Plex Sans),
   spacing and themes (g10 by day, g100 by night); the page's own styles use its tokens. On top, the owner's:
   no rounded corners anywhere (`styles.scss` makes every corner square; never add one back), and a tile that is
-  on glows in its lights' colours. Whatever can be tapped shows it: a hover marks it, a press answers, and a
+  on is filled with its lights' colour, flat: never a gradient, a glow or a blend. Whatever can be tapped shows it: a hover marks it, a press answers, and a
   keyboard focus is outlined.
-- **No dropdowns, number boxes or pop-up dialogs**: every choice is in view and one tap (`Choice`,
-  Carbon's tiles; a content switcher; a slider).
+- **No dropdowns, number boxes or pop-up dialogs**: a choice is in view and one tap (`Choice`,
+  Carbon's tiles; a content switcher; a slider), except what is rarely used, which opens in place (Carbon's
+  accordion) or sits behind a tab (Carbon's tabs).
 
 ## Testing
 

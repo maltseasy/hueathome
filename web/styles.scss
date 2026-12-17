@@ -1,5 +1,5 @@
 // The page's look is IBM's Carbon as it comes: its g10 theme by day and g100 by night, IBM Plex Sans, its
-// spacing and type. Two things are the owner's: every corner is square, and a tile glows in its lights' colours.
+// spacing and type. Two things are the owner's: every corner is square, and a tile that is on is filled flat with its lights' colour.
 @use '@carbon/react/scss/config' with (
   $font-path: '@ibm/plex',
   $use-per-family-plex: true
@@ -54,7 +54,7 @@ body {
     margin-inline-start: 16rem;
   }
 }
-// Automations and Settings read as a column; Home uses the width for its tiles.
+// Every page reads as a column of the one width: Home, Automations and Settings alike.
 .narrow {
   max-inline-size: 52rem;
 }
@@ -134,6 +134,10 @@ body {
 .status.error {
   --colour: #{$support-error};
 }
+// A light's own colour may be a pale white: a faint line keeps its dot on a white page.
+.doing.status::before {
+  box-shadow: inset 0 0 0 1px rgba(22, 22, 22, 0.35);
+}
 
 // A choice of a few: every option in view as a tile, one tap each (`Choice`).
 .choice .cds--tile-group > div,
@@ -172,6 +176,7 @@ body {
 }
 .panel-body > section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); // no wider than the panel, whatever is in it
   gap: $spacing-06;
 }
 

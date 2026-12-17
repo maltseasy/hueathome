@@ -1,16 +1,25 @@
 import { ArrowLeft } from '@carbon/icons-react';
 import {
+  Accordion,
+  AccordionItem,
   Button,
   ContentSwitcher,
   InlineNotification,
+  RadioTile,
   StructuredListBody,
   StructuredListCell,
   StructuredListRow,
   StructuredListWrapper,
   Switch,
+  Tab,
+  TabList,
+  TabPanel,
+  TabPanels,
+  Tabs,
+  TileGroup,
   Toggle,
 } from '@carbon/react';
-import { useMove, useThrottledCallback } from '@mantine/hooks';
+import { useMove } from '@mantine/hooks';
 import chroma from 'chroma-js';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -29,9 +38,9 @@ import {
   setter,
   timedIds,
 } from './api.js';
-import { Choice, Confirm, Level, NameField, Sheet, useHeld } from './controls.jsx';
+import { Choice, Confirm, Level, Sheet, useHeld, useThrottledSend, useTop } from './controls.jsx';
 import { HumidifierControls, MODES } from './Humidifier.jsx';
-import { cx } from './look.jsx';
+import { cx, tint } from './look.jsx';
 import { SceneBody, Scenes } from './Scenes.jsx';
 import { Presence, SensorLive } from './Sensor.jsx';
 import './sheet.scss';
@@ -56,7 +65,17 @@ const writable = (capability) => Boolean(capability) && capability.access !== 'r
 const titled = (word) => word[0].toUpperCase() + word.slice(1).replaceAll('_', ' ');
 const same = (one, other) => one.toLowerCase() === other.toLowerCase();
 /** A lamp's part by its own name, without the lamp's in front. */
-const partName = (lamp, part) => titled(part.name.replace(`${lamp.name} `, ''));
+/** What a lamp's part is called beside its lamp: its name without the words it shares with the lamp's other
+ *  parts ("Floor lamp ring" is "Ring"). A part keeps the name its lamp had when it was first seen, so the
+ *  name the lamp has now may not be in it. */
+export function partName(lamp, part) {
+  const names = lamp.parts.map((each) => each.name.split(' '));
+  const sharing = (n) => names.every((words) => words.length > n + 1 && words[n] === names[0][n]);
+  let shared = 0;
+  while (names.length > 1 && sharing(shared)) shared += 1;
+  const own = shared ? part.name.split(' ').slice(shared).join(' ') : part.name.replace(`${lamp.name} `, '');
+  return titled(own);
+}
 
 /** What the panel is about: a device with its parts, or a group with what its lights can do together. */
 function subject(snap, target) {
@@ -184,28 +203,33 @@ function Segments({ colours, chosen, onChoose }) {
   );
 }
 
-/** The effects a light can run, every one in view. */
+/** The effects a light can run: rarely used, so put away under a heading that says which one runs. */
 function Effect({ capabilities, state, set }) {
   const [effect, hold, sent] = useHeld(state.effect ?? 'none');
   if (!writable(capabilities.effect)) return null;
   return (
-    <Choice
-      wide
-      label="Effect"
-      data={capabilities.effect.values.map((value) => ({ value, label: titled(value) }))}
-      value={effect}
-      onChange={(next) => {
-        hold(next);
-        sent(set({ effect: next }));
-      }}
-    />
+    <Accordion className="effects">
+      <AccordionItem title={`Effect · ${titled(effect)}`}>
+        <Choice
+          wide
+          aria-label="Effect"
+          data={capabilities.effect.values.map((value) => ({ value, label: titled(value) }))}
+          value={effect}
+          onChange={(next) => {
+            hold(next);
+            sent(set({ effect: next }));
+          }}
+        />
+      </AccordionItem>
+    </Accordion>
   );
 }
 
 /**
  * A control for each thing the target can do. A change to something that is off switches it on too. With
  * a `name` it is one part of something bigger: its own section, its controls only while it is on. `noEffect`
- * leaves the effects out, where the panel has them further down.
+ * leaves the effects out, where the panel has them further down. Given a `set` of its own it sends nothing
+ * itself: the scene builder sets a light's look with it, and puts its own switch (`lead`) where power is.
  */
 /** Whites for a purpose, one tap each, by the names Hue gives them: a white and how bright. */
 const PRESETS = [
@@ -219,8 +243,10 @@ const PRESETS = [
   ['Nightlight', 2000, 1],
 ];
 
-/** The presets, with the one the light shows now marked: its brightness, and the white nearest it can show. */
+/** The presets in one row, each in the colour of the light it sets, with the one the light shows now marked:
+ *  its brightness, and the white nearest it can show. */
 function Presets({ capabilities, state, set, onSet }) {
+  const group = useId();
   const { min, max } = capabilities.kelvin;
   const shows = ([, kelvin, brightness]) =>
     state.brightness === brightness && Math.abs(state.kelvin - Math.min(max, Math.max(min, kelvin))) <= 60;
@@ -232,27 +258,32 @@ function Presets({ capabilities, state, set, onSet }) {
     sent(set({ kelvin, brightness }));
   };
   return (
-    <Choice
-      label="Preset"
-      data={PRESETS.map(([each]) => ({ value: each, label: each }))}
-      value={shown}
-      onChange={choose}
-    />
+    <div className="choice presets">
+      <TileGroup legend="Preset" name={group} valueSelected={shown} onChange={choose}>
+        {PRESETS.map(([each, kelvin, brightness]) => (
+          <div key={each} className="preset" style={tint(kelvin, brightness)}>
+            <RadioTile id={`${group}-${each}`} value={each}>
+              {each}
+            </RadioTile>
+          </div>
+        ))}
+      </TileGroup>
+    </div>
   );
 }
 
-function Controls({ target, capabilities, state, name, noEffect, children }) {
-  const set = setter(target, state.on);
+export function Controls({ target, capabilities, state, name, noEffect, children, set: given, lead }) {
+  const set = given ?? setter(target, state.on);
   const colourful = writable(capabilities.color);
   const [mode, setMode] = useState(state.kelvin || !colourful ? 'White' : 'Colour');
   const [color, holdColor, sentColor] = useHeld(state.color ?? '#ffffff');
-  const sendColor = useThrottledCallback((next) => sentColor(set({ color: next })), 250);
+  const sendColor = useThrottledSend((next) => sentColor(set({ color: next })), 250);
   const ringed = writable(capabilities.segments);
   const [chosen, choose] = useState([]); // the segments a colour goes to; none, all of it
   const [segments, holdSegments, sentSegments] = useHeld(
     state.segments ?? Array(capabilities.segments?.count ?? 0).fill(state.color ?? '#ffffff'),
   );
-  const sendSegments = useThrottledCallback((next) => {
+  const sendSegments = useThrottledSend((next) => {
     const request = set({ segments: next });
     sentSegments(request);
     sentColor(request);
@@ -267,7 +298,7 @@ function Controls({ target, capabilities, state, name, noEffect, children }) {
   return (
     <section>
       {name && <h3 className="label">{name}</h3>}
-      <OnOff on={state.on === true} onSend={(on) => set({ on })} />
+      {lead ?? <OnOff on={state.on === true} onSend={(on) => set({ on })} />}
       {(!name || state.on) && (
         <>
           {capabilities.brightness && (
@@ -571,8 +602,6 @@ function RoomSettings({ snap, room }) {
   const [inside, hold, sent] = useHeld(room.deviceIds);
   return (
     <section>
-      <h3 className="label">Details</h3>
-      <NameField name={room.name} onSave={(name) => patch({ name })} />
       <Choice
         multiple
         wide
@@ -628,21 +657,53 @@ function Body({ snap, target, it, open }) {
       <Presence key={room.id} room={room} devices={inside} />
     </section>
   );
-  const history = target.device && <History device={it} past={past} />;
-  // From a room to one of its lights, or back: the panel starts at its top again.
-  const top = useRef(null);
-  useLayoutEffect(() => {
-    top.current.closest('.c4p--side-panel__inner-content')?.scrollTo(0, 0);
-  }, []);
-  return (
-    <div className="panel-body sheet" ref={top}>
-      {/* From a light back to its room, where the others are. */}
-      {target.device && tops.length > 1 && (
-        <Button kind="ghost" size="sm" className="sheet-back" onClick={() => open({ group: room.id })}>
-          <ArrowLeft size={16} />
-          {room.name}
-        </Button>
+  const top = useTop();
+  // What is only looked up or set once is behind a tab of its own: where it is, what happened to it, what it
+  // is, and taking it away. The whole home has none of that.
+  const details = target.device ? (
+    <>
+      <section>
+        <Where snap={snap} device={it} />
+      </section>
+      <History device={it} past={past} />
+      <About device={it} />
+      {/* A humidifier comes back with the next word from Dreo: it leaves by leaving the Dreo account. */}
+      {!humidifier && (
+        <section>
+          <Confirm
+            armedLabel={alsoDeletes(snap.automations, [it.id, ...it.parts.map((part) => part.id)])}
+            onConfirm={() => call('DELETE', `/devices/${it.id}`)}
+          >
+            Remove this {sensor ? 'sensor' : 'light'}
+          </Confirm>
+        </section>
       )}
+    </>
+  ) : (
+    target.group &&
+    room && (
+      <>
+        <RoomSettings snap={snap} room={room} />
+        <section>
+          <Confirm
+            armedLabel={alsoDeletes(snap.automations, [room.id])}
+            onConfirm={() => call('DELETE', `/groups/${room.id}`)}
+          >
+            Delete room
+          </Confirm>
+        </section>
+      </>
+    )
+  );
+  // From a light back to its room, where the others are: over the tabs, whichever is shown.
+  const back = target.device && tops.length > 1 && (
+    <Button kind="ghost" size="sm" className="sheet-back" onClick={() => open({ group: room.id })}>
+      <ArrowLeft size={16} />
+      {room.name}
+    </Button>
+  );
+  const main = (
+    <>
       {!it.reachable && target.device && <Silent device={it} past={past} />}
       {sensor ? (
         <SensorLive
@@ -670,9 +731,7 @@ function Body({ snap, target, it, open }) {
           )}
           {lamp && it.parts.map((part) => controls(part, partName(it, part)))}
           {own && writable(it.capabilities.effect) && (
-            <section>
-              <Effect capabilities={it.capabilities} state={it.state} set={setter(target, it.state.on)} />
-            </section>
+            <Effect capabilities={it.capabilities} state={it.state} set={setter(target, it.state.on)} />
           )}
           {target.group && room && (
             <section>
@@ -683,38 +742,28 @@ function Body({ snap, target, it, open }) {
           {presence}
         </>
       )}
-      {target.group && room && <RoomSettings snap={snap} room={room} />}
-      {sensor && history}
-      {target.device && (
-        <section>
-          <h3 className="label">Details</h3>
-          <NameField name={it.name} onSave={(name) => call('PATCH', `/devices/${it.id}`, { name })} />
-          <Where snap={snap} device={it} />
-        </section>
-      )}
-      {!sensor && history}
-      {target.device && <About device={it} />}
-      {/* A humidifier comes back with the next word from Dreo: it leaves by leaving the Dreo account. */}
-      {target.device && !humidifier && (
-        <section>
-          <Confirm
-            armedLabel={alsoDeletes(snap.automations, [it.id, ...it.parts.map((part) => part.id)])}
-            onConfirm={() => call('DELETE', `/devices/${it.id}`)}
-          >
-            Remove this {sensor ? 'sensor' : 'light'}
-          </Confirm>
-        </section>
-      )}
-      {target.group && room && (
-        <section>
-          <Confirm
-            armedLabel={alsoDeletes(snap.automations, [room.id])}
-            onConfirm={() => call('DELETE', `/groups/${room.id}`)}
-          >
-            Delete room
-          </Confirm>
-        </section>
-      )}
+    </>
+  );
+  if (!details)
+    return (
+      <div className="panel-body sheet" ref={top}>
+        {back}
+        {main}
+      </div>
+    );
+  return (
+    <div className="sheet-tabs" ref={top}>
+      {back}
+      <Tabs>
+        <TabList aria-label={it.name}>
+          <Tab>{sensor ? 'Readings' : 'Controls'}</Tab>
+          <Tab>Details</Tab>
+        </TabList>
+        <TabPanels>
+          <TabPanel className="panel-body sheet">{main}</TabPanel>
+          <TabPanel className="panel-body sheet">{details}</TabPanel>
+        </TabPanels>
+      </Tabs>
     </div>
   );
 }
@@ -728,11 +777,29 @@ export function LightSheet({ snap, target, onClose, from, open }) {
     if (it) found.current = target;
     else if (target && found.current === target) onClose();
   }, [it, target, onClose]);
+  // A light, a sensor, a humidifier and a room are renamed at the panel's title, at once. A scene's name is kept
+  // here while it is in the builder, and saved with the rest of it; a new one has none yet.
+  const [typed, type] = useState(null);
+  useEffect(() => type(null), [it?.id]);
+  const drafted = target?.scene ? (typed ?? it?.scene?.name ?? '') : null;
+  const renamed = target?.device
+    ? `/devices/${it?.id}`
+    : target?.group && target.group !== 'all' && `/groups/${it?.id}`;
+  const rename = it && !target.scene && renamed ? (name) => call('PATCH', renamed, { name }) : undefined;
   return (
-    <Sheet beside from={from} opened={Boolean(it)} onClose={onClose} title={it?.name} subtitle={it?.about}>
+    <Sheet
+      beside
+      from={from}
+      opened={Boolean(it)}
+      onClose={onClose}
+      title={drafted || it?.name}
+      unnamed={drafted === ''}
+      subtitle={it?.about}
+      onRename={target?.scene ? (name) => (type(name), true) : rename}
+    >
       {/* Keyed: the panel can go from one light straight to the next, and nothing half-done goes along. */}
       {it && target.scene && (
-        <SceneBody key={it.id} snap={snap} it={it} open={(next) => open(next, from.current)} />
+        <SceneBody key={it.id} snap={snap} it={it} name={drafted} open={(next) => open(next, from.current)} />
       )}
       {it && !target.scene && (
         <Body key={it.id} snap={snap} target={target} it={it} open={(next) => open(next, from.current)} />

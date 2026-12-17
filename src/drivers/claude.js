@@ -78,27 +78,37 @@ export function claudeDriver({ config, save, log }) {
   /** Asks for a scene: `{room, about, colors, lights}` in, `{colors, lights}` as `Written` out. */
   async function write({ room, about, colors, lights }) {
     const content = JSON.stringify({ room, scene: about, colours: colors, lights });
+    const format = betaZodOutputFormat(Written);
     const response = await client()
-      .beta.messages.parse({
+      .beta.messages.create({
         model: MODEL,
         max_tokens: 16_000,
         // A request the model declines is tried on the model Anthropic names for that, within the same call.
-        betas: ['server-side-fallback-2026-07-01'],
+        betas: ['server-side-fallback-2026-07-01', 'structured-outputs-2025-12-15'], // as the SDK's own parse sends
         fallbacks: 'default',
         system: SYSTEM,
         messages: [{ role: 'user', content }],
-        output_config: { effort: 'medium', format: betaZodOutputFormat(Written) },
+        output_config: { effort: 'medium', format },
       })
       .catch((err) => {
         throw explained(err);
       });
+    // Why it stopped comes first: what a refusal or a cut-off answer holds is not a scene.
     if (response.stop_reason === 'refusal')
       throw fail(422, 'refused', 'Claude would not write that scene. Describe it another way.');
-    if (!response.parsed_output) throw fail(502, 'writer_failed', 'Claude could not write the scene.');
+    const text = response.content.find((block) => block.type === 'text')?.text;
+    const written = (() => {
+      try {
+        return format.parse(text);
+      } catch {
+        log.warn({ stop: response.stop_reason }, 'Claude answered with no scene');
+        throw fail(502, 'writer_failed', 'Claude could not write the scene. Try again.');
+      }
+    })();
     const news = !worked || refused;
     [worked, refused] = [true, false];
     if (news) changed();
-    return response.parsed_output;
+    return written;
   }
 
   const actions = {

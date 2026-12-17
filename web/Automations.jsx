@@ -15,10 +15,22 @@ import { call, clock, count, duration, isLight, isLit, isPresence } from './api.
 import './automations.scss';
 import { Choice, Confirm, Level, Live, Sheet, useHeld } from './controls.jsx';
 import { MODES, ModeLevel, ModeSwitch } from './Humidifier.jsx';
+import { when as past } from './LightSheet.jsx';
 import { cx } from './look.jsx';
 import { Presence, Seen, useNow } from './Sensor.jsx';
 
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+/** When one runs: at a time of day, after a while, or as the owner's phone leaves home or comes back. */
+const KINDS = ['At a time', 'Timer', 'Leaving home', 'Arriving home'];
+const CROSSING = { 'Leaving home': 'leave', 'Arriving home': 'arrive' };
+const kindOf = ({ location, at }) =>
+  location === 'leave'
+    ? 'Leaving home'
+    : location === 'arrive'
+      ? 'Arriving home'
+      : at
+        ? 'Timer'
+        : 'At a time';
 const titled = (day) => day[0].toUpperCase() + day.slice(1);
 const choices = (minutes, none) =>
   minutes.map((each) => ({ value: String(each), label: each ? duration(each * 60000) : none }));
@@ -65,7 +77,7 @@ function whenNext(iso) {
 function doesText(snap, { group, device, set }) {
   const it =
     group === 'all'
-      ? { name: 'All lights' }
+      ? { name: 'Whole home' }
       : snap[group ? 'groups' : 'devices'].find((each) => each.id === (group ?? device));
   const words = [`${it?.name ?? 'A removed light'} ${set.on === false ? 'off' : 'on'}`];
   if (set.on !== false && set.brightness) words.push(`${set.brightness}%`);
@@ -91,7 +103,7 @@ function formOf(automation) {
   const [{ group, device, set }] = actions;
   return {
     name,
-    kind: when.at ? 'Timer' : 'At a time',
+    kind: kindOf(when),
     time: when.time ?? '07:00',
     days: when.days ?? DAYS,
     minutes: when.at ? '' : '30',
@@ -107,7 +119,7 @@ function formOf(automation) {
 
 /** Whether the form can show an automation whole: one step that switches, dims and fades. */
 const simple = ({ when, actions }) =>
-  Boolean(when.time || when.at) &&
+  Boolean(when.time || when.at || when.location) &&
   actions.length === 1 &&
   Object.keys(actions[0].set).every((key) => SIMPLE.includes(key));
 
@@ -131,7 +143,7 @@ function Ways({ label, data, value, onChange }) {
 function Form({ snap, automation, opened, onClose, from }) {
   const id = useId();
   const rooms = snap.groups.filter((group) => group.deviceIds.length > 0);
-  const places = [{ id: 'all', name: 'All lights' }, ...rooms].map(({ id, name }) => ({
+  const places = [{ id: 'all', name: 'Whole home' }, ...rooms].map(({ id, name }) => ({
     value: `group:${id}`,
     label: name,
   }));
@@ -158,12 +170,13 @@ function Form({ snap, automation, opened, onClose, from }) {
   };
   const humid = humidifiers.some((each) => each.value === form.target);
   const timer = form.kind === 'Timer';
+  const crossing = CROSSING[form.kind]; // 'leave' or 'arrive': it runs as the phone says so
   const on = form.what === 'Switch on';
   const target = labelOf(form.target); // none: removed meanwhile
   const timed = /^\d\d:\d\d$/.test(form.time); // a whole time: the field is empty until it is one
   const kept = timer && !form.minutes && Date.parse(automation?.when.at) > Date.now(); // its time stays
-  const named = nameFor(does(form.target, form.what), !timer && timed && clock(form.time));
-  const ready = target && (timer ? form.minutes || kept : timed && form.days.length > 0);
+  const named = nameFor(does(form.target, form.what), !timer && !crossing && timed && clock(form.time));
+  const ready = target && (crossing || (timer ? form.minutes || kept : timed && form.days.length > 0));
   async function save() {
     const [type, id] = form.target.split(':');
     const fade = Number(form.fadeMin) ? { transitionMs: form.fadeMin * 60000 } : {};
@@ -174,9 +187,11 @@ function Form({ snap, automation, opened, onClose, from }) {
         ? { on: true, brightness: form.brightness, ...fade }
         : { on: false, ...fade };
     const days = DAYS.filter((day) => form.days.includes(day));
-    const when = timer
-      ? form.minutes && { inMs: form.minutes * 60000 }
-      : { time: form.time, ...(days.length < 7 && { days }) };
+    const when = crossing
+      ? { location: crossing }
+      : timer
+        ? form.minutes && { inMs: form.minutes * 60000 }
+        : { time: form.time, ...(days.length < 7 && { days }) };
     const body = { name: form.name.trim() || named, actions: [{ [type]: id, set }] };
     if (when) body.when = when;
     const saved = automation
@@ -189,7 +204,11 @@ function Form({ snap, automation, opened, onClose, from }) {
       from={from}
       opened={opened}
       onClose={onClose}
-      title={automation ? automation.name : 'New automation'}
+      title={form.name.trim() || named}
+      onRename={(name) => {
+        put('name')(name);
+        return true;
+      }}
       actions={[
         {
           label: automation ? 'Save changes' : 'Add automation',
@@ -201,8 +220,18 @@ function Form({ snap, automation, opened, onClose, from }) {
     >
       <div className="panel-body editor">
         <section>
-          <Ways label="When it runs" data={['At a time', 'Timer']} value={form.kind} onChange={put('kind')} />
-          {timer ? (
+          <Choice
+            label="When it runs"
+            data={KINDS.map((kind) => ({ value: kind, label: kind }))}
+            value={form.kind}
+            onChange={put('kind')}
+          />
+          {crossing ? (
+            <p className="helper">
+              Runs when the iPhone app says you {crossing === 'leave' ? 'have left home' : 'are back home'}.
+              Home is the place saved in the iPhone app.
+            </p>
+          ) : timer ? (
             <Choice
               label={kept ? `Rings at ${whenNext(automation.when.at)}, or in` : 'In'}
               data={choices([5, 10, 15, 30, 60, 120])}
@@ -282,17 +311,6 @@ function Form({ snap, automation, opened, onClose, from }) {
             />
           )}
         </section>
-        <section>
-          <TextInput
-            id={`${id}-name`}
-            size="lg"
-            labelText="Name"
-            placeholder={named}
-            maxLength={32}
-            value={form.name}
-            onChange={put('name')}
-          />
-        </section>
         {automation && (
           <section>
             <Confirm onConfirm={() => call('DELETE', `/automations/${automation.id}`).then(onClose)}>
@@ -312,7 +330,7 @@ function Editor({ snap, automation, ...panel }) {
   const it = automation ?? was;
   if (!it || simple(it)) return <Form snap={snap} automation={it} {...panel} />;
   return (
-    <Sheet {...panel} title={it.name}>
+    <Sheet {...panel} title={it.name} onRename={(name) => call('PATCH', `/automations/${it.id}`, { name })}>
       <div className="panel-body editor">
         <section>
           <p>{it.actions.map((action) => doesText(snap, action)).join('; ')}</p>
@@ -340,7 +358,7 @@ function order({ when }) {
 
 /** One automation on a line: when (large), on which days, what it does, when next, and its toggle. */
 function Row({ snap, automation, onOpen }) {
-  const { when, enabled, nextRunAt, actions } = automation;
+  const { when, enabled, nextRunAt, lastRunAt, actions } = automation;
   const now = useNow(Boolean(when.at)); // by the second: once a timer's time has passed, its row says so
   const due = when.at && Date.parse(when.at) - now;
   const [run, hold, sent] = useHeld(enabled);
@@ -349,6 +367,7 @@ function Row({ snap, automation, onOpen }) {
     sent(call('PATCH', `/automations/${automation.id}`, { enabled: checked }));
   };
   const next = () => {
+    if (when.location) return !run ? 'Paused' : lastRunAt ? `Last ran ${past(lastRunAt)}` : 'Has not run yet';
     if (!when.time && !when.at) return 'No longer runs';
     if (when.at && due <= 0) return 'Time passed';
     if (!run) return 'Paused';
@@ -372,8 +391,16 @@ function Row({ snap, automation, onOpen }) {
     >
       <span className="timed-body">
         <span className="when">
-          <span className="clock">{when.at || when.time ? clock(when.at ?? when.time) : '–'}</span>
-          {when.at ? (
+          <span className="clock">
+            {when.location
+              ? kindOf(when).split(' ')[0]
+              : when.at || when.time
+                ? clock(when.at ?? when.time)
+                : '–'}
+          </span>
+          {when.location ? (
+            <span className="once">home</span>
+          ) : when.at ? (
             <span className="once">Once</span>
           ) : (
             <span className="days" role="img" aria-label={daysText(when.days)}>
@@ -435,6 +462,10 @@ export function Automations({ snap }) {
   const watched = snap.groups.filter((room) =>
     snap.devices.some((device) => isPresence(device) && room.deviceIds.includes(device.id)),
   );
+  // What runs as the owner leaves home or comes back, apart from what runs at a time; and where they are now.
+  const crossing = snap.automations.filter(({ when }) => when.location);
+  const timed = snap.automations.filter(({ when }) => !when.location);
+  const where = snap.home.location;
   const add = (kind) => (
     <Button kind={kind} size="md" renderIcon={Add} onClick={() => edit('new')}>
       New automation
@@ -459,12 +490,38 @@ export function Automations({ snap }) {
             </div>
           </>
         )}
+        {(crossing.length > 0 || where) && (
+          <>
+            <div className="section-head">
+              <h2>Coming and going</h2>
+              <span className={cx('status', where?.event === 'arrive' && 'ok')}>
+                {where
+                  ? `${where.event === 'leave' ? 'Away' : 'Home'} since ${past(where.at)}`
+                  : 'The iPhone app has not said yet'}
+              </span>
+            </div>
+            {crossing.length > 0 ? (
+              <ContainedList className="timed-list" kind="on-page">
+                {crossing
+                  .toSorted((a, b) => b.when.location.localeCompare(a.when.location))
+                  .map((each) => (
+                    <Row key={each.id} snap={snap} automation={each} onOpen={() => edit(each.id)} />
+                  ))}
+              </ContainedList>
+            ) : (
+              <Tile className="none">
+                <p>Nothing runs when you leave home or come back yet.</p>
+                {add('tertiary')}
+              </Tile>
+            )}
+          </>
+        )}
         <div className="section-head">
           <h2>At a time</h2>
         </div>
-        {snap.automations.length > 0 ? (
+        {timed.length > 0 ? (
           <ContainedList className="timed-list" kind="on-page">
-            {snap.automations
+            {timed
               .toSorted((a, b) => order(a).localeCompare(order(b)))
               .map((each) => (
                 <Row key={each.id} snap={snap} automation={each} onOpen={() => edit(each.id)} />

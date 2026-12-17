@@ -5,7 +5,7 @@ home talks to a Philips Hue Bridge, Govee lamps (LAN API), ESPHome boards, Zigbe
 (through [Zigbee2MQTT](https://www.zigbee2mqtt.io)) and Dreo humidifiers (through Dreo's cloud), reads Aranet4
 air sensors over Bluetooth, and serves one
 page: a card per room, a card per light inside it, power, brightness, white and colour, scenes (built by hand
-or written from a few words), automations (a time, a timer) and rooms that follow a presence sensor. The page updates live when a light changes,
+or written from a few words), automations (a time, a timer, leaving home and coming back) and rooms that follow a presence sensor. The page updates live when a light changes,
 wherever it was changed from.
 
 The server keeps its own names, rooms and ids in `data/home.json`; keys stay in `data/config.json`.
@@ -91,6 +91,7 @@ The page uses `/api/v1`, and so can anything else on the network.
 | Request                                     | What it does                                                            |
 | ------------------------------------------- | ----------------------------------------------------------------------- |
 | `GET /state`                                | `home`, `integrations`, `devices`, `groups`, `automations`, `scenes`    |
+| `POST /location`, `DELETE /location`        | A phone says its owner left home or came back; or forgets (see below)   |
 | `GET /events`                               | Server-Sent Events: `state` once, then `change` `{type, id, value}`     |
 | `POST /actions`                             | `{actions: [{device \| group, set}]}`                                   |
 | `GET /history`                              | What happened, latest first: `?device=<id>&limit=<n>` (see below)       |
@@ -103,12 +104,24 @@ The page uses `/api/v1`, and so can anything else on the network.
 
 `set` takes `on`, `brightness` (1–100), `kelvin`, `color` (`#rrggbb`), `effect`, `speed`, `segments` and
 `transitionMs`; for a humidifier `mode` (`manual`, `auto`, `sleep`), `targetHumidity` (30–90, for the mode it is
-in, Auto or Sleep) and `mist` (1–6, in Manual). `segments` is a colour for each segment, for a light with a `colors` capability of that
+in, Auto or Sleep) and `mist` (1–6, in Manual; its state gives `mist` only then, `null` otherwise, when the
+humidifier sets its own). `segments` is a colour for each segment, for a light with a `colors` capability of that
 `count` (the floor lamp's ring: 8, from the one facing the room, clockwise seen from above); `null` in its
 state while it shows one colour. A group is a room's id, or `all`. Changing a light that is
 off answers 409 unless the change says `on`; in a group such lights are left alone. Turning on or saving a timer
 whose time has passed, or giving a room a name another room has, answers 409 too. Errors are
 `{error: {code, message, field?}}`.
+
+An automation's `when` is `{time, days?}`, `{at}` (a timer; written as `{inMs}`) or `{location: "leave" | "arrive"}`:
+that one's `nextRunAt` is `null`, and it runs when a phone reports it. The iPhone app watches the home location saved in it
+(the coordinates stay on the phone) and sends `POST /location` `{event: "leave" | "arrive", at}` each time it
+crosses its edge, `at` being when. The answer is `{ran, ignored}`: how many automations were started, and `ignored`, why the report was not
+taken as a change (`null` when it was; `ran` can still be 0 where nothing that is switched on waits for it). Only a change runs them. The first report ever (`"first"`), one that says what the last said
+(`"same"`) and one that arrives more than ten minutes after `at` (`"late"`) only set where the owner is, which the
+snapshot gives as `home.location`: `{event, at}`, or `null` before any report; a `change` event of type `home`,
+without an `id`, carries the new `home`. A report not newer than the last one taken is left out (`"old"`), and an
+`at` in the future is taken as now. So a report the phone could not send until it was back in reach switches
+nothing. Leaving runs what waits for it two minutes after `at`, and an arrival taken within that takes it back (`"back"`): a phone at the edge of its fence switches nothing off and nothing on. `DELETE /location` (204) forgets where the owner is, for an app that no longer has a home saved; the next report is a first one again.
 
 A timer whose one action switches a light, a room or `all` off is removed once that has been switched off some
 other way (every one of its lights), so it cannot switch off what is switched on later. A timer that only switches
