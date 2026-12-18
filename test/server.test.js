@@ -229,6 +229,23 @@ test('a light removed here does not come back when the bridge says it has gone',
   );
 });
 
+test('pairing at an address where no bridge answers says so', async (t) => {
+  const { api, state, bridge } = await startApp(t);
+  await bridge.close();
+  await until(async () => (await state()).integrations[0].status === 'unreachable');
+  const { status, body } = await api('POST', '/integrations/hue/pair', { ip: '127.0.0.1:9' });
+  assert.deepEqual(
+    [status, body.error],
+    [
+      502,
+      {
+        code: 'device_unreachable',
+        message: 'No Hue bridge answered there. Check the address, and that the bridge has power.',
+      },
+    ],
+  );
+});
+
 test('a page on another site cannot drive the lights', async (t) => {
   const { api, device } = await startApp(t);
   const body = { actions: [{ device: (await device('Desk lamp')).id, set: { on: false } }] };

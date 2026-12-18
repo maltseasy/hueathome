@@ -188,7 +188,11 @@ export function hueDriver({ config, save, log }) {
       let presented;
       const bridge = { ip };
       const dispatcher = verified(null, (name) => (presented = name));
-      const { bridgeid: bridgeId } = await call('/api/config', { bridge, dispatcher });
+      const { bridgeid: bridgeId } = await call('/api/config', { bridge, dispatcher }).catch((err) => {
+        if (err.statusCode) throw err;
+        const message = 'No Hue bridge answered there. Check the address, and that the bridge has power.';
+        throw fail(502, 'device_unreachable', message);
+      });
       if (!bridgeId || presented?.toLowerCase() !== bridgeId.toLowerCase()) {
         throw fail(502, 'device_refused', 'That address did not prove it is a Hue bridge.');
       }
