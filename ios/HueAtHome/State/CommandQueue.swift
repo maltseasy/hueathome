@@ -14,9 +14,14 @@ final class CommandQueue {
     private struct Line {
         var pending: Change?
         var busy = false
+        /// The push `pending` last took: lines that share a light send theirs in that order.
+        var stamp = 0
+        /// The request out, while one is: whoever sends a line's value waits for it, so one goes at a time.
+        var out: Task<Void, Never>?
     }
 
     private var lines: [TargetRef: Line] = [:]
+    private var pushes = 0
     private let send: (TargetRef, Change) async throws -> Void
     private let gaps: Gaps
     private let sleep: (Duration) async -> Void
@@ -49,32 +54,47 @@ final class CommandQueue {
     func push(_ change: Change, to target: TargetRef) {
         var line = lines[target] ?? Line()
         line.pending = line.pending.map { ChangeRules.merge($0, change) } ?? change
+        pushes += 1
+        line.stamp = pushes
         let idle = !line.busy
         line.busy = true
         lines[target] = line
         if idle { Task { await drain(target) } }
     }
 
-    /// Sends at once, without waiting out its gap, what waits on each line `shares` picks. On the server a light's
-    /// last command wins, so a room's last value must not land after, and undo, what one of its lights or a scene
-    /// was given since. A request already out reached the server first anyway.
+    /// Sends, without waiting out its gap, what waits on each line `shares` picks. On the server a light's last
+    /// command wins, so a room's last value must not land after, and undo, what one of its lights or a scene was
+    /// given since.
     func flush(where shares: (TargetRef) -> Bool) async {
-        for (target, line) in lines where line.pending != nil && shares(target) {
-            guard let change = lines[target]?.pending else { continue }
-            lines[target]?.pending = nil
-            await deliver(change, to: target)
+        for target in lines.keys where lines[target]?.pending != nil && shares(target) {
+            _ = await sendWaiting(on: target)
         }
     }
 
     private func drain(_ target: TargetRef) async {
-        while lines[target]?.pending != nil {
-            await flush { $0 != target && overlaps($0, target) }
-            guard let change = lines[target]?.pending else { break }
-            lines[target]?.pending = nil
-            await deliver(change, to: target)
+        while true {
+            // What waits on a line sharing a light with this one, set before this line's last value, goes first.
+            let stamp = lines[target]?.stamp ?? 0
+            await flush { $0 != target && (lines[$0]?.stamp ?? .max) < stamp && overlaps($0, target) }
+            guard await sendWaiting(on: target) else { break }
             await sleep(target.kind == .device ? gaps.device : gaps.group)
         }
         lines[target] = nil
+    }
+
+    /// Sends what waits on a line once the request it has out has returned: a value without `on` sent beside the
+    /// switch-on it follows would find the light still off. Whether there was anything to send.
+    private func sendWaiting(on target: TargetRef) async -> Bool {
+        while let out = lines[target]?.out { await out.value }
+        guard let change = lines[target]?.pending else { return false }
+        lines[target]?.pending = nil
+        let request = Task {
+            await deliver(change, to: target)
+            lines[target]?.out = nil
+        }
+        lines[target]?.out = request
+        await request.value
+        return true
     }
 
     private func deliver(_ change: Change, to target: TargetRef) async {
