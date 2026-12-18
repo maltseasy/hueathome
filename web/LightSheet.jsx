@@ -259,7 +259,8 @@ function Presets({ capabilities, state, set, onSet }) {
   };
   return (
     <div className="choice presets">
-      <TileGroup legend="Preset" name={group} valueSelected={shown} onChange={choose}>
+      {/* Never undefined: Carbon would keep the last one marked, and a second tap on it would send nothing. */}
+      <TileGroup legend="Preset" name={group} valueSelected={shown ?? ''} onChange={choose}>
         {PRESETS.map(([each, kelvin, brightness]) => (
           <div key={each} className="preset" style={tint(kelvin, brightness)}>
             <RadioTile id={`${group}-${each}`} value={each}>
