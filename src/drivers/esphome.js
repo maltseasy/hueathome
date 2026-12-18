@@ -108,7 +108,11 @@ export function esphomeDriver({ config, save, log, pingMs = PING_MS }) {
     const light = links.get(host)?.lights.get(entity.join('/'));
     const level = url.searchParams.get('brightness');
     if (light)
-      Object.assign(light, { state: change.on === false ? 'OFF' : 'ON' }, level && { brightness: +level });
+      Object.assign(
+        light,
+        { state: change.on === false ? 'OFF' : 'ON' },
+        verb === 'turn_on' && level && { brightness: +level },
+      );
   }
 
   const actions = {
