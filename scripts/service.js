@@ -41,7 +41,12 @@ function loaded(label) {
 }
 
 function bootout(label) {
-  if (loaded(label)) launchctl('bootout', `${domain}/${label}`);
+  if (!loaded(label)) return;
+  try {
+    launchctl('bootout', `${domain}/${label}`);
+  } catch {
+    // It is still stopping (from a bootout just before, say): launchd lets it go once it has exited.
+  }
 }
 
 /** Writes a login service and starts it. With `keep`, one that runs as written is left running. */
