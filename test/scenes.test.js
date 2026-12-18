@@ -221,6 +221,25 @@ test('a written scene is fitted to the lights, and the writer is told nothing th
   for (const secret of [desk, '00:17:88', 'light-1', dir]) assert.ok(!told.includes(secret), secret);
 });
 
+test('a written scene that has the floor lamp off gives its parts no look', async (t) => {
+  const writer = stubDriver('claude');
+  writer.write = async ({ lights }) => {
+    const key = (name) => lights.find((each) => each.name === name).key;
+    const look = { on: true, brightness: 50, kelvin: null, color: null, segments: null, effect: null };
+    return {
+      colors: ['#ff0000', '#0000ff'],
+      lights: [
+        { ...look, light: key('Floor lamp'), on: false },
+        { ...look, light: key('Floor lamp ripple'), color: '#ff0000' },
+        { ...look, light: key('Floor lamp ring'), color: '#0000ff' },
+      ],
+    };
+  };
+  const { api, parts } = await withLamp(t, { extraDrivers: [writer] });
+  const { body } = await api('POST', '/scenes/draft', { group: 'all', about: 'The lamp off' });
+  assert.deepEqual(body.lights, [{ device: parts[0], set: { on: false } }]); // a lit part would light it
+});
+
 test('without a scene writer, asking for a written scene says so', async (t) => {
   const { api } = await startApp(t);
   const { status, body } = await api('POST', '/scenes/draft', { group: 'all', about: 'Sunset' });

@@ -236,11 +236,13 @@ export function createScenes({ home, writer, pace = paced }) {
         return [{ device: device.id, set }];
       }),
     };
-    // A lamp that runs an effect is all of it: its parts get no look. One whose parts have looks has none itself.
-    const runs = (id) => drafted.lights.some(({ device, set }) => device === id && set.effect);
+    // A lamp that runs an effect, or is off, is all of it: its parts get no look (a lit part would light it).
+    // One whose parts have looks has none itself.
+    const whole = (id) =>
+      drafted.lights.some(({ device, set }) => device === id && (set.effect || set.on === false));
     const parted = (id) => drafted.lights.some(({ device }) => device !== id && lampOf(device) === id);
     drafted.lights = drafted.lights.filter(
-      ({ device }) => lampOf(device) === device || !runs(lampOf(device)),
+      ({ device }) => lampOf(device) === device || !whole(lampOf(device)),
     );
     for (const { device, set } of drafted.lights)
       if (parted(device)) for (const key of LOOKS) delete set[key];
