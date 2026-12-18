@@ -19,6 +19,7 @@ export function createScenes({ home, writer, pace = paced }) {
   const moving = new Map(); // scene id -> the timer that moves its colours
   const turns = new Map(); // scene id -> how often it was played, stopped or saved: what began before, ends
   const starting = new Map(); // scene id -> in whose name its lights are being set, while they are
+  const taken = new Map(); // scene id -> its lamps another scene or a hand took while it was setting them
   const serve = (scene) => ({ ...scene, playing: moving.has(scene.id) });
   const tell = (scene) => home.emit('scenes', scene.id, serve(scene));
   const lampOf = (id) => data.devices.find((each) => each.id === id)?.parent ?? id;
@@ -29,7 +30,8 @@ export function createScenes({ home, writer, pace = paced }) {
   }
 
   /** Sends each light its action, the lights side by side, but a lamp and then its parts one after another:
-   *  a lamp takes one command at a time. A step of a scene that moves (`quiet`) is no news, even when it fails. */
+   *  a lamp takes one command at a time. A step of a scene that moves (`quiet`) is no news, even when it fails.
+   *  What `still(device)` no longer holds for is not sent. */
   async function send(actions, by, quiet = false, still = () => true) {
     const lamps = Map.groupBy(actions, ({ device }) => lampOf(device));
     const one = (action) =>
@@ -39,7 +41,7 @@ export function createScenes({ home, writer, pace = paced }) {
       const parts = (action) => Number(lampOf(action.device) !== action.device);
       // A step that was stopped half-way through a lamp leaves the lamp's other parts as a hand set them.
       for (const action of own.toSorted((x, y) => parts(x) - parts(y)))
-        if (still()) results.push(...(await one(action)));
+        if (still(action.device)) results.push(...(await one(action)));
       return results;
     };
     return (await Promise.all([...lamps.values()].map(each))).flat();
@@ -71,7 +73,9 @@ export function createScenes({ home, writer, pace = paced }) {
     for (const id of new Set([...moving.keys(), ...starting.keys()])) {
       if (theirs(id)) continue;
       const scene = data.scenes.find((each) => each.id === id);
-      if (scene?.lights.some((each) => lampOf(each.device) === lampOf(device))) stop(id);
+      if (!scene?.lights.some((each) => lampOf(each.device) === lampOf(device))) continue;
+      taken.get(id)?.add(lampOf(device));
+      stop(id);
     }
   }
 
@@ -128,10 +132,12 @@ export function createScenes({ home, writer, pace = paced }) {
     const by = `scene "${scene.name}"`;
     for (const { device } of lights) release(device); // the lights are this scene's now
     starting.set(id, by);
-    // One stopped or replaced meanwhile sends no more: its lamp's other parts are the newer one's to set.
+    // A lamp another scene or a hand takes meanwhile gets no more of this one: its other parts are theirs.
+    const lost = new Set();
+    taken.set(id, lost);
     const still = () => turns.get(id) === mine;
-    const results = await show(lights, scene.brightness, by, still).finally(
-      () => still() && starting.delete(id),
+    const results = await show(lights, scene.brightness, by, (device) => !lost.has(lampOf(device))).finally(
+      () => (taken.get(id) === lost && taken.delete(id), still() && starting.delete(id)),
     );
     // A stop, a change, another play or a hand on one of its lights that came meanwhile has the last word.
     if (scene.dynamic && data.scenes.includes(scene) && still()) move(scene);

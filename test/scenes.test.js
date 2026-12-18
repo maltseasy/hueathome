@@ -160,6 +160,19 @@ test('a scene tapped while another is still setting the floor lamp takes over, a
   await api('POST', `/scenes/${moving.id}/stop`);
 });
 
+test('a light switched off while a scene sets the floor lamp leaves the lamp its whole look', async (t) => {
+  const { api, act, device, lamp, parts } = await withLamp(t, {});
+  const desk = (await device('Desk lamp')).id;
+  const scene = lampScene(parts, 'Evening', ['#ff0000', '#0000ff']);
+  scene.lights.push({ device: desk, set: { on: true, color: '#00ff00' } });
+  const { id } = (await api('POST', '/scenes', scene)).body;
+  const playing = api('POST', `/scenes/${id}/play`);
+  await wait(30); // the lamp is still being given its looks, a part after another
+  await act({ device: desk, set: { on: false } }); // a hand, or a presence rule, on another light
+  await playing;
+  await until(() => lamp.frames().includes('5 44 2 1 0 0 255 0 0 255'), 1000); // the ring blue: all one look
+});
+
 test('a scene that moves the floor lamp’s parts ends when the lamp is switched off at its button', async (t) => {
   const { api, state, lamp, parts } = await withLamp(t, { pace: () => 200 });
   const spin = lampScene(parts, 'Spin', ['#00ff00', '#0000ff'], { speed: 50 });
