@@ -340,6 +340,38 @@ final class SheetUITests: DemoTestCase {
         DemoHome.waitUntil("the light is called Pendant again") { DemoHome.device("Pendant") != nil }
     }
 
+    /// A name half typed in one panel stays with it: the hallway's light is called Hallway too, and going back to the
+    /// room must not take the field along, where Return would rename the room.
+    @MainActor
+    func testANameHalfTypedStaysWithItsPanelWhenTheNextHasTheSameTitle() {
+        addTeardownBlock {
+            // Whatever is called Corridor is called Hallway again.
+            if let id = DemoHome.device("Corridor")?["id"] as? String {
+                DemoHome.send("PATCH", "devices/\(id)", ["name": "Hallway"])
+            }
+            if let id = DemoHome.room("Corridor")?["id"] as? String {
+                DemoHome.send("PATCH", "groups/\(id)", ["name": "Hallway"])
+            }
+        }
+        let app = DemoHome.launch()
+        app.openRoom("Hallway")
+        // The light's tile in the room, not the room's own on Home under the panel, which counts the one away.
+        let light = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'Hallway, ' AND NOT label CONTAINS 'unreachable'")).firstMatch
+        app.reveal(light)
+        light.tap()
+        let back = app.element(id: "sheet-back")
+        XCTAssertTrue(back.waitForExistence(timeout: DemoHome.patience))
+
+        app.element(id: "rename-sheet").tap()
+        let name = app.textFields["Name"]
+        XCTAssertTrue(name.waitForExistence(timeout: DemoHome.patience))
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Hallway".count) + "Corridor")
+        back.tap()
+        XCTAssertTrue(app.text("In this room").waitForExistence(timeout: DemoHome.patience))
+        XCTAssertFalse(name.exists, "The light's name field went along to its room")
+    }
+
     /// The presets are one row, each in a colour; the effects are put away until asked for.
     @MainActor
     func testEffectsAreClosedUntilAskedForAndPresetsAreOneRow() {

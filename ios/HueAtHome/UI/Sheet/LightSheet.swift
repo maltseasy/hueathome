@@ -54,6 +54,9 @@ struct LightSheet: View {
                 onRename: drafted != nil ? { name in sceneName = name; return true } : model.flatMap(rename),
                 unnamed: drafted == "", ready: store.canSend, closeIdentifier: "close-sheet"
             ) { dismiss() }
+            // Keyed as the content is: a name half typed for a light is never saved to the room the panel goes back to,
+            // which may have the same name, and so the same title.
+            .id(Place(ref: ref, scene: scene))
             ScrollView {
                 if let building {
                     SceneBuilder(store: store, subject: building, name: drafted ?? "") { scene = nil }
