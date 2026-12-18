@@ -245,11 +245,14 @@ export function createScenes({ home, writer, pace = paced }) {
     return drafted;
   }
 
-  /** A command from elsewhere that gives a moving scene's light another look, or switches it off, ends it;
-   *  a room or light that is removed takes its scenes, or its place in them, along. */
+  /** A command from elsewhere that gives a moving scene's light another look, or switches it off, ends it, and
+   *  so does a hand outside this server (`by` null: a switch, the maker's app); a room or light that is removed
+   *  takes its scenes, or its place in them, along. */
   function start() {
     home.events.on('command', ({ device, set, by }) => {
-      if (set.on !== false && !LOOKS.some((key) => key in set)) return;
+      // Of what a light did by itself, a colour may be a step of the scene's own, reported late.
+      const looked = by === null ? Boolean(set.kelvin) || 'effect' in set : LOOKS.some((key) => key in set);
+      if (set.on !== false && !looked) return;
       release(device, (id) => starting.get(id) === by); // not its own lights being set, before it moves
     });
     home.events.on('change', ({ type, id, value }) => {

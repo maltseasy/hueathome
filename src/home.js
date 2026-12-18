@@ -210,7 +210,9 @@ export function createHome({ db, drivers, log, version, history }) {
           JSON.stringify(before.state[key]) !== JSON.stringify(value),
       ),
     );
-    if (Object.keys(set).length) history.record(device.id, 'changed', null, { set });
+    if (!Object.keys(set).length) return;
+    history.record(device.id, 'changed', null, { set });
+    events.emit('command', { device: device.id, set, by: null }); // a hand elsewhere: a scene that moves it ends
   }
 
   /** Sends one fitted Change to one device, shows it at once, keeps it in the history, and answers how it went.

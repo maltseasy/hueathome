@@ -107,6 +107,20 @@ test('a scene played twice at once, or stopped while it starts, is still stopped
   assert.equal(steps(bridge, 'light-1'), sent);
 });
 
+test('a light switched off and on again by a hand elsewhere ends the scene that moves it', async (t) => {
+  const { api, state, device, bridge } = await startApp(t, { pace: () => 60_000 });
+  const [desk, , shelf] = await ids(device);
+  const { id } = (await api('POST', '/scenes', drift('all', desk, shelf))).body;
+  await api('POST', `/scenes/${id}/play`);
+  await wait(3100); // what a light reports just after a command from here is no hand's
+  // A dimmer switch: off, then on again in a white of its own.
+  bridge.push({ id: 'light-1', type: 'light', on: { on: false } });
+  const white = { mirek: 370, mirek_valid: true };
+  bridge.push({ id: 'light-1', type: 'light', on: { on: true }, color_temperature: white });
+  await until(async () => (await device('Desk lamp')).state.kelvin);
+  assert.equal((await state()).scenes[0].playing, false);
+});
+
 /** The server with a Govee floor lamp (a fake one) beside the bridge's lights, and the ids of the lamp and
  *  its ripple and ring. */
 async function withLamp(t, options) {
