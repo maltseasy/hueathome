@@ -134,10 +134,19 @@ struct AutomationSheet: View {
                         if !humidifiers.isEmpty { choice("Or a humidifier", humidifiers, wide: true) }
                         if form.on && humid { humidifier }
                         if form.on && !humid {
-                            Level(
-                                label: "Brightness", hint: "\(form.brightness)%", value: form.brightness, range: 1...100,
-                                spokenName: "Brightness"
-                            ) { form.brightness = $0 }
+                            ContentSwitcher(
+                                options: [
+                                    ChoiceOption(value: "keep", label: "Keep brightness"),
+                                    ChoiceOption(value: "set", label: "Set brightness"),
+                                ],
+                                value: form.brightness == nil ? "keep" : "set"
+                            ) { form.brightness = $0 == "keep" ? nil : 100 }
+                            if let brightness = form.brightness {
+                                Level(
+                                    label: "Brightness", hint: "\(brightness)%", value: brightness, range: 1...100,
+                                    spokenName: "Brightness"
+                                ) { form.brightness = $0 }
+                            }
                         }
                         if !humid {
                             Choice(

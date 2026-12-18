@@ -177,6 +177,23 @@ struct LeavingArrivingTests {
         #expect(body?["when"] == .object(["location": "arrive"]))
     }
 
+    /// "Whole home on" brings each light back as it was: saving it from the editor must not add a brightness, and
+    /// one made there is the same rule its switch makes. A finger on the slider gives it one.
+    @Test func aSwitchOnWithoutBrightnessIsSavedWithoutOneUntilOneIsChosen() throws {
+        let places = AutomationForm.places(snapshot())
+        func set(_ form: AutomationForm) throws -> JSONValue? {
+            try #require(form.body(places)?.objectValue?["actions"]?.arrayValue?.first?.objectValue?["set"])
+        }
+        var saved = AutomationForm(rule(.arrive, "a"))
+        #expect(saved.brightness == nil)
+        #expect(try set(saved) == .object(["on": true]))
+        let made = AutomationForm(location: .arrive)
+        #expect(made.brightness == nil)
+        #expect(try set(made) == LeavingArrivingLayout.newRule(.arrive).objectValue?["actions"]?.arrayValue?.first?.objectValue?["set"])
+        saved.brightness = 40
+        #expect(try set(saved) == .object(["on": true, "brightness": 40]))
+    }
+
     @Test func aTimerAReadsAsATimerATimeAsATimeAndALocationOneAsNeither() throws {
         let step: JSONValue = .array([.object(["group": "all", "set": .object(["on": false])])])
         func form(_ when: Automation.When) -> AutomationForm {

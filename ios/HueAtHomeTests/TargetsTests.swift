@@ -173,4 +173,18 @@ struct TargetsTests {
         #expect(target.state.brightness == 47)
         #expect(target.capabilities["effect"]?.values?.contains("candle") == true)
     }
+
+    // ---- which commands reach the same light ----
+
+    @Test func aRoomSharesItsLightsAndTheWholeHomeSharesEveryLightButTwoRoomsShareNone() throws {
+        let snapshot = Snapshot(
+            devices: [.light("a"), .light("b"), .part("ring", of: "b", name: "Ring"), .light("c")],
+            groups: [.room("r", "Office", ["a", "b"]), .room("s", "Hall", ["c"])])
+        func share(_ x: TargetRef, _ y: TargetRef) -> Bool { Targets.share(x, y, in: snapshot) }
+        #expect(share(.group("r"), .device("a")) && share(.device("a"), .group("r")))
+        #expect(share(.group("r"), .device("ring")), "A lamp's part is in its lamp's room")
+        #expect(share(.device("b"), .device("ring")))
+        #expect(share(.all, .group("s")) && share(.all, .device("c")))
+        #expect(!share(.group("r"), .group("s")) && !share(.group("r"), .device("c")) && !share(.device("a"), .device("b")))
+    }
 }

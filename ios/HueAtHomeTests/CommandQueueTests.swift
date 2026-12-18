@@ -19,7 +19,9 @@ struct CommandQueueTests {
             var errorDescription: String? { "send failed" }
         }
 
-        func queue(holdRequests: Bool = false) -> CommandQueue {
+        func queue(holdRequests: Bool = false, overlaps: @escaping (TargetRef, TargetRef) -> Bool = { _, _ in false })
+            -> CommandQueue
+        {
             CommandQueue(
                 send: { [self] target, change in
                     sent.append((target, change))
@@ -28,13 +30,16 @@ struct CommandQueueTests {
                 },
                 sleep: { [self] gap in slept.append(gap) },
                 onError: { [self] error, _ in errors.append(error.localizedDescription) },
-                onIdle: { [self] target in idle.append(target) })
+                onIdle: { [self] target in idle.append(target) },
+                overlaps: overlaps)
         }
 
         /// Lets the oldest request that is waiting finish.
         func finishRequest() {
             gates.removeFirst().resume()
         }
+
+        var waiting: Bool { !gates.isEmpty }
 
         var changes: [Change] { sent.map(\.change) }
     }
@@ -151,5 +156,64 @@ struct CommandQueueTests {
         queue.push(["brightness": 6], to: lamp)
         await settle()
         #expect(wire.changes == [["brightness": 5], ["brightness": 6]])
+    }
+
+    /// A room dragged, then one of its lights set before the room's last value went: that value goes first, or
+    /// it lands after the light's and undoes it.
+    @Test func whatWaitsForARoomIsSentBeforeALaterChangeToOneOfItsLights() async {
+        let wire = Wire()
+        let queue = wire.queue(holdRequests: true) { a, b in a == room || b == room }
+        queue.push(["brightness": 60], to: room)
+        await settle()
+        queue.push(["brightness": 40], to: room)
+        queue.push(["brightness": 90], to: lamp)
+        await settle()
+        while wire.waiting {
+            wire.finishRequest()
+            await settle()
+        }
+        #expect(wire.sent.map(\.target) == [room, room, lamp])
+        #expect(wire.changes == [["brightness": 60], ["brightness": 40], ["brightness": 90]])
+        #expect(Set(wire.idle) == [room, lamp])
+    }
+
+    /// A room dragged up from off, then one of its lights set while the switch-on is still out: the room's last
+    /// value waits for it, since the server leaves a light it does not yet see on out of a change without `on`.
+    @Test func whatWaitsForARoomGoesOnlyOnceItsSwitchOnHasReturned() async {
+        let wire = Wire()
+        let queue = wire.queue(holdRequests: true) { a, b in a == room || b == room }
+        queue.push(["on": true, "brightness": 5], to: room)
+        await settle()
+        queue.push(["brightness": 50], to: room)
+        queue.push(["brightness": 90], to: lamp)
+        await settle()
+        #expect(wire.changes == [["on": true, "brightness": 5]])
+
+        wire.failing = true
+        wire.finishRequest()
+        await settle()
+        while wire.waiting {
+            wire.finishRequest()
+            await settle()
+        }
+        #expect(wire.sent.map(\.target) == [room, room, lamp])
+        #expect(wire.changes == [["on": true, "brightness": 5], ["on": true, "brightness": 50], ["brightness": 90]])
+    }
+
+    /// A light's last value set before the room's: the room's, being newer, waits its own turn and lands last.
+    @Test func aNewerValueForARoomIsNotSentAheadOfAnOlderOneForOneOfItsLights() async {
+        let wire = Wire()
+        let queue = wire.queue(holdRequests: true) { a, b in a == room || b == room }
+        queue.push(["brightness": 10], to: lamp)
+        await settle()
+        queue.push(["on": true], to: room)
+        await settle()
+        queue.push(["brightness": 15], to: lamp)
+        queue.push(["on": false], to: room)
+        while wire.waiting {
+            wire.finishRequest()
+            await settle()
+        }
+        #expect(wire.changes == [["brightness": 10], ["on": true], ["brightness": 15], ["on": false]])
     }
 }

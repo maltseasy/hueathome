@@ -308,7 +308,8 @@ struct AutomationForm: Equatable {
     /// `group:<id>` or `device:<id>`.
     var target = Self.allLights
     var on = true
-    var brightness = 100
+    /// Nil for "Keep brightness": each light comes on as bright as it was, as a step saved without one does.
+    var brightness: Int? = 100
     var fadeMs = 0
     /// A humidifier's: its mode, and the level that mode takes.
     var mode = "sleep"
@@ -321,11 +322,14 @@ struct AutomationForm: Equatable {
 
     init() {}
 
-    /// A new automation for when the phone leaves or arrives: it switches all lights off, or on.
+    /// A new automation for when the phone leaves or arrives: it switches all lights off, or on as they were, the
+    /// same rule its switch makes.
     init(location kind: Crossing) {
+        let set = LeavingArrivingLayout.step(kind).set
         location = kind
         name = LeavingArrivingLayout.name(kind)
-        on = LeavingArrivingLayout.step(kind).set["on"]?.boolValue != false
+        on = set["on"]?.boolValue != false
+        brightness = set.brightness
     }
 
     /// A saved automation as the form holds it (`formOf`): a timer keeps its time unless a length is picked,
@@ -342,7 +346,7 @@ struct AutomationForm: Equatable {
         rings = automation.when.at
         target = step?.group.map { "group:\($0)" } ?? "device:\(step?.device ?? "")"
         on = set["on"]?.boolValue != false
-        brightness = set.brightness ?? 100
+        brightness = set.brightness
         fadeMs = set["transitionMs"]?.intValue ?? 0
         mode = set.mode ?? mode
         targetHumidity = set.targetHumidity ?? targetHumidity
@@ -439,7 +443,7 @@ struct AutomationForm: Equatable {
                 set[mode == "manual" ? "mist" : "targetHumidity"] = .number(Double(mode == "manual" ? mist : targetHumidity))
             }
         } else {
-            if on { set["brightness"] = .number(Double(brightness)) }
+            if on, let brightness { set["brightness"] = .number(Double(brightness)) }
             if fadeMs > 0 { set["transitionMs"] = .number(Double(fadeMs)) }
         }
         let parts = target.split(separator: ":", maxSplits: 1).map(String.init)
