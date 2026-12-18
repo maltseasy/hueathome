@@ -56,12 +56,15 @@ test/                the server against fakes (test/fakes.js): bridge, lamp, ESP
 ios/                 the iPhone app (SwiftUI, Swift 6, iOS 18+): all native, over /api/v1, never opens the page
 ```
 
-The iPhone app is native throughout and follows the page, whose rules (`web/*.jsx`) are its spec: Home (a
-block per room: one tile that glows in its lights' colours and dims by a drag across it, and under it a line per
-sensor and humidifier with what it says and the countdown to off), the sheet (a room's has a tile for each thing
-in it, one that is unreachable greyed, and a device's the way back to its room; brightness, white, a colour field, a lamp's
-ring segments and parts, the switch-off timer, effects, a sensor's readings, last hour and reports, presence
-rules, renaming and rooms, the history), Automations and Settings with recent activity. It taps back on power,
+The iPhone app is native throughout and follows the page, whose rules (`web/*.jsx`) are its spec: Home (the
+whole home's tile with its scenes, then a block per room: one tile filled flat with its lights' colour, which dims
+by a drag across it, and under it a line per sensor and humidifier with what it says and the countdown to off), the
+sheet (renamed at its title; a room's has its scenes and a tile for each thing in it, one that is unreachable greyed,
+and a device's the way back to its room; brightness, the presets in one row, white, a colour field, a lamp's ring
+segments and parts, the switch-off timer, effects that open in place, a sensor's readings and last hour, presence
+rules; under Details the room, the history, what the device is and removing it), the scene builder, Automations
+(with leaving home and coming back: the app keeps the home location and reports each crossing) and Settings with
+recent activity. It taps back on power,
 each tenth of a dimming drag, an armed confirm and a failed command, and says when its install expires (the
 `ExpirationDate` in its provisioning profile). What the page decides (what a tile says, what a sheet offers,
 how a change merges) is worked out in `ios/HueAtHome/State` and `Model` as pure functions with tests: a rule

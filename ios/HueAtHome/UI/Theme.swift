@@ -101,8 +101,8 @@ enum Theme {
     static let square = s09
     /// The bar along a tile's foot that says how bright it is.
     static let barHeight = s02
-    /// The same bar while it is lit in colours, which have a line about them.
-    static let litBarHeight: CGFloat = 6
+    /// The same bar while it is lit in colours: six points of colour, and the line about them inside it.
+    static let litBarHeight: CGFloat = 8
     /// A button, a field and a choice's tile: large (48), the default (40), small (32).
     static let large = s09
     /// The least a finger needs: Carbon's large size.

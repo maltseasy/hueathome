@@ -50,14 +50,15 @@ struct GlowBar: View {
             ZStack(alignment: .topLeading) {
                 Rectangle().fill(glow.isLit ? ink.opacity(0.22) : Theme.borderSubtle.color)
                 if several {
-                    Rectangle().fill(ink)
-                        .frame(width: width + 2, height: geometry.size.height + 2)
-                        .offset(x: -1, y: -1)
+                    // The ink under the stretches shows between two of them; the line about them is drawn over
+                    // them, inside the bar, so that nothing has to reach out of it.
+                    Rectangle().fill(ink).frame(width: width)
                     ForEach(Array(glow.band(width: Double(width)).enumerated()), id: \.offset) { _, stretch in
                         Rectangle().fill(Color(hex: stretch.color) ?? .clear)
                             .frame(width: stretch.end - stretch.start)
                             .offset(x: stretch.start)
                     }
+                    Rectangle().strokeBorder(ink, lineWidth: 1).frame(width: width)
                 } else {
                     Rectangle().fill(glow.isLit ? ink : Theme.borderInteractive.color).frame(width: width)
                 }
@@ -66,8 +67,6 @@ struct GlowBar: View {
         }
         .frame(height: several ? Theme.litBarHeight : Theme.barHeight)
         .padding(.top, Theme.s02)
-        // Room for the line about the colours.
-        .padding(.bottom, several ? 1 : 0)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
