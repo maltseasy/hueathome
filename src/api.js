@@ -43,7 +43,10 @@ const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, NOT_A_TIME);
 const When = z.union([
   z.strictObject({
     time,
-    days: z.array(z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])).optional(),
+    days: z
+      .array(z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']))
+      .min(1, 'Choose at least one day, or leave the days out for every day.') // none would run every day
+      .optional(),
   }),
   z.strictObject({ at: z.iso.datetime() }),
   z.strictObject({ inMs: z.int().min(1000).max(2_592_000_000) }),

@@ -285,6 +285,9 @@ test('a daily automation is due at its time on its days, and not while it is swi
   });
   assert.equal(due, 'Mon 06:30');
   assert.equal((await api('PATCH', `/automations/${wake.id}`, { enabled: false })).body.nextRunAt, null);
+  // One with no days would run on none of them: it is refused.
+  const none = await api('POST', '/automations', { ...body, when: { time: '06:30', days: [] } });
+  assert.equal(none.status, 400);
 });
 
 test('a room follows its presence sensor: on when someone comes, off only after no one for a while', async (t) => {
