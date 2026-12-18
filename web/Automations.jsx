@@ -35,6 +35,8 @@ const titled = (day) => day[0].toUpperCase() + day.slice(1);
 const choices = (minutes, none) =>
   minutes.map((each) => ({ value: String(each), label: each ? duration(each * 60000) : none }));
 const SIMPLE = ['on', 'brightness', 'transitionMs', 'mode', 'targetHumidity', 'mist']; // what the form can show of a step
+/** A light switched on keeps the brightness it was last at, or is given one. */
+const KEEPS = ['Keep brightness', 'Set brightness'];
 const NEW = {
   name: '',
   kind: 'At a time',
@@ -109,7 +111,7 @@ function formOf(automation) {
     minutes: when.at ? '' : '30',
     target: group ? `group:${group}` : `device:${device}`,
     what: set.on === false ? 'Switch off' : 'Switch on',
-    brightness: set.brightness ?? 100,
+    brightness: set.brightness ?? null, // none: each light comes on as bright as it was
     fadeMin: String((set.transitionMs ?? 0) / 60000),
     mode: set.mode ?? NEW.mode,
     targetHumidity: set.targetHumidity ?? NEW.targetHumidity,
@@ -184,7 +186,7 @@ function Form({ snap, automation, opened, onClose, from }) {
     const set = humid
       ? { on, ...(on && { mode: form.mode, ...level }) }
       : on
-        ? { on: true, brightness: form.brightness, ...fade }
+        ? { on: true, ...(form.brightness !== null && { brightness: form.brightness }), ...fade }
         : { on: false, ...fade };
     const days = DAYS.filter((day) => form.days.includes(day));
     const when = crossing
@@ -293,6 +295,14 @@ function Form({ snap, automation, opened, onClose, from }) {
             </>
           )}
           {on && !humid && (
+            <Ways
+              label="Brightness"
+              data={KEEPS}
+              value={KEEPS[form.brightness === null ? 0 : 1]}
+              onChange={(way) => put('brightness')(way === KEEPS[0] ? null : 100)}
+            />
+          )}
+          {on && !humid && form.brightness !== null && (
             <Level
               label="Brightness"
               hint={(value) => `${value}%`}
