@@ -70,14 +70,25 @@ export function hueDriver({ config, save, log }) {
     changed();
   }
 
-  /** One light as a device: its owner's name, its Zigbee address, what it can do and what it shows. */
-  function sighting(light) {
+  /** The Zigbee radio a light is on: its owner's. */
+  function radio(light) {
     const owner = resources.get(light.owner?.rid) ?? {};
     const link = resources.get(
       owner.services?.find((service) => service.rtype === 'zigbee_connectivity')?.rid,
     );
     // Some firmware adds the endpoint to the address ("...:77-0b"), which is no part of it.
     const mac = String(link?.mac_address).replace(/-.*$/, '').replaceAll(':', '').toLowerCase();
+    return { owner, link, mac };
+  }
+
+  /** One light as a device: its owner's name, its Zigbee address, what it can do and what it shows. */
+  function sighting(light) {
+    const { owner, link, mac } = radio(light);
+    const known = /^[0-9a-f]{16}$/.test(mac);
+    // A fixture with more lights than one (up and down, spots) has one radio for them all: its address
+    // would make them one device, so each is known by its own id and name only.
+    const lights = [...resources.values()].filter((each) => each.type === 'light' && radio(each).mac === mac);
+    const shared = known && lights.length > 1;
     const capabilities = { on: { type: 'boolean' } };
     const state = { on: light.on?.on === true };
     const white = light.color_temperature;
@@ -105,8 +116,8 @@ export function hueDriver({ config, save, log }) {
     }
     return {
       nativeId: light.id,
-      address: /^[0-9a-f]{16}$/.test(mac) ? `zigbee:${mac}` : null,
-      name: owner.metadata?.name ?? light.metadata?.name ?? 'Light',
+      address: known && !shared ? `zigbee:${mac}` : null,
+      name: (shared && light.metadata?.name) || owner.metadata?.name || light.metadata?.name || 'Light',
       kind: light.dimming ? 'light' : 'plug',
       model: [owner.product_data?.product_name, owner.product_data?.model_id].filter(Boolean).join(' · '),
       parent: null,

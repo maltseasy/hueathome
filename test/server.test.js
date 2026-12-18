@@ -173,6 +173,29 @@ test('a bridge that goes away is shown as unreachable, and found again when it i
   assert.equal((await device('Desk lamp')).reachable, true);
 });
 
+test('two lights of one Hue fixture, on one Zigbee radio, are two devices, each sent its own commands', async (t) => {
+  const mac = '00:17:88:01:00:00:00:09-0b';
+  const lights = [
+    { id: 'light-1', name: 'Desk lamp', mac: '00:17:88:01:00:00:00:01-0b', on: true, brightness: 50 },
+    { id: 'light-2', name: 'Ceiling', mac: '00:17:88:01:00:00:00:02-0b', on: false, brightness: 80 },
+    { id: 'up', name: 'Floor lamp up', mac, on: true, brightness: 40 },
+    { id: 'down', name: 'Floor lamp down', mac, on: true, brightness: 90 },
+  ];
+  const { act, device, bridge, state } = await startApp(t, { lights });
+  assert.equal((await state()).devices.length, 4);
+  const [up, down] = [await device('Floor lamp up'), await device('Floor lamp down')];
+  assert.deepEqual([up.state.brightness, down.state.brightness], [40, 90]);
+  await act({ device: up.id, set: { brightness: 10 } });
+  await act({ device: down.id, set: { brightness: 20 } });
+  assert.deepEqual(
+    bridge.puts.map((put) => [put.id, put.body.dimming.brightness]),
+    [
+      ['up', 10],
+      ['down', 20],
+    ],
+  );
+});
+
 test('a page on another site cannot drive the lights', async (t) => {
   const { api, device } = await startApp(t);
   const body = { actions: [{ device: (await device('Desk lamp')).id, set: { on: false } }] };
