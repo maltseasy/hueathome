@@ -261,7 +261,16 @@ export function Level({ label, hint, value, onSend, className, min, max, step = 
   // While the finger's value is held, Carbon's slider keeps its own: handing it each value back would race
   // its own state one step behind, forever. It takes the server's again once nothing is held.
   const given = useRef(shown);
-  if (!holding) given.current = shown;
+  // Carbon's slider says every value it is handed back as a change, a moment later. By then the server's may
+  // have moved on (a room's average, while its lights are set one by one), so that what comes back is not what
+  // is shown: taken for a finger's, it would set the whole room to that average. What was handed to it since a
+  // finger last came down is therefore never a finger's.
+  const handed = useRef(new Set());
+  if (!holding && given.current !== shown) {
+    given.current = shown;
+    handed.current.add(shown);
+  }
+  const touch = () => handed.current.clear();
   // If the server did not take the finger's value, the slider is started again on the server's.
   const moved = useRef(null);
   const [round, setRound] = useState(0);
@@ -271,13 +280,14 @@ export function Level({ label, hint, value, onSend, className, min, max, step = 
     moved.current = null;
   }, [holding, shown]);
   const move = ({ value: next }) => {
-    if (next === shown) return;
+    if (next === shown || handed.current.has(next)) return;
+    handed.current.clear();
     moved.current = next;
     hold(next);
     send(next);
   };
   return (
-    <div className={cx('level', className)}>
+    <div className={cx('level', className)} onPointerDownCapture={touch} onKeyDownCapture={touch}>
       <Slider
         key={round}
         labelText={hint ? `${label} · ${hint(shown)}` : label}
