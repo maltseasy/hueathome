@@ -36,8 +36,8 @@ export function createHome({ db, drivers, log, version, history }) {
   const byDriver = Object.fromEntries(drivers.map((driver) => [driver.id, driver]));
   const live = new Map(); // device id -> { state, reachable } as its driver last reported
   const said = new Map(); // what the event stream last said of each document
-  const slots = new Map(); // device id -> the command on its way and the one waiting behind it
-  const commanded = new Map(); // device id -> when a command was last sent to it
+  const slots = new Map(); // device id -> the command on its way (`going`) and the one waiting behind it (`next`)
+  const commanded = new Map(); // device id -> when a command to it last ended
   const answered = new Set(); // devices that have answered since the server started
   const since = new Map(); // sensor id -> when it last began or stopped seeing someone (not kept over a restart)
   const offAt = new Map(); // sensor id -> when its room will be switched off, while that counts down
@@ -146,9 +146,10 @@ export function createHome({ db, drivers, log, version, history }) {
     if (JSON.stringify(data.devices) !== before) save();
   }
 
-  /** One command at a time per device; changes that arrive while one is on its way merge into the next. */
+  /** One command at a time per device; changes that arrive while one is on its way merge into the next.
+   *  Answers what the device had last reported when the command left. */
   function send(device, change) {
-    const slot = slots.get(device.id) ?? { busy: Promise.resolve(), next: null };
+    const slot = slots.get(device.id) ?? { busy: Promise.resolve(), next: null, going: null };
     slots.set(device.id, slot);
     if (slot.next) {
       if (LOOKS.some((key) => key in change)) for (const key of LOOKS) delete slot.next.change[key];
@@ -159,11 +160,17 @@ export function createHome({ db, drivers, log, version, history }) {
     const next = { change: { ...change } };
     next.done = slot.busy
       .catch(() => {})
-      .then(() => {
-        slot.next = null;
+      .then(async () => {
+        [slot.next, slot.going] = [null, next.change];
+        const left = live.get(device.id);
         const driver = byDriver[device.integration];
         if (!driver) throw fail(504, 'device_unreachable', `Nothing here reaches ${device.name}`);
-        return pTimeout(driver.set(device.nativeId, next.change), { milliseconds: ANSWER_MS });
+        await pTimeout(driver.set(device.nativeId, next.change), { milliseconds: ANSWER_MS });
+        return left;
+      })
+      .finally(() => {
+        if (slot.going === next.change) slot.going = null;
+        settle(device);
       });
     slot.next = next;
     slot.busy = next.done;
@@ -186,12 +193,16 @@ export function createHome({ db, drivers, log, version, history }) {
     return fitted;
   }
 
-  /** A command to a lamp or to one of its parts changes what both show for a moment. */
-  function settle(device) {
+  /** A lamp and its parts: a command to one changes what all of them show. */
+  function family(device) {
     const whole = device.parent ?? device.id;
-    for (const each of data.devices)
-      if (each.id === whole || each.parent === whole) commanded.set(each.id, Date.now());
+    return data.devices.filter((each) => each.id === whole || each.parent === whole);
   }
+  const settle = (device) => family(device).forEach((each) => commanded.set(each.id, Date.now()));
+  /** What a device reports while a command to it or its lamp is on its way, and for a while after, is that command. */
+  const settling = (device) =>
+    Date.now() - (commanded.get(device.id) ?? 0) < SETTLE_MS ||
+    family(device).some((each) => slots.get(each.id)?.going || slots.get(each.id)?.next);
 
   /** Keeps in the history what a device reports that changed by itself: no command from here made it. */
   function remember(device, before, seen) {
@@ -200,7 +211,7 @@ export function createHome({ db, drivers, log, version, history }) {
     if (!history || !before || !known) return; // what a device first says after a start is no news
     if (before.reachable !== seen.reachable)
       history.record(device.id, seen.reachable ? 'back' : 'away', null);
-    if (Date.now() - (commanded.get(device.id) ?? 0) < SETTLE_MS) return;
+    if (settling(device)) return;
     const told = (key) => before.state[key] !== undefined; // a value it gives for the first time is no change
     const set = Object.fromEntries(
       Object.entries(seen.state ?? {}).filter(
@@ -219,18 +230,18 @@ export function createHome({ db, drivers, log, version, history }) {
     const { transitionMs: _transitionMs, ...set } = change;
     // A bridge takes a command for a light that is not answering as if it had worked: the history must not.
     const away = serve(device).reachable ? undefined : `${device.name} was not answering`;
-    settle(device);
     // Said before it is sent: a scene that moves stops here, so no step of it can follow this command.
     if (!quiet) events.emit('command', { device: device.id, set, by });
     try {
-      await send(device, change);
-      settle(device);
+      const left = await send(device, change);
       if (!quiet) history?.record(device.id, 'command', by, { set, error: away });
       const values = { ...set };
       const entry = live.get(device.id) ?? { state: {}, reachable: false };
       if (values.kelvin) values.color = kelvinToHex(values.kelvin);
       else if (values.color && entry.state.kelvin !== undefined) values.kelvin = null;
-      Object.assign(entry.state, values);
+      // What the device reported while the command was on its way is what it took (6494 K for 6500 K): it stays.
+      const told = entry === left ? {} : entry.state;
+      for (const [key, value] of Object.entries(values)) if (!(key in told)) entry.state[key] = value;
       emit('devices', device.id, serve(device));
       return { action, device: device.id, ok: true };
     } catch (err) {
@@ -242,7 +253,11 @@ export function createHome({ db, drivers, log, version, history }) {
     }
   }
 
-  const lit = (device) => live.get(device.id)?.state.on === true;
+  /** Whether a light is on or on its way there: the last on or off sent to it, else what it last reported. */
+  function lit(device) {
+    const slot = slots.get(device.id);
+    return slot?.next?.change.on ?? slot?.going?.on ?? live.get(device.id)?.state.on === true;
+  }
   const members = (groupId) =>
     groupId === 'all'
       ? data.devices.filter((d) => !d.parent && d.kind === 'light')
@@ -259,8 +274,10 @@ export function createHome({ db, drivers, log, version, history }) {
       const switches = action.set.on !== undefined;
       if (one && !switches && !lit(one))
         throw fail(409, 'device_off', `${one.name} is off. Switch it on first.`);
+      // A room's other changes go to its lights that are on and answering: one that is away would hold up the rest.
+      const takes = (device) => switches || (lit(device) && (one !== null || serve(device).reachable));
       const jobs = (one ? [one] : members(action.group))
-        .filter((device) => switches || lit(device))
+        .filter(takes)
         .map((device) => [device, fit(device, action.set)])
         .filter(([, change]) => hasValues(change))
         .map(([device, change]) => apply(device, change, index, by, quiet));
