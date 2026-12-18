@@ -184,6 +184,7 @@ export function createAutomations({ home, log, leftMs = LEFT_MS }) {
     if (typeof now !== 'boolean') return;
     const before = occupied.get(id);
     occupied.set(id, now);
+    if (sensorIn(roomOf(id)) !== id) return; // a second one in a room drives nothing
     if (before === undefined) return unwatched(id); // the first report after a start switches nothing on
     if (before === now) return unwatched(id); // also one that answers again after a silence
     clearTimeout(waiting.get(id)?.timer);
