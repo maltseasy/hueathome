@@ -707,6 +707,28 @@ test('the history keeps each command with who sent it, a drag as one, and a chan
   assert.equal((await of(shelf))[0].error, 'Shelf was not answering');
 });
 
+test('the history keeps a switch-off apart from the switch-on after it, and a failure apart from what follows', async (t) => {
+  const { act, api, device, bridge } = await startApp(t);
+  const lamp = (await device('Desk lamp')).id;
+  await act({ device: lamp, set: { on: false } });
+  await act({ device: lamp, set: { on: true, brightness: 10 } }); // a drag from off: on, then dimmed
+  await act({ device: lamp, set: { brightness: 15 } });
+  bridge.lost = 'light-1';
+  await act({ device: lamp, set: { brightness: 20 } });
+  bridge.lost = null;
+  await act({ device: lamp, set: { brightness: 30 } });
+  const rows = (await api('GET', `/history?device=${lamp}`)).body.history;
+  assert.deepEqual(
+    rows.map(({ set, error }) => [set, error]),
+    [
+      [{ brightness: 30 }, undefined],
+      [{ brightness: 20 }, 'The Hue bridge cannot reach this light. Check that it has power.'],
+      [{ on: true, brightness: 15 }, undefined],
+      [{ on: false }, undefined],
+    ],
+  );
+});
+
 test('a timer whose time has passed can be switched off, but not on or saved again', async (t) => {
   const { api } = await startApp(t);
   const actions = [{ group: 'all', set: { on: false } }];
