@@ -10,7 +10,9 @@ const log = { info() {}, warn() {} };
 async function foundLamp(t) {
   const lamp = await fakeLamp();
   const config = {};
-  const driver = goveeDriver({ config, save() {}, log, net: lamp.net });
+  const saved = []; // what the file holds after each save: lowdb writes the data as it is when asked
+  const save = () => saved.push(JSON.parse(JSON.stringify(config)));
+  const driver = goveeDriver({ config, save, log, net: lamp.net });
   const seen = {};
   await driver.start(
     (sightings) => sightings.forEach((each) => (seen[each.name] = each)),
@@ -19,7 +21,7 @@ async function foundLamp(t) {
   t.after(() => (driver.stop(), lamp.close()));
   await driver.actions.scan({});
   await until(() => seen['Floor lamp']?.reachable);
-  return { lamp, driver, seen, config };
+  return { lamp, driver, seen, config, saved };
 }
 
 test('a frame is 20 bytes ending in the XOR of the rest', () => {
@@ -31,7 +33,7 @@ test('a frame is 20 bytes ending in the XOR of the rest', () => {
 });
 
 test('looking for lamps finds the floor lamp with its three parts, as the lamp reports itself', async (t) => {
-  const { seen, driver, config } = await foundLamp(t);
+  const { seen, driver, config, saved } = await foundLamp(t);
   assert.deepEqual(Object.keys(seen), [
     'Floor lamp',
     'Floor lamp ripple',
@@ -45,6 +47,8 @@ test('looking for lamps finds the floor lamp with its three parts, as the lamp r
   );
   assert.equal(driver.status().status, 'ok');
   assert.equal(config.govee.lamps[0].ip, '127.0.0.1');
+  // Saved with its address: a lamp found by its address alone is polled there after a restart.
+  assert.equal(saved.at(-1).govee.lamps[0].ip, '127.0.0.1');
 });
 
 test('lighting the ripple as the third part drops the lower light, then sends all the ripple shows', async (t) => {
