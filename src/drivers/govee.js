@@ -168,8 +168,9 @@ export function goveeDriver({ config, save, log, net = NET }) {
         lamps.push(lamp);
         log.info({ model: sku }, 'Found a Govee lamp');
       }
-      if (lamp.ip !== from.address) save();
+      const moved = lamp.ip !== from.address;
       lamp.ip = from.address; // where it answered from, whatever it claims
+      if (moved) save(); // the file takes the data as it is now: the address first
       post(lamp.ip, net.commandPort, 'devStatus', {});
     } else if (msg?.cmd === 'devStatus' && lamp) {
       heard.set(lamp.device, Date.now());
@@ -267,7 +268,9 @@ export function goveeDriver({ config, save, log, net = NET }) {
       }
     }
     if (frames.length) sends.push(['ptReal', { command: frames }]);
-    settling.set(lamp.device, Date.now() + SETTLE_MS);
+    // Only a change of power or brightness is reported late; a colour (a scene's step) leaves the status alone.
+    if (change.on !== undefined || change.brightness !== undefined)
+      settling.set(lamp.device, Date.now() + SETTLE_MS);
     await Promise.all(sends.map(([cmd, data]) => post(lamp.ip, net.commandPort, cmd, data)));
     save();
     report(sightings(lamp));

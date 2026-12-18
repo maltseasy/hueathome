@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hexToXy } from '../src/color.js';
-import { startApp, stubDriver, until, wait } from './fakes.js';
+import { goveeDriver } from '../src/drivers/govee.js';
+import { fakeLamp, startApp, stubDriver, until, wait } from './fakes.js';
 
 const ids = async (device) =>
   Promise.all(['Desk lamp', 'Ceiling', 'Shelf'].map(async (n) => (await device(n)).id));
@@ -106,6 +107,83 @@ test('a scene played twice at once, or stopped while it starts, is still stopped
   assert.equal(steps(bridge, 'light-1'), sent);
 });
 
+test('a light switched off and on again by a hand elsewhere ends the scene that moves it', async (t) => {
+  const { api, state, device, bridge } = await startApp(t, { pace: () => 60_000 });
+  const [desk, , shelf] = await ids(device);
+  const { id } = (await api('POST', '/scenes', drift('all', desk, shelf))).body;
+  await api('POST', `/scenes/${id}/play`);
+  await wait(3100); // what a light reports just after a command from here is no hand's
+  // A dimmer switch: off, then on again in a white of its own.
+  bridge.push({ id: 'light-1', type: 'light', on: { on: false } });
+  const white = { mirek: 370, mirek_valid: true };
+  bridge.push({ id: 'light-1', type: 'light', on: { on: true }, color_temperature: white });
+  await until(async () => (await device('Desk lamp')).state.kelvin);
+  assert.equal((await state()).scenes[0].playing, false);
+});
+
+/** The server with a Govee floor lamp (a fake one) beside the bridge's lights, and the ids of the lamp and
+ *  its ripple and ring. */
+async function withLamp(t, options) {
+  const lamp = await fakeLamp();
+  t.after(() => lamp.close());
+  const log = { info() {}, warn() {} };
+  const govee = goveeDriver({ config: {}, save() {}, log, net: lamp.net });
+  const extraDrivers = [govee, ...(options.extraDrivers ?? [])];
+  const app = await startApp(t, { ...options, extraDrivers });
+  await app.api('POST', '/integrations/govee/scan', {});
+  const named = ['Floor lamp', 'Floor lamp ripple', 'Floor lamp ring'];
+  const parts = await until(async () => {
+    const { devices } = await app.state();
+    const found = named.map((name) => devices.find((each) => each.name === name && each.reachable)?.id);
+    return found.every(Boolean) && found;
+  });
+  return { ...app, lamp, parts };
+}
+const lampScene = ([whole, ripple, ring], name, [a, b], dynamic = null) => ({
+  ...{ name, group: 'all', colors: dynamic ? [a, b] : [], dynamic },
+  lights: [
+    { device: whole, set: { on: true, brightness: 80 } },
+    { device: ripple, set: { on: true, color: a } },
+    { device: ring, set: { on: true, color: b } },
+  ],
+});
+
+test('a scene tapped while another is still setting the floor lamp takes over, and moves', async (t) => {
+  const { api, state, parts } = await withLamp(t, { pace: () => 2000 });
+  const still = (await api('POST', '/scenes', lampScene(parts, 'Red', ['#ff0000', '#ff0000']))).body;
+  const spin = lampScene(parts, 'Spin', ['#00ff00', '#0000ff'], { speed: 50 });
+  const moving = (await api('POST', '/scenes', spin)).body;
+  const first = api('POST', `/scenes/${still.id}/play`);
+  await wait(30); // the lamp is still being given the first scene's looks, a part after another
+  await Promise.all([first, api('POST', `/scenes/${moving.id}/play`)]);
+  assert.equal((await state()).scenes.find((each) => each.id === moving.id).playing, true);
+  await api('POST', `/scenes/${moving.id}/stop`);
+});
+
+test('a light switched off while a scene sets the floor lamp leaves the lamp its whole look', async (t) => {
+  const { api, act, device, lamp, parts } = await withLamp(t, {});
+  const desk = (await device('Desk lamp')).id;
+  const scene = lampScene(parts, 'Evening', ['#ff0000', '#0000ff']);
+  scene.lights.push({ device: desk, set: { on: true, color: '#00ff00' } });
+  const { id } = (await api('POST', '/scenes', scene)).body;
+  const playing = api('POST', `/scenes/${id}/play`);
+  await wait(30); // the lamp is still being given its looks, a part after another
+  await act({ device: desk, set: { on: false } }); // a hand, or a presence rule, on another light
+  await playing;
+  await until(() => lamp.frames().includes('5 44 2 1 0 0 255 0 0 255'), 1000); // the ring blue: all one look
+});
+
+test('a scene that moves the floor lamp’s parts ends when the lamp is switched off at its button', async (t) => {
+  const { api, state, lamp, parts } = await withLamp(t, { pace: () => 200 });
+  const spin = lampScene(parts, 'Spin', ['#00ff00', '#0000ff'], { speed: 50 });
+  const { id } = (await api('POST', '/scenes', spin)).body;
+  await api('POST', `/scenes/${id}/play`);
+  lamp.status.onOff = 0;
+  await wait(3100); // a lamp reports its old power for a moment after a command
+  await api('POST', '/integrations/govee/scan', {}); // it is asked what it shows
+  await until(async () => !(await state()).scenes[0].playing);
+});
+
 test('a light that has left the room is not moved by the room’s scene', async (t) => {
   const { api, device, bridge } = await startApp(t, { pace: () => PACE });
   const [desk, , shelf] = await ids(device);
@@ -154,6 +232,25 @@ test('a written scene is fitted to the lights, and the writer is told nothing th
   // No id of the server's, no hardware address, nothing of where the server keeps its files.
   const told = JSON.stringify(asked);
   for (const secret of [desk, '00:17:88', 'light-1', dir]) assert.ok(!told.includes(secret), secret);
+});
+
+test('a written scene that has the floor lamp off gives its parts no look', async (t) => {
+  const writer = stubDriver('claude');
+  writer.write = async ({ lights }) => {
+    const key = (name) => lights.find((each) => each.name === name).key;
+    const look = { on: true, brightness: 50, kelvin: null, color: null, segments: null, effect: null };
+    return {
+      colors: ['#ff0000', '#0000ff'],
+      lights: [
+        { ...look, light: key('Floor lamp'), on: false },
+        { ...look, light: key('Floor lamp ripple'), color: '#ff0000' },
+        { ...look, light: key('Floor lamp ring'), color: '#0000ff' },
+      ],
+    };
+  };
+  const { api, parts } = await withLamp(t, { extraDrivers: [writer] });
+  const { body } = await api('POST', '/scenes/draft', { group: 'all', about: 'The lamp off' });
+  assert.deepEqual(body.lights, [{ device: parts[0], set: { on: false } }]); // a lit part would light it
 });
 
 test('without a scene writer, asking for a written scene says so', async (t) => {

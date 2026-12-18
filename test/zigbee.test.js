@@ -135,6 +135,17 @@ test('each change is the message Zigbee2MQTT takes for it', async (t) => {
   assert.deepEqual([seen.state.kelvin, seen.state.color], [null, '#ff0000']);
 });
 
+test('a long fade holds back only what it changes: a bulb switched off meanwhile is off', async (t) => {
+  const { client, driver, seen } = await started(t);
+  client.say(BULB, { state: 'ON', brightness: 200, color_mode: 'xy', color: { x: 0.6, y: 0.3 } });
+  // A step of a scene that moves: a colour with a fade as long as the step.
+  await driver.set(BULB, { color: '#0000ff', transitionMs: 31_500 });
+  client.say(BULB, { color_mode: 'xy', color: { x: 0.4, y: 0.2 } }); // half way through the fade
+  assert.equal(seen.state.color, '#0000ff');
+  client.say(BULB, { state: 'OFF' }); // a remote, or Zigbee2MQTT's page
+  assert.equal(seen.state.on, false);
+});
+
 test('a bulb that takes colour as hue and saturation is sent it that way, and shows what it reports', async (t) => {
   const { client, driver, seen } = await started(t, 'TS0505B', '_TZ3210_ffuna0nr');
   assert.deepEqual(seen.capabilities.color, { type: 'color' });

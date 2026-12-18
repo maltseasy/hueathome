@@ -24,11 +24,28 @@ const launchctl = (...args) => execFileSync('launchctl', args, { stdio: 'pipe' }
 const string = (text) => `<string>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</string>`;
 const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
 
+/**
+ * Whether launchd has a service. Where launchctl may not ask (a sandbox), the install ends before it stops
+ * anything: launchd takes a stop from there only half way, and a service so stopped is removed, not started
+ * again, the next time it exits.
+ */
+function loaded(label) {
+  try {
+    launchctl('print', `${domain}/${label}`);
+    return true;
+  } catch (err) {
+    if (err.status === 113 || /Could not find service/.test(err.stderr)) return false;
+    const why = String(err.stderr).trim();
+    throw new Error(`launchctl cannot be used from here (${why}). Run this in Terminal.`, { cause: err });
+  }
+}
+
 function bootout(label) {
+  if (!loaded(label)) return;
   try {
     launchctl('bootout', `${domain}/${label}`);
   } catch {
-    // it was not running
+    // It is still stopping (from a bootout just before, say): launchd lets it go once it has exited.
   }
 }
 
@@ -46,11 +63,7 @@ function install(label, args, env, cwd, log, keep = false) {
   <key>StandardOutPath</key>${string(log)}<key>StandardErrorPath</key>${string(log)}
 </dict></plist>
 `;
-  try {
-    if (keep && read(plist(label)) === text && launchctl('print', `${domain}/${label}`)) return;
-  } catch {
-    // it is not running
-  }
+  if (keep && read(plist(label)) === text && loaded(label)) return;
   bootout(label);
   fs.writeFileSync(plist(label), text);
   // launchd takes a moment to let go of the old service, and refuses the new one until it has.

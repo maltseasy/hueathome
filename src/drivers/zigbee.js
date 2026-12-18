@@ -9,8 +9,6 @@ const ANSWER_MS = 4000;
 const REQUEST_MS = 15_000;
 const JOIN_SECONDS = 120;
 const FULL = 254;
-/** What a bulb says of its light while it fades is a value on the way. */
-const FADES = ['state', 'brightness', 'color', 'color_temp', 'color_mode'];
 const JOIN = { name: 'join', label: 'Add a device' };
 const STOP_JOIN = { name: 'stopJoin', label: 'Stop adding' };
 const NO_BROKER =
@@ -28,7 +26,7 @@ const JOINING =
  * says, whether each answers. A device's name there is its topic.
  */
 export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSWER_MS }) {
-  const devices = new Map(); // IEEE address -> { topic, name, kind, capabilities, colour, values, away, waiting, quietUntil }
+  const devices = new Map(); // IEEE address -> { topic, name, kind, capabilities, colour, values, away, waiting, quietUntil, fading }
   const requests = new Map(); // transaction -> { resolve, reject }
   let client, report, changed;
   let condition = { status: 'unreachable', message: NO_BRIDGE };
@@ -86,7 +84,9 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     const name = definition?.description ?? model ?? 'Zigbee device';
     const known = devices.get(id);
     const device =
-      known?.topic === topic ? known : { topic, values: {}, away: false, waiting: [], quietUntil: 0 };
+      known?.topic === topic
+        ? known
+        : { topic, values: {}, away: false, waiting: [], quietUntil: 0, fading: [] };
     const made = definition ? `${definition.vendor} ${definition.model}` : model;
     devices.set(id, Object.assign(device, { capabilities, colour, name, kind, model: made }));
     if (device === known) return;
@@ -157,13 +157,15 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
 
   /** A device's own topic: all Zigbee2MQTT knows of it, sent after a command to it and whenever it reports. */
   function said(device, body) {
-    // While a change is on its way or fading, the light is what it was told to become.
-    const held = device.waiting.length > 0 || Date.now() < device.quietUntil;
-    for (const [key, value] of Object.entries(body))
-      if (!held || !FADES.includes(key)) device.values[key] = value;
+    // While a change is on its way or fading, what it changes is what the light was told to become: what the
+    // bulb says of that is a value on the way. Anything else it says (switched off by a remote) is news.
+    const held = new Set(device.waiting.flatMap((sent) => Object.keys(sent.target)));
+    if (Date.now() < device.quietUntil) for (const key of device.fading) held.add(key);
+    for (const [key, value] of Object.entries(body)) if (!held.has(key)) device.values[key] = value;
     for (const sent of device.waiting.splice(0)) {
       Object.assign(device.values, sent.target);
       device.quietUntil = Date.now() + sent.quietMs;
+      device.fading = Object.keys(sent.target);
       sent.resolve();
     }
   }

@@ -19,6 +19,7 @@ export function createScenes({ home, writer, pace = paced }) {
   const moving = new Map(); // scene id -> the timer that moves its colours
   const turns = new Map(); // scene id -> how often it was played, stopped or saved: what began before, ends
   const starting = new Map(); // scene id -> in whose name its lights are being set, while they are
+  const taken = new Map(); // scene id -> its lamps another scene or a hand took while it was setting them
   const serve = (scene) => ({ ...scene, playing: moving.has(scene.id) });
   const tell = (scene) => home.emit('scenes', scene.id, serve(scene));
   const lampOf = (id) => data.devices.find((each) => each.id === id)?.parent ?? id;
@@ -29,7 +30,8 @@ export function createScenes({ home, writer, pace = paced }) {
   }
 
   /** Sends each light its action, the lights side by side, but a lamp and then its parts one after another:
-   *  a lamp takes one command at a time. A step of a scene that moves (`quiet`) is no news, even when it fails. */
+   *  a lamp takes one command at a time. A step of a scene that moves (`quiet`) is no news, even when it fails.
+   *  What `still(device)` no longer holds for is not sent. */
   async function send(actions, by, quiet = false, still = () => true) {
     const lamps = Map.groupBy(actions, ({ device }) => lampOf(device));
     const one = (action) =>
@@ -39,21 +41,21 @@ export function createScenes({ home, writer, pace = paced }) {
       const parts = (action) => Number(lampOf(action.device) !== action.device);
       // A step that was stopped half-way through a lamp leaves the lamp's other parts as a hand set them.
       for (const action of own.toSorted((x, y) => parts(x) - parts(y)))
-        if (still()) results.push(...(await one(action)));
+        if (still(action.device)) results.push(...(await one(action)));
       return results;
     };
     return (await Promise.all([...lamps.values()].map(each))).flat();
   }
 
-  /** Gives each light its look, at `master` percent of the brightness each has. */
-  function show(lights, master = 100, by = 'API') {
+  /** Gives each light its look, at `master` percent of the brightness each has, while `still` holds. */
+  function show(lights, master = 100, by = 'API', still = undefined) {
     const known = lights.filter(({ device }) => data.devices.some((each) => each.id === device));
     const dimmed = ({ device, set }) => {
       if (set.on === false) return { device, set: { on: false } };
       const brightness = set.brightness && Math.max(1, Math.round((set.brightness * master) / 100));
       return { device, set: { on: true, ...set, ...(brightness && { brightness }) } };
     };
-    return send(known.map(dimmed), by);
+    return send(known.map(dimmed), by, false, still);
   }
 
   function stop(id) {
@@ -64,6 +66,17 @@ export function createScenes({ home, writer, pace = paced }) {
     moving.delete(id);
     const scene = data.scenes.find((each) => each.id === id);
     if (scene) tell(scene);
+  }
+
+  /** Ends what other scenes do to a light: one that moves it, or is still setting it, unless it is `theirs`. */
+  function release(device, theirs = () => false) {
+    for (const id of new Set([...moving.keys(), ...starting.keys()])) {
+      if (theirs(id)) continue;
+      const scene = data.scenes.find((each) => each.id === id);
+      if (!scene?.lights.some((each) => lampOf(each.device) === lampOf(device))) continue;
+      taken.get(id)?.add(lampOf(device));
+      stop(id);
+    }
   }
 
   /** Starts handing a scene's colours on: each coloured light takes the palette's next, each ring turns. */
@@ -87,8 +100,10 @@ export function createScenes({ home, writer, pace = paced }) {
       step += 1;
       const room = within(scene.group).map((each) => each.id);
       const live = new Map(home.snapshot().devices.map((each) => [each.id, each]));
+      const shown = (id) => live.get(id)?.reachable && live.get(id).state.on;
+      // A part is assumed on, whatever its lamp does: it is lit only while its lamp is.
       const lit = turning.filter(
-        ({ device }) => room.includes(device) && live.get(device)?.reachable && live.get(device).state.on,
+        ({ device }) => room.includes(device) && shown(device) && shown(lampOf(device)),
       );
       if (lit.length === 0) return stop(scene.id); // its lights went off, away, or to another room
       const next = ({ device, set }) => {
@@ -115,12 +130,17 @@ export function createScenes({ home, writer, pace = paced }) {
     const here = within(scene.group).map((each) => each.id);
     const lights = scene.lights.filter(({ device }) => here.includes(device));
     const by = `scene "${scene.name}"`;
+    for (const { device } of lights) release(device); // the lights are this scene's now
     starting.set(id, by);
-    const results = await show(lights, scene.brightness, by).finally(
-      () => turns.get(id) === mine && starting.delete(id),
+    // A lamp another scene or a hand takes meanwhile gets no more of this one: its other parts are theirs.
+    const lost = new Set();
+    taken.set(id, lost);
+    const still = () => turns.get(id) === mine;
+    const results = await show(lights, scene.brightness, by, (device) => !lost.has(lampOf(device))).finally(
+      () => (taken.get(id) === lost && taken.delete(id), still() && starting.delete(id)),
     );
     // A stop, a change, another play or a hand on one of its lights that came meanwhile has the last word.
-    if (scene.dynamic && data.scenes.includes(scene) && turns.get(id) === mine) move(scene);
+    if (scene.dynamic && data.scenes.includes(scene) && still()) move(scene);
     return results;
   }
 
@@ -222,27 +242,28 @@ export function createScenes({ home, writer, pace = paced }) {
         return [{ device: device.id, set }];
       }),
     };
-    // A lamp that runs an effect is all of it: its parts get no look. One whose parts have looks has none itself.
-    const runs = (id) => drafted.lights.some(({ device, set }) => device === id && set.effect);
+    // A lamp that runs an effect, or is off, is all of it: its parts get no look (a lit part would light it).
+    // One whose parts have looks has none itself.
+    const whole = (id) =>
+      drafted.lights.some(({ device, set }) => device === id && (set.effect || set.on === false));
     const parted = (id) => drafted.lights.some(({ device }) => device !== id && lampOf(device) === id);
     drafted.lights = drafted.lights.filter(
-      ({ device }) => lampOf(device) === device || !runs(lampOf(device)),
+      ({ device }) => lampOf(device) === device || !whole(lampOf(device)),
     );
     for (const { device, set } of drafted.lights)
       if (parted(device)) for (const key of LOOKS) delete set[key];
     return drafted;
   }
 
-  /** A command from elsewhere that gives a moving scene's light another look, or switches it off, ends it;
-   *  a room or light that is removed takes its scenes, or its place in them, along. */
+  /** A command from elsewhere that gives a moving scene's light another look, or switches it off, ends it, and
+   *  so does a hand outside this server (`by` null: a switch, the maker's app); a room or light that is removed
+   *  takes its scenes, or its place in them, along. */
   function start() {
     home.events.on('command', ({ device, set, by }) => {
-      if (set.on !== false && !LOOKS.some((key) => key in set)) return;
-      for (const id of new Set([...moving.keys(), ...starting.keys()])) {
-        if (starting.get(id) === by) continue; // its own lights being set, before it moves
-        const scene = data.scenes.find((each) => each.id === id);
-        if (scene?.lights.some((each) => lampOf(each.device) === lampOf(device))) stop(id);
-      }
+      // Of what a light did by itself, a colour may be a step of the scene's own, reported late.
+      const looked = by === null ? Boolean(set.kelvin) || 'effect' in set : LOOKS.some((key) => key in set);
+      if (set.on !== false && !looked) return;
+      release(device, (id) => starting.get(id) === by); // not its own lights being set, before it moves
     });
     home.events.on('change', ({ type, id, value }) => {
       if (value !== null || (type !== 'groups' && type !== 'devices')) return;

@@ -60,8 +60,12 @@ export function claudeDriver({ config, save, log }) {
 
   /** An SDK error as one a person can act on. The key is never in what is logged. */
   function explained(err, inUse = true) {
-    if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-      if (inUse) refused = known();
+    // A sign-in made with `ant auth login` that is turned down is renewed first; one that cannot be is this:
+    // nothing to renew it by (no status), or a renewal turned down. A busy or failing renewal is no refusal.
+    const signIn = err?.name === 'WorkloadIdentityError' && [null, 400, 401, 403].includes(err.statusCode);
+    const { AuthenticationError, PermissionDeniedError } = Anthropic;
+    if (signIn || err instanceof AuthenticationError || err instanceof PermissionDeniedError) {
+      if (inUse) refused = true; // whatever it was: a saved key, one in the environment, a sign-in
       changed();
       return fail(401, 'unauthorized', 'Claude did not accept the key. Save a new one in Settings.');
     }
@@ -142,7 +146,9 @@ export function claudeDriver({ config, save, log }) {
     status() {
       const kept = config.claude?.key ? [FORGET_KEY] : [];
       if (refused) {
-        const message = 'Claude no longer accepts the saved key. Save a new one.';
+        const message = config.claude?.key
+          ? 'Claude no longer accepts the saved key. Save a new one.'
+          : 'Claude no longer accepts the key or sign-in on this Mac. Save a key.';
         return { status: 'setup', message, actions: [SAVE_KEY, ...kept] };
       }
       if (known() || worked) return { status: 'ok', message: null, actions: kept };
