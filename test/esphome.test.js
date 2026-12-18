@@ -47,3 +47,21 @@ test('a board whose connection stalls is asked again before it is called away', 
   await board.close();
   await until(() => reachable.at(-1) === false); // and one that is gone still is
 });
+
+test('a board that goes away while its stream had stalled says what it was last told, not what it said before', async (t) => {
+  const board = await fakeBoard();
+  const config = { esphome: { boards: [{ host: board.host }] } };
+  const driver = esphomeDriver({ config, save() {}, log, pingMs: 60 });
+  let seen;
+  await driver.start(
+    (sightings) => ([seen] = sightings),
+    () => {},
+  );
+  t.after(() => (driver.stop(), board.close()));
+  await until(() => seen?.reachable);
+  board.stalled = true;
+  await driver.set(seen.nativeId, { brightness: 40 });
+  await board.close();
+  await until(() => seen.reachable === false);
+  assert.deepEqual(seen.state, { on: true, brightness: 40 });
+});

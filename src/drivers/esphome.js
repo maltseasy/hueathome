@@ -103,6 +103,11 @@ export function esphomeDriver({ config, save, log, pingMs = PING_MS }) {
     const res = await fetch(url, { method: 'POST', dispatcher: ipv4, signal });
     await res.arrayBuffer();
     if (!res.ok) throw fail(502, 'device_refused', `The board said: HTTP ${res.status}`);
+    // What it took, should its stream have stalled: a board called away says that, not what it said before.
+    const light = links.get(host)?.lights.get(entity.join('/'));
+    const level = url.searchParams.get('brightness');
+    if (light)
+      Object.assign(light, { state: change.on === false ? 'OFF' : 'ON' }, level && { brightness: +level });
   }
 
   const actions = {

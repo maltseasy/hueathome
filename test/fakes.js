@@ -187,11 +187,11 @@ export async function fakeBoard() {
       return req.on('close', () => streams.delete(res));
     }
     board.got.push(`${req.method} ${req.url}`);
-    // A board reports what it now shows.
+    // A board reports what it now shows, unless its event stream has stalled (`board.stalled`).
     const { pathname, searchParams } = new URL(req.url, 'http://board');
     light.state = pathname.endsWith('/turn_off') ? 'OFF' : 'ON';
     if (searchParams.has('brightness')) light.brightness = Number(searchParams.get('brightness'));
-    for (const stream of streams) send(stream, 'state', light);
+    if (!board.stalled) for (const stream of streams) send(stream, 'state', light);
     return res.end();
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
