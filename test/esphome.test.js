@@ -47,3 +47,31 @@ test('a board whose connection stalls is asked again before it is called away', 
   await board.close();
   await until(() => reachable.at(-1) === false); // and one that is gone still is
 });
+
+test("taking one light off a board keeps the board's other lights, and that one stays off the list", async (t) => {
+  const board = await fakeBoard(['Strip', 'Lamp']);
+  const config = { esphome: { boards: [{ host: board.host }] } };
+  const lights = (driver) => {
+    const seen = new Map();
+    driver.start(
+      (sightings) => (seen.clear(), sightings.forEach((each) => seen.set(each.name, each))),
+      () => {},
+    );
+    return seen;
+  };
+  const driver = esphomeDriver({ config, save() {}, log });
+  const seen = lights(driver);
+  t.after(() => (driver.stop(), board.close()));
+  await until(() => seen.size === 2 && seen.get('Lamp').reachable);
+  await driver.remove(`${board.host}/light/Strip`);
+  await driver.set(`${board.host}/light/Lamp`, { on: false });
+  await until(() => seen.get('Lamp').state.on === false);
+  assert.deepEqual([...seen.keys()], ['Lamp']);
+  // After a restart too.
+  const again = esphomeDriver({ config, save() {}, log });
+  const later = lights(again);
+  t.after(() => again.stop());
+  await until(() => later.get('Lamp')?.reachable);
+  await wait(100);
+  assert.deepEqual([...later.keys()], ['Lamp']);
+});

@@ -180,9 +180,9 @@ export async function startApp(t, { home, extraDrivers = [], lights, pace, leftM
   return { app, dir, bridge, api, state, device, act };
 }
 
-/** An ESPHome board's web server: one dimmable light on its event stream, and the requests it was sent. */
-export async function fakeBoard() {
-  const light = { id: 'light/Shelf strip', state: 'ON', brightness: 153 };
+/** An ESPHome board's web server: dimmable lights on its event stream, and the requests it was sent. */
+export async function fakeBoard(names = ['Shelf strip']) {
+  const lights = names.map((name) => ({ id: `light/${name}`, state: 'ON', brightness: 153 }));
   const board = { got: [] };
   const streams = new Set();
   const send = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -191,13 +191,14 @@ export async function fakeBoard() {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write('event: ping\ndata: \n\n'); // older firmware pings with nothing
       send(res, 'ping', { title: 'shelf' });
-      send(res, 'state', { ...light, name: 'Shelf strip', domain: 'light' });
+      for (const light of lights) send(res, 'state', { ...light, name: light.id.slice(6), domain: 'light' });
       streams.add(res);
       return req.on('close', () => streams.delete(res));
     }
     board.got.push(`${req.method} ${req.url}`);
     // A board reports what it now shows.
     const { pathname, searchParams } = new URL(req.url, 'http://board');
+    const light = lights.find((each) => decodeURIComponent(pathname).startsWith(`/${each.id}/`));
     light.state = pathname.endsWith('/turn_off') ? 'OFF' : 'ON';
     if (searchParams.has('brightness')) light.brightness = Number(searchParams.get('brightness'));
     for (const stream of streams) send(stream, 'state', light);
