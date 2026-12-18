@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
 import { fakeBridge, startApp, stubDriver, until, wait } from './fakes.js';
 
@@ -855,3 +856,27 @@ test('a phone that is back within the wait after leaving has switched nothing of
   assert.equal((await api('DELETE', '/location')).status, 204);
   assert.equal((await state()).home.location, null);
 });
+
+for (const [down, when] of [
+  [0, 'within the wait'],
+  [1200, 'once it is over'],
+])
+  test(`a leaving still waiting when the server stops switches off all the same, back ${when}`, async (t) => {
+    const first = await startApp(t, { leftMs: 1000 });
+    const actions = [{ group: 'all', set: { on: false } }];
+    await first.api('POST', '/automations', { name: 'Leaving home', when: { location: 'leave' }, actions });
+    const report = async (event, minutesAgo) => {
+      const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
+      return (await first.api('POST', '/location', { event, at })).body;
+    };
+    await report('arrive', 40);
+    assert.deepEqual(await report('leave', 0), { ran: 1, ignored: null });
+    await first.app.close(); // a restart, say after an update
+    const saved = () => JSON.parse(fs.readFileSync(`${first.dir}/home.json`));
+    await until(() => saved().location.event === 'leave');
+    await wait(down);
+    assert.equal(first.bridge.puts.length, 0);
+    const second = await startApp(t, { home: saved() });
+    const lit = async () => (await second.state()).devices.filter((each) => each.state.on === true);
+    await until(async () => (await lit()).length === 0);
+  });
