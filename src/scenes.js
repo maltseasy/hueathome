@@ -45,15 +45,15 @@ export function createScenes({ home, writer, pace = paced }) {
     return (await Promise.all([...lamps.values()].map(each))).flat();
   }
 
-  /** Gives each light its look, at `master` percent of the brightness each has. */
-  function show(lights, master = 100, by = 'API') {
+  /** Gives each light its look, at `master` percent of the brightness each has, while `still` holds. */
+  function show(lights, master = 100, by = 'API', still = undefined) {
     const known = lights.filter(({ device }) => data.devices.some((each) => each.id === device));
     const dimmed = ({ device, set }) => {
       if (set.on === false) return { device, set: { on: false } };
       const brightness = set.brightness && Math.max(1, Math.round((set.brightness * master) / 100));
       return { device, set: { on: true, ...set, ...(brightness && { brightness }) } };
     };
-    return send(known.map(dimmed), by);
+    return send(known.map(dimmed), by, false, still);
   }
 
   function stop(id) {
@@ -64,6 +64,15 @@ export function createScenes({ home, writer, pace = paced }) {
     moving.delete(id);
     const scene = data.scenes.find((each) => each.id === id);
     if (scene) tell(scene);
+  }
+
+  /** Ends what other scenes do to a light: one that moves it, or is still setting it, unless it is `theirs`. */
+  function release(device, theirs = () => false) {
+    for (const id of new Set([...moving.keys(), ...starting.keys()])) {
+      if (theirs(id)) continue;
+      const scene = data.scenes.find((each) => each.id === id);
+      if (scene?.lights.some((each) => lampOf(each.device) === lampOf(device))) stop(id);
+    }
   }
 
   /** Starts handing a scene's colours on: each coloured light takes the palette's next, each ring turns. */
@@ -115,12 +124,15 @@ export function createScenes({ home, writer, pace = paced }) {
     const here = within(scene.group).map((each) => each.id);
     const lights = scene.lights.filter(({ device }) => here.includes(device));
     const by = `scene "${scene.name}"`;
+    for (const { device } of lights) release(device); // the lights are this scene's now
     starting.set(id, by);
-    const results = await show(lights, scene.brightness, by).finally(
-      () => turns.get(id) === mine && starting.delete(id),
+    // One stopped or replaced meanwhile sends no more: its lamp's other parts are the newer one's to set.
+    const still = () => turns.get(id) === mine;
+    const results = await show(lights, scene.brightness, by, still).finally(
+      () => still() && starting.delete(id),
     );
     // A stop, a change, another play or a hand on one of its lights that came meanwhile has the last word.
-    if (scene.dynamic && data.scenes.includes(scene) && turns.get(id) === mine) move(scene);
+    if (scene.dynamic && data.scenes.includes(scene) && still()) move(scene);
     return results;
   }
 
@@ -238,11 +250,7 @@ export function createScenes({ home, writer, pace = paced }) {
   function start() {
     home.events.on('command', ({ device, set, by }) => {
       if (set.on !== false && !LOOKS.some((key) => key in set)) return;
-      for (const id of new Set([...moving.keys(), ...starting.keys()])) {
-        if (starting.get(id) === by) continue; // its own lights being set, before it moves
-        const scene = data.scenes.find((each) => each.id === id);
-        if (scene?.lights.some((each) => lampOf(each.device) === lampOf(device))) stop(id);
-      }
+      release(device, (id) => starting.get(id) === by); // not its own lights being set, before it moves
     });
     home.events.on('change', ({ type, id, value }) => {
       if (value !== null || (type !== 'groups' && type !== 'devices')) return;

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hexToXy } from '../src/color.js';
-import { startApp, stubDriver, until, wait } from './fakes.js';
+import { goveeDriver } from '../src/drivers/govee.js';
+import { fakeLamp, startApp, stubDriver, until, wait } from './fakes.js';
 
 const ids = async (device) =>
   Promise.all(['Desk lamp', 'Ceiling', 'Shelf'].map(async (n) => (await device(n)).id));
@@ -104,6 +105,45 @@ test('a scene played twice at once, or stopped while it starts, is still stopped
   await wait(PACE * 6);
   assert.equal((await state()).scenes[0].playing, false);
   assert.equal(steps(bridge, 'light-1'), sent);
+});
+
+/** The server with a Govee floor lamp (a fake one) beside the bridge's lights, and the ids of the lamp and
+ *  its ripple and ring. */
+async function withLamp(t, options) {
+  const lamp = await fakeLamp();
+  t.after(() => lamp.close());
+  const log = { info() {}, warn() {} };
+  const govee = goveeDriver({ config: {}, save() {}, log, net: lamp.net });
+  const extraDrivers = [govee, ...(options.extraDrivers ?? [])];
+  const app = await startApp(t, { ...options, extraDrivers });
+  await app.api('POST', '/integrations/govee/scan', {});
+  const named = ['Floor lamp', 'Floor lamp ripple', 'Floor lamp ring'];
+  const parts = await until(async () => {
+    const { devices } = await app.state();
+    const found = named.map((name) => devices.find((each) => each.name === name && each.reachable)?.id);
+    return found.every(Boolean) && found;
+  });
+  return { ...app, lamp, parts };
+}
+const lampScene = ([whole, ripple, ring], name, [a, b], dynamic = null) => ({
+  ...{ name, group: 'all', colors: dynamic ? [a, b] : [], dynamic },
+  lights: [
+    { device: whole, set: { on: true, brightness: 80 } },
+    { device: ripple, set: { on: true, color: a } },
+    { device: ring, set: { on: true, color: b } },
+  ],
+});
+
+test('a scene tapped while another is still setting the floor lamp takes over, and moves', async (t) => {
+  const { api, state, parts } = await withLamp(t, { pace: () => 2000 });
+  const still = (await api('POST', '/scenes', lampScene(parts, 'Red', ['#ff0000', '#ff0000']))).body;
+  const spin = lampScene(parts, 'Spin', ['#00ff00', '#0000ff'], { speed: 50 });
+  const moving = (await api('POST', '/scenes', spin)).body;
+  const first = api('POST', `/scenes/${still.id}/play`);
+  await wait(30); // the lamp is still being given the first scene's looks, a part after another
+  await Promise.all([first, api('POST', `/scenes/${moving.id}/play`)]);
+  assert.equal((await state()).scenes.find((each) => each.id === moving.id).playing, true);
+  await api('POST', `/scenes/${moving.id}/stop`);
 });
 
 test('a light that has left the room is not moved by the room’s scene', async (t) => {
