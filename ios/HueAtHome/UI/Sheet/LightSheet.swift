@@ -80,7 +80,11 @@ struct LightSheet: View {
             if gone { dismiss() }
         }
         .onChange(of: scene) { sceneName = nil }
-        .onChange(of: ref) { details = false }
+        .onChange(of: ref) { details = model?.startsOnDetails ?? false }
+        .onChange(of: model?.startsOnDetails ?? false, initial: true) { _, empty in
+            // A new room, which may arrive a moment after its panel: never back from Details once it is filled.
+            if empty { details = true }
+        }
         .onChange(of: building == nil) { _, gone in
             // The scene was deleted by someone else, or its room went: back to what the panel shows of the room.
             if gone { scene = nil }

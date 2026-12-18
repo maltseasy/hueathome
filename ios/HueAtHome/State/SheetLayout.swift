@@ -113,6 +113,8 @@ struct SheetModel: Equatable {
     var tabs: [ChoiceOption]? {
         isWholeHome ? nil : [ChoiceOption(value: "main", label: isSensor ? "Readings" : "Controls"), ChoiceOption(value: "details", label: "Details")]
     }
+    /// A room with nothing in it yet opens on Details, where it is filled: there is nothing to control.
+    var startsOnDetails: Bool { device == nil && room?.deviceIds.isEmpty == true }
 }
 
 /// A sensor, and how long its room waits before switching off while a light in it is on.

@@ -754,7 +754,8 @@ function Body({ snap, target, it, open }) {
   return (
     <div className="sheet-tabs" ref={top}>
       {back}
-      <Tabs>
+      {/* A room with nothing in it yet opens on Details, where it is filled: there is nothing to control. */}
+      <Tabs defaultSelectedIndex={target.group && tops.length === 0 ? 1 : 0}>
         <TabList aria-label={it.name}>
           <Tab>{sensor ? 'Readings' : 'Controls'}</Tab>
           <Tab>Details</Tab>
