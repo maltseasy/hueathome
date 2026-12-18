@@ -41,7 +41,7 @@ async function slowBulb(t) {
   const answer = async () => (await until(() => waiting.length), waiting.shift()());
   const app = await startApp(t, { extraDrivers: [stub] });
   const bulb = await until(() => app.device('Slow bulb'));
-  return { ...app, stub, light, bulb, answer };
+  return { ...app, stub, light, bulb, answer, tell };
 }
 
 test('a level right after a switch-on reaches the light still switching on, and one after a switch-off does not switch it back on', async (t) => {
@@ -84,17 +84,17 @@ test("a room's level goes only to its lights that answer; its power goes to all 
   assert.deepEqual(bridge.puts.map((put) => put.id).sort(), ['light-1', 'light-1', 'light-2', 'light-3']);
 });
 
-test('a slow command is no change made elsewhere, and the light shows what it reported it took', async (t) => {
-  const { act, api, bulb, answer } = await slowBulb(t);
+test('a slow command is no change made elsewhere, nor is the light saying later what it took', async (t) => {
+  const { act, api, bulb, answer, tell } = await slowBulb(t);
   const done = act({ device: bulb.id, set: { on: true, kelvin: 6500 } });
   await wait(3300); // longer than a command is given to settle
-  await answer();
+  await answer(); // 6494 K
   await done;
+  await wait(3100);
+  tell(); // as a bulb does now and then, with nothing changed
   const { history } = (await api('GET', `/history?device=${bulb.id}`)).body;
   assert.deepEqual(
     history.map(({ what }) => what),
     ['command'],
   );
-  const { state } = (await api('GET', '/state')).body.devices.find((each) => each.id === bulb.id);
-  assert.equal(state.kelvin, 6494);
 });

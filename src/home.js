@@ -34,7 +34,7 @@ export function createHome({ db, drivers, log, version, history }) {
   });
   const events = new EventEmitter().setMaxListeners(0);
   const byDriver = Object.fromEntries(drivers.map((driver) => [driver.id, driver]));
-  const live = new Map(); // device id -> { state, reachable } as its driver last reported
+  const live = new Map(); // device id -> { state, reachable } as its driver last reported, and `heard` once told
   const said = new Map(); // what the event stream last said of each document
   const slots = new Map(); // device id -> the command on its way (`going`) and the one waiting behind it (`next`)
   const commanded = new Map(); // device id -> when a command to it last ended
@@ -146,8 +146,7 @@ export function createHome({ db, drivers, log, version, history }) {
     if (JSON.stringify(data.devices) !== before) save();
   }
 
-  /** One command at a time per device; changes that arrive while one is on its way merge into the next.
-   *  Answers what the device had last reported when the command left. */
+  /** One command at a time per device; changes that arrive while one is on its way merge into the next. */
   function send(device, change) {
     const slot = slots.get(device.id) ?? { busy: Promise.resolve(), next: null, going: null };
     slots.set(device.id, slot);
@@ -160,13 +159,11 @@ export function createHome({ db, drivers, log, version, history }) {
     const next = { change: { ...change } };
     next.done = slot.busy
       .catch(() => {})
-      .then(async () => {
+      .then(() => {
         [slot.next, slot.going] = [null, next.change];
-        const left = live.get(device.id);
         const driver = byDriver[device.integration];
         if (!driver) throw fail(504, 'device_unreachable', `Nothing here reaches ${device.name}`);
-        await pTimeout(driver.set(device.nativeId, next.change), { milliseconds: ANSWER_MS });
-        return left;
+        return pTimeout(driver.set(device.nativeId, next.change), { milliseconds: ANSWER_MS });
       })
       .finally(() => {
         if (slot.going === next.change) slot.going = null;
@@ -213,12 +210,14 @@ export function createHome({ db, drivers, log, version, history }) {
       history.record(device.id, seen.reachable ? 'back' : 'away', null);
     if (settling(device)) return;
     const told = (key) => before.state[key] !== undefined; // a value it gives for the first time is no change
+    // Nor is one it said already: a white it was sent as 6500 K and took as 6494 K, shown as sent.
+    const heard = before.heard ?? before.state;
+    const differs = (key, value) =>
+      JSON.stringify(before.state[key]) !== JSON.stringify(value) &&
+      JSON.stringify(heard[key]) !== JSON.stringify(value);
     const set = Object.fromEntries(
       Object.entries(seen.state ?? {}).filter(
-        ([key, value]) =>
-          !reading(device.capabilities[key]) &&
-          told(key) &&
-          JSON.stringify(before.state[key]) !== JSON.stringify(value),
+        ([key, value]) => !reading(device.capabilities[key]) && told(key) && differs(key, value),
       ),
     );
     if (Object.keys(set).length) history.record(device.id, 'changed', null, { set });
@@ -233,15 +232,15 @@ export function createHome({ db, drivers, log, version, history }) {
     // Said before it is sent: a scene that moves stops here, so no step of it can follow this command.
     if (!quiet) events.emit('command', { device: device.id, set, by });
     try {
-      const left = await send(device, change);
+      await send(device, change);
       if (!quiet) history?.record(device.id, 'command', by, { set, error: away });
       const values = { ...set };
       const entry = live.get(device.id) ?? { state: {}, reachable: false };
       if (values.kelvin) values.color = kelvinToHex(values.kelvin);
       else if (values.color && entry.state.kelvin !== undefined) values.kelvin = null;
-      // What the device reported while the command was on its way is what it took (6494 K for 6500 K): it stays.
-      const told = entry === left ? {} : entry.state;
-      for (const [key, value] of Object.entries(values)) if (!(key in told)) entry.state[key] = value;
+      // Shown at once, over what the device itself last said, which is kept: a report of that is no news.
+      entry.heard ??= entry.state;
+      entry.state = { ...entry.state, ...values };
       emit('devices', device.id, serve(device));
       return { action, device: device.id, ok: true };
     } catch (err) {
