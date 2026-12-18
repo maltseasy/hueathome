@@ -160,6 +160,17 @@ test('a scene tapped while another is still setting the floor lamp takes over, a
   await api('POST', `/scenes/${moving.id}/stop`);
 });
 
+test('a scene that moves the floor lamp’s parts ends when the lamp is switched off at its button', async (t) => {
+  const { api, state, lamp, parts } = await withLamp(t, { pace: () => 200 });
+  const spin = lampScene(parts, 'Spin', ['#00ff00', '#0000ff'], { speed: 50 });
+  const { id } = (await api('POST', '/scenes', spin)).body;
+  await api('POST', `/scenes/${id}/play`);
+  lamp.status.onOff = 0;
+  await wait(3100); // a lamp reports its old power for a moment after a command
+  await api('POST', '/integrations/govee/scan', {}); // it is asked what it shows
+  await until(async () => !(await state()).scenes[0].playing);
+});
+
 test('a light that has left the room is not moved by the room’s scene', async (t) => {
   const { api, device, bridge } = await startApp(t, { pace: () => PACE });
   const [desk, , shelf] = await ids(device);

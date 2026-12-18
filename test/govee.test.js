@@ -51,6 +51,14 @@ test('looking for lamps finds the floor lamp with its three parts, as the lamp r
   assert.equal(saved.at(-1).govee.lamps[0].ip, '127.0.0.1');
 });
 
+test('a colour sent to a part does not hide that the lamp was switched off at its button', async (t) => {
+  const { lamp, driver, seen } = await foundLamp(t);
+  await driver.set(`${LAMP}/ring`, { color: '#ff0000' }); // as a step of a scene that moves sends it
+  lamp.status.onOff = 0;
+  await driver.actions.scan({}); // it is asked what it shows
+  await until(() => seen['Floor lamp'].state.on === false, 2000);
+});
+
 test('lighting the ripple as the third part drops the lower light, then sends all the ripple shows', async (t) => {
   const { lamp, driver, seen } = await foundLamp(t);
   await driver.set(`${LAMP}/ripple`, { on: true, color: '#ff0000', brightness: 40 });

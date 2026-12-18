@@ -96,8 +96,10 @@ export function createScenes({ home, writer, pace = paced }) {
       step += 1;
       const room = within(scene.group).map((each) => each.id);
       const live = new Map(home.snapshot().devices.map((each) => [each.id, each]));
+      const shown = (id) => live.get(id)?.reachable && live.get(id).state.on;
+      // A part is assumed on, whatever its lamp does: it is lit only while its lamp is.
       const lit = turning.filter(
-        ({ device }) => room.includes(device) && live.get(device)?.reachable && live.get(device).state.on,
+        ({ device }) => room.includes(device) && shown(device) && shown(lampOf(device)),
       );
       if (lit.length === 0) return stop(scene.id); // its lights went off, away, or to another room
       const next = ({ device, set }) => {

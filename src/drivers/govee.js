@@ -268,7 +268,9 @@ export function goveeDriver({ config, save, log, net = NET }) {
       }
     }
     if (frames.length) sends.push(['ptReal', { command: frames }]);
-    settling.set(lamp.device, Date.now() + SETTLE_MS);
+    // Only a change of power or brightness is reported late; a colour (a scene's step) leaves the status alone.
+    if (change.on !== undefined || change.brightness !== undefined)
+      settling.set(lamp.device, Date.now() + SETTLE_MS);
     await Promise.all(sends.map(([cmd, data]) => post(lamp.ip, net.commandPort, cmd, data)));
     save();
     report(sightings(lamp));
