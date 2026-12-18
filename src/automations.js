@@ -6,6 +6,8 @@ import { switchedWithRoom } from './home.js';
 const VISIT_MS = 5 * 60_000;
 /** A light level not sent anew since a light in the room went off may still be that light's, for this long. */
 const STALE_MS = 5 * 60_000;
+/** A light gone quiet while on may still be on for this long; after that it most likely has no power. */
+const AWAY_MS = 5 * 60_000;
 /** A switch-off that came due while the server was not running is still done, unless this much later. */
 const LATE_MS = 60 * 60_000;
 /** A report that the owner left home or came back, arriving this much after it happened, runs nothing. */
@@ -32,6 +34,7 @@ export function createAutomations({ home, log, leftMs = LEFT_MS }) {
   const left = new Map(); // sensor id -> when it last began to see no one
   const lit = new Map(); // sensor id -> whether it last switched its room on or off
   const shining = new Set(); // lights that answer and are on, as last heard
+  const away = new Map(); // light id -> when it stopped answering while it was on
   const levels = new Map(); // sensor id -> the light level it last sent
   const dimmed = new Map(); // sensor id -> when a light in its room went off, until it sends a new level
   const missed = new Map(); // device id -> the switch-off that came due while the server was not running
@@ -125,19 +128,15 @@ export function createAutomations({ home, log, leftMs = LEFT_MS }) {
     if (on) countdown(sensor, Date.now());
   }
 
-  /** A light has been switched off. A timer that was to switch it off, or its room or all lights once the
-   *  last of them is off, has nothing left to do: it was for what was on then, not what is switched on next. */
+  /** A light has been switched off, or is back and off after it went away on. A timer that was to switch it
+   *  off, or its room or all lights once the last of them is off, has nothing left to do: it was for what was
+   *  on then, not what is switched on next. One that went away on counts as on, but only for a while. */
   function spend(light) {
-    // One that is not answering counts as it was last heard: it may still be on.
-    const on = new Set(
-      home
-        .snapshot()
-        .devices.filter((d) => d.state.on === true)
-        .map((d) => d.id),
-    );
+    const lately = Date.now() - AWAY_MS;
+    const on = (id) => shining.has(id) || away.get(id) > lately;
     for (const timer of data.automations.filter(offTimer)) {
       const lights = targets(timer.actions[0]);
-      if (!lights.includes(light) || lights.some((id) => on.has(id))) continue;
+      if (!lights.includes(light) || lights.some(on)) continue;
       if (jobs.get(timer.id)?.isBusy()) continue; // the one that is ringing: it goes when it is done
       log.info({ automation: timer.name }, 'Dropped a timer whose lights are off');
       remove(timer.id);
@@ -145,14 +144,15 @@ export function createAutomations({ home, log, leftMs = LEFT_MS }) {
   }
 
   /** A light went on or off, or stopped or started answering. */
-  function switched(light) {
-    const sensor = sensorIn(roomOf(light.id));
-    if (light.reachable && light.state.on === true) shining.add(light.id);
-    else if (shining.delete(light.id)) {
-      dim(sensor);
-      if (light.reachable && light.state.on === false) spend(light.id); // one that is away is not off
-    }
-    if (light.state.on === true) unwatched(sensor);
+  function switched({ id, reachable, state }) {
+    const sensor = sensorIn(roomOf(id));
+    const was = shining.delete(id);
+    const back = reachable && away.delete(id);
+    if (reachable && state.on === true) shining.add(id);
+    else if (was) dim(sensor);
+    if (was && !reachable) away.set(id, Date.now()); // one that is away is not off: it may still be on
+    if (reachable && state.on === false && (was || back)) spend(id);
+    if (state.on === true) unwatched(sensor);
   }
 
   /** Does a missed switch-off to a device as it first says whether it is on, unless that is too late. */

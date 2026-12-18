@@ -247,6 +247,44 @@ test('a timer to switch something off is dropped once that is off some other way
   assert.deepEqual(await waiting(), [ceiling]);
 });
 
+test('a light that went away on holds its timers only for a while, and lets go of them back and off', async (t) => {
+  const stick = stubDriver();
+  const { api, device, state } = await startApp(t, { extraDrivers: [stick] });
+  const lamp =
+    (nativeId, name) =>
+    (on, reachable = true) =>
+      stick.report([
+        {
+          ...{ nativeId, name, kind: 'light', parent: null, reachable },
+          capabilities: { on: { type: 'boolean' } },
+          state: { on },
+        },
+      ]);
+  const [reading, floor] = [lamp('a', 'Reading lamp'), lamp('b', 'Floor lamp')];
+  reading(true);
+  floor(true);
+  const ids = [(await device('Reading lamp')).id, (await device('Floor lamp')).id];
+  const room = (await api('POST', '/groups', { name: 'Den', deviceIds: ids })).body;
+  const actions = [{ group: room.id, set: { on: false } }];
+  const later = () => api('POST', '/automations', { name: 'Later', when: { inMs: 60_000 }, actions });
+  const timers = async () => (await state()).automations.length;
+  await later();
+  floor(true, false); // gone from its mesh a moment, or switched off at the wall: either may be
+  reading(false);
+  assert.equal(await timers(), 1, 'the floor lamp may still be on');
+  floor(false);
+  assert.equal(await timers(), 0, 'back, and off: nothing is left to switch off');
+  reading(true);
+  floor(true);
+  await later();
+  floor(true, false);
+  const now = Date.now;
+  Date.now = () => now() + 6 * 60_000; // it says nothing for six minutes
+  reading(false);
+  Date.now = now;
+  assert.equal(await timers(), 0, 'away that long, it is no longer taken to be on');
+});
+
 test('a switch-off that came due while the server was not running is done at start, unless long ago', async (t) => {
   const saved = (id, nativeId) => ({
     ...{ id, name: id, kind: 'light', integration: 'hue', nativeId, parent: null },
