@@ -129,10 +129,15 @@ export function hueDriver({ config, save, log }) {
 
   async function load() {
     const { data } = await call('/clip/v2/resource');
+    // A light the bridge lists no longer (deleted in the Hue app) is not answering here either. It is said
+    // first: a light paired again under a new id, on the same radio, then takes its device over.
+    const gone = [...resources.values()]
+      .filter((each) => each.type === 'light' && !data.some((resource) => resource.id === each.id))
+      .map((light) => ({ ...sighting(light), reachable: false }));
     resources.clear();
     for (const resource of data) resources.set(resource.id, resource);
     setReachable(true);
-    report(data.filter((resource) => resource.type === 'light').map(sighting));
+    report([...gone, ...data.filter((resource) => resource.type === 'light').map(sighting)]);
   }
 
   /** The bridge sends the fields that changed: they are folded in, and the lights they alter are reported. */
@@ -249,6 +254,7 @@ export function hueDriver({ config, save, log }) {
     /** Deletes the light on the bridge, unless the bridge is away or has already lost it. */
     async remove(nativeId) {
       const owner = reachable && resources.get(nativeId)?.owner?.rid;
+      resources.delete(nativeId); // so the bridge's deletion is not taken for a light gone away
       if (owner) await call(`/clip/v2/resource/device/${owner}`, { method: 'DELETE' });
     },
     status() {

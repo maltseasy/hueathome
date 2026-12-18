@@ -117,6 +117,15 @@ export async function fakeBridge(lights = LIGHTS, port = 0) {
     const event = `id: 1:0\ndata: ${JSON.stringify([{ type: 'update', data: [update] }])}\n\n`;
     for (const stream of streams) stream.write(event);
   };
+  /** Takes a light off the bridge, as the Hue app does, and says so on the event stream. */
+  bridge.remove = (id) => {
+    for (const each of data.filter((r) => r.id === `device-${id}` || r.owner?.rid === `device-${id}`))
+      data.splice(data.indexOf(each), 1);
+    const event = `id: 1:0\ndata: ${JSON.stringify([{ type: 'delete', data: [{ id, type: 'light' }] }])}\n\n`;
+    for (const stream of streams) stream.write(event);
+  };
+  /** Lists more lights, saying nothing: what is read next has them. */
+  bridge.add = (more) => data.push(...resources(more));
   /** Cuts the event stream and nothing else, as a bridge does to a stream that has been idle. */
   bridge.endStream = () => streams.forEach((stream) => stream.destroy());
   /** Ends the reads that were left hanging, unanswered. */

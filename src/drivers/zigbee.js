@@ -110,6 +110,8 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     );
     for (const [id, device] of devices) {
       if (paired.some((each) => each.ieee_address === id)) continue;
+      device.away = true; // said once: no longer listed, it is not answering
+      tell(id);
       client.unsubscribe(topics(device));
       devices.delete(id);
     }
@@ -257,6 +259,9 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     // A device that is away, or does not answer, cannot be told to leave: it is only forgotten.
     const forget = () => request('device/remove', { id, force: true });
     await (device.away ? forget() : request('device/remove', { id }).catch(forget));
+    // Gone from here as well, so the list Zigbee2MQTT sends next does not report it away.
+    client.unsubscribe(topics(device));
+    devices.delete(id);
   }
 
   async function permit(time) {

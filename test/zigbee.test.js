@@ -172,6 +172,8 @@ test('a bulb reads unreachable while Zigbee2MQTT says it is offline, and all do 
   await assert.rejects(driver.set(BULB, { on: true }), { code: 'device_unreachable' });
   client.say('bridge/state', { state: 'online' });
   assert.equal(driver.status().status, 'ok');
+  client.say('bridge/devices', []); // taken out in Zigbee2MQTT's own page, or gone to be paired again
+  assert.equal(seen.reachable, false);
   // The client tries a broker that is away every second: that is logged once, and ends nothing.
   for (let attempt = 0; attempt < 3; attempt++) {
     client.emit('error', new Error('connect ECONNREFUSED'));
@@ -203,7 +205,7 @@ test('the presence sensor reports whether someone is there, beside its night lig
 });
 
 test('joining and removing are requests to Zigbee2MQTT, and what it says that cannot be read ends nothing', async (t) => {
-  const { client, driver } = await started(t);
+  const { client, driver, seen } = await started(t);
   await driver.actions.join();
   assert.deepEqual(client.published.at(-1), [
     'bridge/request/permit_join',
@@ -228,5 +230,6 @@ test('joining and removing are requests to Zigbee2MQTT, and what it says that ca
   await driver.remove('0x0000000000000000');
   assert.equal(client.published.length, requests);
   client.say('bridge/devices', []); // Zigbee2MQTT lists it no longer
+  assert.equal(seen.reachable, true, 'nothing more is said of it: the server would make it a new device');
   await assert.rejects(driver.set(BULB, { on: true }), /not on the Zigbee network/);
 });

@@ -196,6 +196,39 @@ test('two lights of one Hue fixture, on one Zigbee radio, are two devices, each 
   );
 });
 
+test('a light taken off the bridge with the Hue app is not answering, and one paired again is the same light', async (t) => {
+  const { act, device, bridge, state } = await startApp(t);
+  bridge.remove('light-2');
+  await until(async () => !(await device('Ceiling')).reachable);
+  assert.equal((await device('Shelf')).reachable, true);
+  // Reset and paired again, the desk lamp is a new light to the bridge on the same radio: one read sees both.
+  const lamp = await device('Desk lamp');
+  const mac = '00:17:88:01:00:00:00:01-0b';
+  bridge.add([{ id: 'light-9', name: 'Desk lamp', mac, on: false, brightness: 50 }]);
+  bridge.remove('light-1');
+  await until(async () => (await device('Desk lamp')).state.on === false);
+  assert.equal((await state()).devices.length, 3);
+  assert.equal((await device('Desk lamp')).reachable, true);
+  await act({ device: lamp.id, set: { on: true } });
+  assert.deepEqual(
+    bridge.puts.map((put) => put.id),
+    ['light-9'],
+  );
+});
+
+test('a light removed here does not come back when the bridge says it has gone', async (t) => {
+  const { api, device, bridge, state } = await startApp(t);
+  assert.equal((await api('DELETE', `/devices/${(await device('Desk lamp')).id}`)).status, 204);
+  const reads = bridge.keys.length;
+  bridge.remove('light-1'); // the bridge's word that it deleted it
+  await until(() => bridge.keys.length > reads);
+  await wait(100);
+  assert.deepEqual(
+    (await state()).devices.map((each) => each.name),
+    ['Ceiling', 'Shelf'],
+  );
+});
+
 test('a page on another site cannot drive the lights', async (t) => {
   const { api, device } = await startApp(t);
   const body = { actions: [{ device: (await device('Desk lamp')).id, set: { on: false } }] };
