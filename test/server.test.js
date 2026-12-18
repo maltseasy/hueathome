@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
 import { fakeBridge, startApp, stubDriver, until, wait } from './fakes.js';
 
@@ -304,16 +305,57 @@ test('a timer to switch something off is dropped once that is off some other way
   await offIn({ group: room.id });
   await offIn({ device: ceiling }); // off already: it is for when it is next on
   await offIn({ group: 'all' });
-  await act({ device: desk, set: { on: false } });
-  assert.deepEqual(await waiting(), [room.id, ceiling, 'all'], 'the shelf is still on');
   const link = (status) => bridge.push({ id: 'zigbee-light-3', type: 'zigbee_connectivity', status });
   link('connectivity_issue');
   await until(async () => !(await device('Shelf')).reachable);
-  assert.deepEqual(await waiting(), [room.id, ceiling, 'all'], 'a light that is away is not off');
+  await act({ device: desk, set: { on: false } });
+  assert.deepEqual(
+    await waiting(),
+    [room.id, ceiling, 'all'],
+    'the shelf is away, not off: it may still be on',
+  );
   link('connected');
   await until(async () => (await device('Shelf')).reachable);
   await act({ device: shelf, set: { on: false } });
   assert.deepEqual(await waiting(), [ceiling]);
+});
+
+test('a light that went away on holds its timers only for a while, and lets go of them back and off', async (t) => {
+  const stick = stubDriver();
+  const { api, device, state } = await startApp(t, { extraDrivers: [stick] });
+  const lamp =
+    (nativeId, name) =>
+    (on, reachable = true) =>
+      stick.report([
+        {
+          ...{ nativeId, name, kind: 'light', parent: null, reachable },
+          capabilities: { on: { type: 'boolean' } },
+          state: { on },
+        },
+      ]);
+  const [reading, floor] = [lamp('a', 'Reading lamp'), lamp('b', 'Floor lamp')];
+  reading(true);
+  floor(true);
+  const ids = [(await device('Reading lamp')).id, (await device('Floor lamp')).id];
+  const room = (await api('POST', '/groups', { name: 'Den', deviceIds: ids })).body;
+  const actions = [{ group: room.id, set: { on: false } }];
+  const later = () => api('POST', '/automations', { name: 'Later', when: { inMs: 60_000 }, actions });
+  const timers = async () => (await state()).automations.length;
+  await later();
+  floor(true, false); // gone from its mesh a moment, or switched off at the wall: either may be
+  reading(false);
+  assert.equal(await timers(), 1, 'the floor lamp may still be on');
+  floor(false);
+  assert.equal(await timers(), 0, 'back, and off: nothing is left to switch off');
+  reading(true);
+  floor(true);
+  await later();
+  floor(true, false);
+  const now = Date.now;
+  Date.now = () => now() + 6 * 60_000; // it says nothing for six minutes
+  reading(false);
+  Date.now = now;
+  assert.equal(await timers(), 0, 'away that long, it is no longer taken to be on');
 });
 
 test('a switch-off that came due while the server was not running is done at start, unless long ago', async (t) => {
@@ -417,6 +459,67 @@ test('a room follows its presence sensor: on when someone comes, off only after 
   await api('PATCH', `/groups/${room.id}`, { presence: { ...presence, offAfterMs: 60_000 } });
   await wait(500);
   assert.equal(bridge.puts.length, 3, 'a time made longer while counting is kept');
+});
+
+/** A Zigbee sensor that sees people, as the stub reports it. */
+const seer = (stick, nativeId, name) => (occupied) =>
+  stick.report([
+    {
+      ...{ nativeId, name, kind: 'sensor', parent: null, reachable: true },
+      capabilities: { occupied: { type: 'boolean', access: 'r' } },
+      state: { occupied },
+    },
+  ]);
+
+test('a room switched off by hand stays off while its sensor loses and finds the one still in it', async (t) => {
+  const stick = stubDriver();
+  const { api, device, bridge, act } = await startApp(t, { extraDrivers: [stick] });
+  const sees = seer(stick, 's1', 'Hall sensor');
+  sees(false);
+  const [sensor, lamp] = [(await device('Hall sensor')).id, (await device('Ceiling')).id];
+  const presence = { on: true, from: null, to: null, offAfterMs: 300 };
+  const room = (await api('POST', '/groups', { name: 'Hall', deviceIds: [sensor, lamp], presence })).body;
+  const sent = () => bridge.puts.map((put) => put.body.on?.on);
+  sees(true);
+  await until(() => bridge.puts.length === 1);
+  await act({ group: room.id, set: { on: false } }); // out by hand, for a film
+  await until(async () => (await device('Ceiling')).state.on === false);
+  sees(false); // lying still: lost for longer than the room waits, but within a visit
+  await wait(500);
+  sees(true);
+  await wait(200);
+  assert.deepEqual(sent(), [true, false]);
+  // A room that waits longer than a visit has its person back within that wait, however long.
+  await api('PATCH', `/groups/${room.id}`, { presence: { ...presence, offAfterMs: 10 * 60_000 } });
+  sees(false);
+  const now = Date.now;
+  Date.now = () => now() + 6 * 60_000;
+  sees(true); // heard at once: only what it decides runs six minutes on
+  Date.now = now;
+  await wait(200);
+  assert.deepEqual(sent(), [true, false]);
+});
+
+test('a room is driven by the sensor the page shows for it, not by a second one in it', async (t) => {
+  const stick = stubDriver();
+  const { api, device, bridge } = await startApp(t, { extraDrivers: [stick] });
+  const [sofa, door] = [seer(stick, 'a', 'Sofa sensor'), seer(stick, 'b', 'Door sensor')];
+  sofa(false); // the first listed of the two: the one the page and the app show for the room
+  door(false);
+  const ids = await Promise.all(
+    ['Door sensor', 'Sofa sensor', 'Ceiling'].map(async (name) => (await device(name)).id),
+  );
+  const presence = { on: true, from: null, to: null, offAfterMs: 300 };
+  await api('POST', '/groups', { name: 'Living', deviceIds: ids, presence });
+  sofa(true);
+  await until(() => bridge.puts.length === 1);
+  door(true);
+  door(false); // someone passed it, while the sofa's sensor still sees someone
+  await wait(500);
+  assert.deepEqual(
+    bridge.puts.map((put) => put.body.on),
+    [{ on: true }],
+  );
 });
 
 test('a room that waits for the dark is switched on only in the dark, or where its sensor cannot tell', async (t) => {
@@ -889,3 +992,27 @@ test('a phone that is back within the wait after leaving has switched nothing of
   assert.equal((await api('DELETE', '/location')).status, 204);
   assert.equal((await state()).home.location, null);
 });
+
+for (const [down, when] of [
+  [0, 'within the wait'],
+  [1200, 'once it is over'],
+])
+  test(`a leaving still waiting when the server stops switches off all the same, back ${when}`, async (t) => {
+    const first = await startApp(t, { leftMs: 1000 });
+    const actions = [{ group: 'all', set: { on: false } }];
+    await first.api('POST', '/automations', { name: 'Leaving home', when: { location: 'leave' }, actions });
+    const report = async (event, minutesAgo) => {
+      const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
+      return (await first.api('POST', '/location', { event, at })).body;
+    };
+    await report('arrive', 40);
+    assert.deepEqual(await report('leave', 0), { ran: 1, ignored: null });
+    await first.app.close(); // a restart, say after an update
+    const saved = () => JSON.parse(fs.readFileSync(`${first.dir}/home.json`));
+    await until(() => saved().location.event === 'leave');
+    await wait(down);
+    assert.equal(first.bridge.puts.length, 0);
+    const second = await startApp(t, { home: saved() });
+    const lit = async () => (await second.state()).devices.filter((each) => each.state.on === true);
+    await until(async () => (await lit()).length === 0);
+  });
