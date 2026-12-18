@@ -48,6 +48,7 @@ export function Tile({ name, about, lights, set, onOpen, dims = true, big, picke
       if (canceled) return;
       if (first) drag.current = { from: level, moved: true };
       const to = Math.round(drag.current.from + (x / box.current.offsetWidth) * 100);
+      if (level === 0 && to < 1) return; // one that is off comes on only by a drag towards brighter
       const next = Math.min(100, Math.max(1, to));
       hold(next);
       send(next);
