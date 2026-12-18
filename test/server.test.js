@@ -343,6 +343,45 @@ test('a room follows its presence sensor: on when someone comes, off only after 
   assert.equal(bridge.puts.length, 3, 'a time made longer while counting is kept');
 });
 
+/** A Zigbee sensor that sees people, as the stub reports it. */
+const seer = (stick, nativeId, name) => (occupied) =>
+  stick.report([
+    {
+      ...{ nativeId, name, kind: 'sensor', parent: null, reachable: true },
+      capabilities: { occupied: { type: 'boolean', access: 'r' } },
+      state: { occupied },
+    },
+  ]);
+
+test('a room switched off by hand stays off while its sensor loses and finds the one still in it', async (t) => {
+  const stick = stubDriver();
+  const { api, device, bridge, act } = await startApp(t, { extraDrivers: [stick] });
+  const sees = seer(stick, 's1', 'Hall sensor');
+  sees(false);
+  const [sensor, lamp] = [(await device('Hall sensor')).id, (await device('Ceiling')).id];
+  const presence = { on: true, from: null, to: null, offAfterMs: 300 };
+  const room = (await api('POST', '/groups', { name: 'Hall', deviceIds: [sensor, lamp], presence })).body;
+  const sent = () => bridge.puts.map((put) => put.body.on?.on);
+  sees(true);
+  await until(() => bridge.puts.length === 1);
+  await act({ group: room.id, set: { on: false } }); // out by hand, for a film
+  await until(async () => (await device('Ceiling')).state.on === false);
+  sees(false); // lying still: lost for longer than the room waits, but within a visit
+  await wait(500);
+  sees(true);
+  await wait(200);
+  assert.deepEqual(sent(), [true, false]);
+  // A room that waits longer than a visit has its person back within that wait, however long.
+  await api('PATCH', `/groups/${room.id}`, { presence: { ...presence, offAfterMs: 10 * 60_000 } });
+  sees(false);
+  const now = Date.now;
+  Date.now = () => now() + 6 * 60_000;
+  sees(true); // heard at once: only what it decides runs six minutes on
+  Date.now = now;
+  await wait(200);
+  assert.deepEqual(sent(), [true, false]);
+});
+
 test('a room that waits for the dark is switched on only in the dark, or where its sensor cannot tell', async (t) => {
   const stick = stubDriver();
   const { api, device, bridge } = await startApp(t, { extraDrivers: [stick] });

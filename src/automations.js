@@ -2,7 +2,7 @@ import { Cron } from 'croner';
 import { fail } from './color.js';
 import { switchedWithRoom } from './home.js';
 
-/** Someone seen again sooner than this never left: the room is not switched on a second time. */
+/** Someone seen again sooner than this, or than the room's wait, never left: the room is not switched on again. */
 const VISIT_MS = 5 * 60_000;
 /** A light level not sent anew since a light in the room went off may still be that light's, for this long. */
 const STALE_MS = 5 * 60_000;
@@ -76,7 +76,7 @@ export function createAutomations({ home, log, leftMs = LEFT_MS }) {
     if (!room?.presence) return;
     lit.set(sensor, on);
     // From the moment it is told to: someone may wave at it before every light has answered.
-    if (!on && room.deviceIds.some((id) => shining.has(id))) dim(sensor);
+    if (!on) dim(sensor);
     log.info({ room: room.name, on }, 'Presence switched a room');
     home
       .act([{ group: room.id, set: { on } }], `presence in ${room.name}`)
@@ -98,16 +98,18 @@ export function createAutomations({ home, log, leftMs = LEFT_MS }) {
   }
 
   /** Switches a sensor's room off once it has seen no one since `from` for as long as that room asks now: the
-   *  time may have been changed, or the sensor moved, while it counted. */
+   *  time may have been changed, or the sensor moved, while it counted. A room already dark is left alone: a
+   *  hand that put it out keeps it out for the rest of the visit. */
   function countdown(sensor, from) {
     waiting.delete(sensor);
-    const after = roomOf(sensor)?.presence?.offAfterMs;
+    const room = roomOf(sensor);
+    const after = room?.presence?.offAfterMs;
     if (typeof after === 'number') {
       const remaining = from + after - Date.now();
       if (remaining > 0) {
         const timer = setTimeout(() => countdown(sensor, from), remaining);
         waiting.set(sensor, { timer, from, due: from + after });
-      } else if (answers(sensor)) turn(sensor, false);
+      } else if (answers(sensor) && room.deviceIds.some((id) => shining.has(id))) turn(sensor, false);
     }
     tell(sensor);
   }
@@ -191,9 +193,9 @@ export function createAutomations({ home, log, leftMs = LEFT_MS }) {
       return countdown(id, Date.now());
     }
     tell(id);
-    const { on, from, to, darkBelowLx } = roomOf(id)?.presence ?? {};
+    const { on, from, to, darkBelowLx, offAfterMs } = roomOf(id)?.presence ?? {};
     // A sensor loses and finds a person within one visit, and a light switched off by hand stays off for it.
-    const sameVisit = lit.get(id) && Date.now() - (left.get(id) ?? 0) < VISIT_MS;
+    const sameVisit = lit.get(id) && Date.now() - (left.get(id) ?? 0) < Math.max(VISIT_MS, offAfterMs ?? 0);
     if (!on || !within(from, to) || sameVisit) return;
     // A room that waits for the dark is left alone while its sensor says it is light enough. One that says
     // nothing of its light holds nothing back, and nor does a level from before the room's lights went off:
