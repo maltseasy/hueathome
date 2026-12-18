@@ -55,11 +55,10 @@ export function createAutomations({ home, log, leftMs = LEFT_MS }) {
   }
 
   const roomOf = (device) => data.groups.find((group) => group.deviceIds.includes(device));
-  /** The room's presence sensor: one that sees people, not one that only measures (the air, say). */
+  /** The room's presence sensor: one that sees people, not one that only measures (the air, say). Of two, the
+   *  first as the devices are listed, the one the page and the app show for the room. */
   const sensorIn = (room) =>
-    room?.deviceIds.find((id) =>
-      data.devices.some((device) => device.id === id && device.capabilities.occupied),
-    );
+    data.devices.find((device) => device.capabilities.occupied && room?.deviceIds.includes(device.id))?.id;
 
   /** Whether the sensor is there to be asked: what a silent one saw last is old news. */
   const answers = (sensor) => home.snapshot().devices.some((d) => d.id === sensor && d.reachable);

@@ -424,14 +424,14 @@ test('a room switched off by hand stays off while its sensor loses and finds the
   assert.deepEqual(sent(), [true, false]);
 });
 
-test('a room is driven by its first sensor that sees people, not by a second one in it', async (t) => {
+test('a room is driven by the sensor the page shows for it, not by a second one in it', async (t) => {
   const stick = stubDriver();
   const { api, device, bridge } = await startApp(t, { extraDrivers: [stick] });
   const [sofa, door] = [seer(stick, 'a', 'Sofa sensor'), seer(stick, 'b', 'Door sensor')];
-  sofa(false);
+  sofa(false); // the first listed of the two: the one the page and the app show for the room
   door(false);
   const ids = await Promise.all(
-    ['Sofa sensor', 'Door sensor', 'Ceiling'].map(async (name) => (await device(name)).id),
+    ['Door sensor', 'Sofa sensor', 'Ceiling'].map(async (name) => (await device(name)).id),
   );
   const presence = { on: true, from: null, to: null, offAfterMs: 300 };
   await api('POST', '/groups', { name: 'Living', deviceIds: ids, presence });
