@@ -231,12 +231,15 @@ test('a timer to switch something off is dropped once that is off some other way
   await offIn({ group: room.id });
   await offIn({ device: ceiling }); // off already: it is for when it is next on
   await offIn({ group: 'all' });
-  await act({ device: desk, set: { on: false } });
-  assert.deepEqual(await waiting(), [room.id, ceiling, 'all'], 'the shelf is still on');
   const link = (status) => bridge.push({ id: 'zigbee-light-3', type: 'zigbee_connectivity', status });
   link('connectivity_issue');
   await until(async () => !(await device('Shelf')).reachable);
-  assert.deepEqual(await waiting(), [room.id, ceiling, 'all'], 'a light that is away is not off');
+  await act({ device: desk, set: { on: false } });
+  assert.deepEqual(
+    await waiting(),
+    [room.id, ceiling, 'all'],
+    'the shelf is away, not off: it may still be on',
+  );
   link('connected');
   await until(async () => (await device('Shelf')).reachable);
   await act({ device: shelf, set: { on: false } });

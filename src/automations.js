@@ -128,9 +128,16 @@ export function createAutomations({ home, log, leftMs = LEFT_MS }) {
   /** A light has been switched off. A timer that was to switch it off, or its room or all lights once the
    *  last of them is off, has nothing left to do: it was for what was on then, not what is switched on next. */
   function spend(light) {
+    // One that is not answering counts as it was last heard: it may still be on.
+    const on = new Set(
+      home
+        .snapshot()
+        .devices.filter((d) => d.state.on === true)
+        .map((d) => d.id),
+    );
     for (const timer of data.automations.filter(offTimer)) {
       const lights = targets(timer.actions[0]);
-      if (!lights.includes(light) || lights.some((id) => shining.has(id))) continue;
+      if (!lights.includes(light) || lights.some((id) => on.has(id))) continue;
       if (jobs.get(timer.id)?.isBusy()) continue; // the one that is ringing: it goes when it is done
       log.info({ automation: timer.name }, 'Dropped a timer whose lights are off');
       remove(timer.id);
