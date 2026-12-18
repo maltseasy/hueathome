@@ -318,6 +318,17 @@ struct HomeLayoutTests {
         #expect(off.level == 0 && off.levelText == "Off" && !off.isOn)
     }
 
+    @Test func aDragTowardsDimmerLeavesATileThatIsOffOffAndOneTowardsBrighterSwitchesItOn() {
+        let off = HomeLayout.tile(.light("a", on: false))
+        #expect(off.dragged(from: off.level, by: -20) == nil)
+        #expect(off.dragged(from: off.level, by: 0.4) == nil)
+        #expect(off.dragged(from: off.level, by: 12) == 12)
+        // One that is on goes no lower than 1 and no higher than 100.
+        let on = HomeLayout.tile(.light("a", brightness: 40))
+        #expect(on.dragged(from: on.level, by: -60) == 1)
+        #expect(on.dragged(from: on.level, by: 80) == 100)
+    }
+
     @Test func aLightThatCannotBeDimmedHasNoBarAndSaysOn() {
         let tile = HomeLayout.tile(.light("a", brightness: nil))
         #expect(!tile.dims && tile.levelText == "On")

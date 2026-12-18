@@ -126,7 +126,7 @@ struct GlowTile: View {
                 anchor = point.x
             }
             let travelled = (point.x - (anchor ?? point.x)) / tileWidth * 100
-            dim(to: min(100, max(1, Int((Double(dragFrom ?? 0) + Double(travelled)).rounded()))))
+            if let level = tile.dragged(from: dragFrom ?? 0, by: Double(travelled)) { dim(to: level) }
         case .ended(let dragged):
             dragFrom = nil
             anchor = nil

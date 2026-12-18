@@ -39,6 +39,14 @@ struct TileModel: Identifiable, Equatable {
     var levelText: String {
         away ? "" : level == 0 ? "Off" : lit.contains(where: \.state.tankEmpty) ? "Add water" : dims ? "\(level)%" : "On"
     }
+
+    /// The level a drag across it asks for, from the level it started at and how far it went, in hundredths of the
+    /// tile's width (`useDrag` in web/Tile.jsx). Nil while one that is off is dragged towards dimmer: it stays off.
+    func dragged(from start: Int, by travelled: Double) -> Int? {
+        let to = Int((Double(start) + travelled).rounded())
+        if !isOn && to < 1 { return nil }
+        return min(100, max(1, to))
+    }
 }
 
 /// A tile for each thing in a room: its sensors first, then its lights and humidifiers by name (`Tiles` in
