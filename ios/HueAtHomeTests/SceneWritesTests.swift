@@ -11,12 +11,12 @@ struct SceneWritesTests {
     }
 
     /// A store given a home with one light that answers ("a") and one that does not ("away").
-    private func rig() async -> Rig {
+    private func rig(gap: Duration = .milliseconds(1)) async -> Rig {
         let server = StubServer()
         let stream = ScriptedStream()
         let store = LiveStore(
             address: server.address, client: server.client, source: stream.source, retryDelay: .milliseconds(20),
-            gaps: CommandQueue.Gaps(device: .milliseconds(1), group: .milliseconds(1)))
+            gaps: CommandQueue.Gaps(device: gap, group: gap))
         store.start()
         await until("the stream opens") { stream.opened == 1 }
         stream.send(
@@ -35,6 +35,22 @@ struct SceneWritesTests {
         let worked = await rig.store.showScene("s1")
         #expect(worked && rig.store.toast == nil)
         #expect(rig.server.paths == ["POST /api/v1/scenes/s1/play"])
+    }
+
+    /// A light set a moment before: what still waits for it goes before the scene, never after it.
+    @Test func whatWaitsForALightIsSentBeforeASceneIsShownOrTried() async {
+        let rig = await rig(gap: .seconds(60))
+        rig.store.set(["on": false], on: .device("a"))
+        await until("the first is sent") { rig.server.requests.count == 1 }
+        rig.store.set(["on": true], on: .device("a"))
+        #expect(await rig.store.showScene("s1"))
+        rig.store.set(["on": false], on: .device("a"))
+        #expect(await rig.store.tryScene(.object(["lights": [], "brightness": 60])))
+        #expect(
+            rig.server.paths == [
+                "POST /api/v1/actions", "POST /api/v1/actions", "POST /api/v1/scenes/s1/play", "POST /api/v1/actions",
+                "POST /api/v1/scenes/try",
+            ])
     }
 
     @Test func aLightThatTookNoPartSaysSoButOneAlreadyAwayDoesNotSayItTwice() async {

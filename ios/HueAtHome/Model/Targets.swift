@@ -117,6 +117,16 @@ enum Targets {
         }
     }
 
+    /// Whether commands to the two reach a light in common: a room and one of its lights, the whole home and
+    /// anything in it, a lamp and its parts. On that light the one sent last wins.
+    static func share(_ a: TargetRef, _ b: TargetRef, in snapshot: Snapshot) -> Bool {
+        func lamps(_ ref: TargetRef) -> Set<String> {
+            let target = resolve(ref, in: snapshot)
+            return Set((target?.device.map { [$0] } ?? target?.members ?? []).map { $0.parent ?? $0.id })
+        }
+        return !lamps(a).isDisjoint(with: lamps(b))
+    }
+
     private static func resolveDevice(_ ref: TargetRef, in snapshot: Snapshot) -> ResolvedTarget? {
         guard let device = snapshot.devices.first(where: { $0.id == ref.id }) else { return nil }
         let parent = device.parent.flatMap { id in snapshot.devices.first { $0.id == id } }

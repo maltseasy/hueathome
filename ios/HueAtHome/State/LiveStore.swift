@@ -57,7 +57,8 @@ final class LiveStore {
         send: { [weak self] target, change in try await self?.send(change, to: target) },
         gaps: gaps,
         onError: { [weak self] error, target in self?.fail(error, of: target) },
-        onIdle: { [weak self] target in self?.release(target, after: HoldBook.echo) })
+        onIdle: { [weak self] target in self?.release(target, after: HoldBook.echo) },
+        overlaps: { [weak self] a, b in self?.snapshot.map { Targets.share(a, b, in: $0) } ?? false })
 
     init(
         address: ServerAddress, client: APIClient? = nil, source: EventSource? = nil,
@@ -182,6 +183,12 @@ final class LiveStore {
 
     func allOff() {
         set(["on": false], on: .all)
+    }
+
+    /// Sends now what still waits for any light, before a request that goes around the queue (a scene), which it
+    /// would otherwise undo when it lands after.
+    func sendWaiting() async {
+        await queue.flush { _ in true }
     }
 
     private func send(_ change: Change, to ref: TargetRef) async throws {

@@ -15,7 +15,8 @@ extension LiveStore {
     /// worked: a light that does not answer is no failure while it already reads as away, as on a tap on power.
     @discardableResult
     func showScene(_ id: String) async -> Bool {
-        acted(await answer("POST", "/scenes/\(id)/play", timeout: APIClient.slow))
+        await sendWaiting()
+        return acted(await answer("POST", "/scenes/\(id)/play", timeout: APIClient.slow))
     }
 
     /// Stops a scene whose colours move.
@@ -27,7 +28,8 @@ extension LiveStore {
     /// Shows lights as the builder holds them, unsaved: `{lights, brightness}`.
     @discardableResult
     func tryScene(_ trial: JSONValue) async -> Bool {
-        acted(await answer("POST", "/scenes/try", trial, timeout: APIClient.slow))
+        await sendWaiting()
+        return acted(await answer("POST", "/scenes/try", trial, timeout: APIClient.slow))
     }
 
     /// Has the scene writer make a look for each light of a room from some words and colours (`/scenes/draft`).
