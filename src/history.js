@@ -2,6 +2,8 @@ import { DatabaseSync } from 'node:sqlite';
 
 /** Steps closer together than this, from the same place, are one entry: a drag is one change. */
 const MERGE_MS = 3000;
+/** A step of a drag switches nothing off and starts no effect: a switch-off and the switch-on after it are two. */
+const step = (set) => set?.on !== false && set?.effect === undefined;
 
 /**
  * What happened to each device, kept for good in `history.db` (about 90 bytes an entry): each command and where it came from
@@ -22,8 +24,11 @@ export function createHistory({ dir }) {
     record(device, what, by, { set, error } = {}) {
       const at = Date.now();
       const before = last.get(device);
-      if (before?.what === what && before.by === by && at - before.at < MERGE_MS) {
-        const merged = { set: { ...JSON.parse(before.detail).set, ...set }, error };
+      const was = before && JSON.parse(before.detail);
+      // A failure is kept as it was, and apart from what came after it.
+      const steps = was && step(was.set) && step(set) && was.error === error;
+      if (steps && before.what === what && before.by === by && at - before.at < MERGE_MS) {
+        const merged = { set: { ...was.set, ...set }, error };
         update.run(at, JSON.stringify(merged), before.id);
       } else insert.run(at, device, what, by, JSON.stringify({ set, error }));
     },

@@ -50,13 +50,13 @@ const NEW = {
   mist: 3,
 };
 
-/** "Every day", "Weekdays", "Weekends" or "Mon, Thu". */
+/** "Every day", "Weekdays", "Weekends", "Mon, Thu" or "none". */
 function daysText(days = DAYS) {
   const set = DAYS.filter((day) => days.includes(day)).join();
   if (set === DAYS.join()) return 'Every day';
   if (set === 'mon,tue,wed,thu,fri') return 'Weekdays';
   if (set === 'sat,sun') return 'Weekends';
-  return set.split(',').map(titled).join(', ');
+  return set ? set.split(',').map(titled).join(', ') : 'none';
 }
 
 /** How many days from today a moment is: 0 today, 1 tomorrow. */

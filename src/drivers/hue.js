@@ -70,14 +70,25 @@ export function hueDriver({ config, save, log }) {
     changed();
   }
 
-  /** One light as a device: its owner's name, its Zigbee address, what it can do and what it shows. */
-  function sighting(light) {
+  /** The Zigbee radio a light is on: its owner's. */
+  function radio(light) {
     const owner = resources.get(light.owner?.rid) ?? {};
     const link = resources.get(
       owner.services?.find((service) => service.rtype === 'zigbee_connectivity')?.rid,
     );
     // Some firmware adds the endpoint to the address ("...:77-0b"), which is no part of it.
     const mac = String(link?.mac_address).replace(/-.*$/, '').replaceAll(':', '').toLowerCase();
+    return { owner, link, mac };
+  }
+
+  /** One light as a device: its owner's name, its Zigbee address, what it can do and what it shows. */
+  function sighting(light) {
+    const { owner, link, mac } = radio(light);
+    const known = /^[0-9a-f]{16}$/.test(mac);
+    // A fixture with more lights than one (up and down, spots) has one radio for them all: its address
+    // would make them one device, so each is known by its own id and name only.
+    const lights = [...resources.values()].filter((each) => each.type === 'light' && radio(each).mac === mac);
+    const shared = known && lights.length > 1;
     const capabilities = { on: { type: 'boolean' } };
     const state = { on: light.on?.on === true };
     const white = light.color_temperature;
@@ -105,8 +116,8 @@ export function hueDriver({ config, save, log }) {
     }
     return {
       nativeId: light.id,
-      address: /^[0-9a-f]{16}$/.test(mac) ? `zigbee:${mac}` : null,
-      name: owner.metadata?.name ?? light.metadata?.name ?? 'Light',
+      address: known && !shared ? `zigbee:${mac}` : null,
+      name: (shared && light.metadata?.name) || owner.metadata?.name || light.metadata?.name || 'Light',
       kind: light.dimming ? 'light' : 'plug',
       model: [owner.product_data?.product_name, owner.product_data?.model_id].filter(Boolean).join(' · '),
       parent: null,
@@ -118,10 +129,15 @@ export function hueDriver({ config, save, log }) {
 
   async function load() {
     const { data } = await call('/clip/v2/resource');
+    // A light the bridge lists no longer (deleted in the Hue app) is not answering here either. It is said
+    // first: a light paired again under a new id, on the same radio, then takes its device over.
+    const gone = [...resources.values()]
+      .filter((each) => each.type === 'light' && !data.some((resource) => resource.id === each.id))
+      .map((light) => ({ ...sighting(light), reachable: false }));
     resources.clear();
     for (const resource of data) resources.set(resource.id, resource);
     setReachable(true);
-    report(data.filter((resource) => resource.type === 'light').map(sighting));
+    report([...gone, ...data.filter((resource) => resource.type === 'light').map(sighting)]);
   }
 
   /** The bridge sends the fields that changed: they are folded in, and the lights they alter are reported. */
@@ -172,7 +188,11 @@ export function hueDriver({ config, save, log }) {
       let presented;
       const bridge = { ip };
       const dispatcher = verified(null, (name) => (presented = name));
-      const { bridgeid: bridgeId } = await call('/api/config', { bridge, dispatcher });
+      const { bridgeid: bridgeId } = await call('/api/config', { bridge, dispatcher }).catch((err) => {
+        if (err.statusCode) throw err;
+        const message = 'No Hue bridge answered there. Check the address, and that the bridge has power.';
+        throw fail(502, 'device_unreachable', message);
+      });
       if (!bridgeId || presented?.toLowerCase() !== bridgeId.toLowerCase()) {
         throw fail(502, 'device_refused', 'That address did not prove it is a Hue bridge.');
       }
@@ -238,6 +258,7 @@ export function hueDriver({ config, save, log }) {
     /** Deletes the light on the bridge, unless the bridge is away or has already lost it. */
     async remove(nativeId) {
       const owner = reachable && resources.get(nativeId)?.owner?.rid;
+      resources.delete(nativeId); // so the bridge's deletion is not taken for a light gone away
       if (owner) await call(`/clip/v2/resource/device/${owner}`, { method: 'DELETE' });
     },
     status() {

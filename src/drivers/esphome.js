@@ -74,9 +74,10 @@ export function esphomeDriver({ config, save, log, pingMs = PING_MS }) {
         }
       });
     on('ping', ({ title }) => (link.title = title ?? link.title));
-    // The first event for a light carries its name; later ones only what changed.
+    // The first event for a light carries its name; later ones only what changed. One taken out stays out.
     on('state', (entity) => {
-      if (!entity.id?.startsWith('light/')) return;
+      const removed = boards.find((board) => board.host === host)?.removed ?? [];
+      if (!entity.id?.startsWith('light/') || removed.includes(entity.id)) return;
       link.lights.set(entity.id, { ...link.lights.get(entity.id), ...entity });
       report(sightings(host, link));
     });
@@ -125,7 +126,10 @@ export function esphomeDriver({ config, save, log, pingMs = PING_MS }) {
           'No ESPHome board answered there. It needs power, Wi-Fi and "web_server:" in its YAML.';
         throw fail(502, 'device_unreachable', message);
       }
-      if (!boards.some((board) => board.host === name)) boards.push({ host: name });
+      const board = boards.find((each) => each.host === name);
+      if (board)
+        delete board.removed; // added again: with every light it has
+      else boards.push({ host: name });
       await save();
       log.info({ board: name }, 'Added an ESPHome board');
       listen(name);
@@ -137,13 +141,18 @@ export function esphomeDriver({ config, save, log, pingMs = PING_MS }) {
     name: 'ESPHome',
     actions,
     set,
-    /** Taking a light out forgets its board. */
+    /** Taking a light out keeps it out; taking out a board's last light forgets the board. */
     remove(nativeId) {
-      const host = nativeId.split('/')[0];
-      links.get(host)?.stream.close();
-      links.delete(host);
-      const at = boards.findIndex((board) => board.host === host);
-      if (at >= 0) boards.splice(at, 1);
+      const [host, ...entity] = nativeId.split('/');
+      const link = links.get(host);
+      const board = boards.find((each) => each.host === host);
+      link?.lights.delete(entity.join('/'));
+      if (link?.lights.size && board) (board.removed ??= []).push(entity.join('/'));
+      else {
+        link?.stream.close();
+        links.delete(host);
+        if (board) boards.splice(boards.indexOf(board), 1);
+      }
       return save();
     },
     status() {

@@ -173,6 +173,79 @@ test('a bridge that goes away is shown as unreachable, and found again when it i
   assert.equal((await device('Desk lamp')).reachable, true);
 });
 
+test('two lights of one Hue fixture, on one Zigbee radio, are two devices, each sent its own commands', async (t) => {
+  const mac = '00:17:88:01:00:00:00:09-0b';
+  const lights = [
+    { id: 'light-1', name: 'Desk lamp', mac: '00:17:88:01:00:00:00:01-0b', on: true, brightness: 50 },
+    { id: 'light-2', name: 'Ceiling', mac: '00:17:88:01:00:00:00:02-0b', on: false, brightness: 80 },
+    { id: 'up', name: 'Floor lamp up', mac, on: true, brightness: 40 },
+    { id: 'down', name: 'Floor lamp down', mac, on: true, brightness: 90 },
+  ];
+  const { act, device, bridge, state } = await startApp(t, { lights });
+  assert.equal((await state()).devices.length, 4);
+  const [up, down] = [await device('Floor lamp up'), await device('Floor lamp down')];
+  assert.deepEqual([up.state.brightness, down.state.brightness], [40, 90]);
+  await act({ device: up.id, set: { brightness: 10 } });
+  await act({ device: down.id, set: { brightness: 20 } });
+  assert.deepEqual(
+    bridge.puts.map((put) => [put.id, put.body.dimming.brightness]),
+    [
+      ['up', 10],
+      ['down', 20],
+    ],
+  );
+});
+
+test('a light taken off the bridge with the Hue app is not answering, and one paired again is the same light', async (t) => {
+  const { act, device, bridge, state } = await startApp(t);
+  bridge.remove('light-2');
+  await until(async () => !(await device('Ceiling')).reachable);
+  assert.equal((await device('Shelf')).reachable, true);
+  // Reset and paired again, the desk lamp is a new light to the bridge on the same radio: one read sees both.
+  const lamp = await device('Desk lamp');
+  const mac = '00:17:88:01:00:00:00:01-0b';
+  bridge.add([{ id: 'light-9', name: 'Desk lamp', mac, on: false, brightness: 50 }]);
+  bridge.remove('light-1');
+  await until(async () => (await device('Desk lamp')).state.on === false);
+  assert.equal((await state()).devices.length, 3);
+  assert.equal((await device('Desk lamp')).reachable, true);
+  await act({ device: lamp.id, set: { on: true } });
+  assert.deepEqual(
+    bridge.puts.map((put) => put.id),
+    ['light-9'],
+  );
+});
+
+test('a light removed here does not come back when the bridge says it has gone', async (t) => {
+  const { api, device, bridge, state } = await startApp(t);
+  assert.equal((await api('DELETE', `/devices/${(await device('Desk lamp')).id}`)).status, 204);
+  const reads = bridge.keys.length;
+  bridge.remove('light-1'); // the bridge's word that it deleted it
+  await until(() => bridge.keys.length > reads);
+  await wait(100);
+  assert.deepEqual(
+    (await state()).devices.map((each) => each.name),
+    ['Ceiling', 'Shelf'],
+  );
+});
+
+test('pairing at an address where no bridge answers says so', async (t) => {
+  const { api, state, bridge } = await startApp(t);
+  await bridge.close();
+  await until(async () => (await state()).integrations[0].status === 'unreachable');
+  const { status, body } = await api('POST', '/integrations/hue/pair', { ip: '127.0.0.1:9' });
+  assert.deepEqual(
+    [status, body.error],
+    [
+      502,
+      {
+        code: 'device_unreachable',
+        message: 'No Hue bridge answered there. Check the address, and that the bridge has power.',
+      },
+    ],
+  );
+});
+
 test('a page on another site cannot drive the lights', async (t) => {
   const { api, device } = await startApp(t);
   const body = { actions: [{ device: (await device('Desk lamp')).id, set: { on: false } }] };
@@ -285,6 +358,9 @@ test('a daily automation is due at its time on its days, and not while it is swi
   });
   assert.equal(due, 'Mon 06:30');
   assert.equal((await api('PATCH', `/automations/${wake.id}`, { enabled: false })).body.nextRunAt, null);
+  // One with no days would run on none of them: it is refused.
+  const none = await api('POST', '/automations', { ...body, when: { time: '06:30', days: [] } });
+  assert.equal(none.status, 400);
 });
 
 test('a room follows its presence sensor: on when someone comes, off only after no one for a while', async (t) => {
@@ -629,6 +705,28 @@ test('the history keeps each command with who sent it, a drag as one, and a chan
   const { results } = (await act({ device: shelf, set: { on: true } })).body;
   assert.equal(results[0].ok, true);
   assert.equal((await of(shelf))[0].error, 'Shelf was not answering');
+});
+
+test('the history keeps a switch-off apart from the switch-on after it, and a failure apart from what follows', async (t) => {
+  const { act, api, device, bridge } = await startApp(t);
+  const lamp = (await device('Desk lamp')).id;
+  await act({ device: lamp, set: { on: false } });
+  await act({ device: lamp, set: { on: true, brightness: 10 } }); // a drag from off: on, then dimmed
+  await act({ device: lamp, set: { brightness: 15 } });
+  bridge.lost = 'light-1';
+  await act({ device: lamp, set: { brightness: 20 } });
+  bridge.lost = null;
+  await act({ device: lamp, set: { brightness: 30 } });
+  const rows = (await api('GET', `/history?device=${lamp}`)).body.history;
+  assert.deepEqual(
+    rows.map(({ set, error }) => [set, error]),
+    [
+      [{ brightness: 30 }, undefined],
+      [{ brightness: 20 }, 'The Hue bridge cannot reach this light. Check that it has power.'],
+      [{ on: true, brightness: 15 }, undefined],
+      [{ on: false }, undefined],
+    ],
+  );
 });
 
 test('a timer whose time has passed can be switched off, but not on or saved again', async (t) => {
