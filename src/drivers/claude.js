@@ -60,8 +60,9 @@ export function claudeDriver({ config, save, log }) {
 
   /** An SDK error as one a person can act on. The key is never in what is logged. */
   function explained(err, inUse = true) {
-    // A sign-in made with `ant auth login` that is turned down is renewed first; one that cannot be is this.
-    const signIn = err?.name === 'WorkloadIdentityError' && !(err.statusCode >= 500);
+    // A sign-in made with `ant auth login` that is turned down is renewed first; one that cannot be is this:
+    // nothing to renew it by (no status), or a renewal turned down. A busy or failing renewal is no refusal.
+    const signIn = err?.name === 'WorkloadIdentityError' && [null, 400, 401, 403].includes(err.statusCode);
     const { AuthenticationError, PermissionDeniedError } = Anthropic;
     if (signIn || err instanceof AuthenticationError || err instanceof PermissionDeniedError) {
       if (inUse) refused = true; // whatever it was: a saved key, one in the environment, a sign-in
