@@ -86,8 +86,9 @@ Siri and Shortcuts are App Intents in `ios/HueAtHome/Intents` (in the app, no ex
 - **Zigbee is Zigbee2MQTT's**: the stick, the network and its key, pairing and what every model can do.
   `zigbee.js` only turns the general things it lists (`exposes`: a light, a switch, occupancy, illuminance,
   and any other number a device only measures, as a reading with Zigbee2MQTT's name and label) into
-  capabilities, and a device stays known by its hardware address. A device that needs something of its own
-  gets it in Zigbee2MQTT, never in this code.
+  capabilities, and a device stays known by its hardware address. One that is no light or switch and measures
+  something (a thermometer) is a sensor. A device that needs something of its own gets it in Zigbee2MQTT,
+  never in this code.
 - **A humidifier** (`kind: 'humidifier'`, from `dreo.js`) sits in a room but is no light: a room's power, "All
   lights" and presence never switch it. It takes `mode`, `targetHumidity` (the target of the mode it is in)
   and `mist` (Manual only), and reports `humidity` and `tankEmpty`.
@@ -125,7 +126,8 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   not while the sensor's light is at or over `darkBelowLx` (no light reading, no limit, or a reading from before
   the room's lights went off holds nothing back). A rule written without `darkBelowLx` keeps the room's; `null`
   takes it away.
-  A sensor that only measures (an Aranet4) leads with its main reading (light, else CO₂) and holds no rule.
+  A sensor that only measures (an Aranet4, a Zigbee thermometer) leads with its main reading (light, else CO₂,
+  else temperature, else humidity) and holds no rule.
 - **The page suits a phone and a laptop alike**, and is one thing on both: Home has a tile for the whole home
   (every light's power, level and colours; under it the whole home's scenes), then a block per room, collapsed:
   one tile (`Tile.jsx`) for the room, and under it a line for each sensor and humidifier with what it says. The

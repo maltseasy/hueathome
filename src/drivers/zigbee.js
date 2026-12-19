@@ -17,8 +17,9 @@ const NO_BRIDGE =
   'Zigbee2MQTT is not running. Check that the Zigbee stick is plugged into this Mac; it is started again ' +
   'every 10 seconds.';
 const JOINING =
-  'Reset the bulb so it starts pairing and keep it near the stick. A Third Reality bulb: switch it off and on ' +
-  '5 times, about a second apart, and leave it on; it flashes colours, then turns white.';
+  'Start pairing on the device, as its leaflet says (a sensor: mostly by holding its button), and keep it near ' +
+  'the stick. A Third Reality bulb: switch it off and on 5 times, about a second apart, and leave it on; it ' +
+  'flashes colours, then turns white.';
 
 /**
  * Zigbee devices through Zigbee2MQTT, which owns the stick, the network and what every model can do.
@@ -77,10 +78,12 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     for (const { type, name, label, unit, access } of exposes)
       if (type === 'numeric' && !(access & 2) && !capabilities[name] && name !== 'linkquality')
         capabilities[name] = { type: 'number', ...(unit && { unit }), label, access: 'r' };
-    // A presence sensor is a sensor, also one with a night light of its own.
-    const kind = capabilities.occupied
-      ? 'sensor'
-      : ({ light: 'light', switch: 'plug' }[main?.type] ?? 'other');
+    // A presence sensor is a sensor, also one with a night light of its own; so is what only measures.
+    const measures = Object.values(capabilities).some(({ access }) => access === 'r');
+    const kind =
+      capabilities.occupied || (!main && measures)
+        ? 'sensor'
+        : ({ light: 'light', switch: 'plug' }[main?.type] ?? 'other');
     const name = definition?.description ?? model ?? 'Zigbee device';
     const known = devices.get(id);
     const device =

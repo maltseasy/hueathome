@@ -215,6 +215,15 @@ test('the presence sensor reports whether someone is there, beside its night lig
   assert.equal(seen.capabilities.linkquality, undefined);
 });
 
+test('what only measures is a sensor too: a thermometer is no light, and a room never switches it', async (t) => {
+  const { client, seen } = await started(t, '3RTHS24BZ');
+  assert.deepEqual([seen.kind, seen.capabilities.on], ['sensor', undefined]);
+  const warmth = { type: 'number', unit: '°C', label: 'Temperature', access: 'r' };
+  assert.deepEqual(seen.capabilities.temperature, warmth);
+  client.say(BULB, { temperature: 21.4, humidity: 48, battery: 100 });
+  assert.deepEqual([seen.state.temperature, seen.state.humidity], [21.4, 48]);
+});
+
 test('joining and removing are requests to Zigbee2MQTT, and what it says that cannot be read ends nothing', async (t) => {
   const { client, driver, seen } = await started(t);
   await driver.actions.join();

@@ -53,8 +53,11 @@ export function readings({ capabilities }, state) {
     }));
 }
 
-/** The reading a sensor is charted by, and named by when it sees no one: its light, its CO₂, or its first. */
-const MAIN = ['illuminance', 'co2'];
+/**
+ * The reading a sensor is charted by, and named by when it sees no one: its light, its CO₂, how warm or how
+ * damp it is, or its first (a thermometer may list its battery first).
+ */
+const MAIN = ['illuminance', 'co2', 'temperature', 'humidity'];
 export function mainKey({ capabilities }) {
   const keys = Object.keys(capabilities).filter(
     (key) => capabilities[key].type === 'number' && capabilities[key].access === 'r',
