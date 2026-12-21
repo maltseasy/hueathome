@@ -22,7 +22,9 @@ const Change = z
     transitionMs: z.int().min(0).max(3_600_000),
   })
   .partial();
-const target = (key) => z.strictObject({ [key]: z.string(), set: Change });
+/** A step: what it reaches and what it sets. With `toggle` it switches that off instead where any of it is on. */
+const target = (key) =>
+  z.strictObject({ [key]: z.string(), set: Change, toggle: z.literal(true).optional() });
 const Actions = z
   .array(z.union([target('device'), target('group')]))
   .min(1)
@@ -51,6 +53,7 @@ const When = z.union([
   z.strictObject({ at: z.iso.datetime() }),
   z.strictObject({ inMs: z.int().min(1000).max(2_592_000_000) }),
   z.strictObject({ location: z.enum(['leave', 'arrive']) }), // when the owner's phone says so
+  z.strictObject({ button: z.string(), press: z.string().min(1).max(40) }), // when that button is pressed so
 ]);
 /** What a phone reports as it crosses the edge of home: which way, and when that was. */
 const Located = z.strictObject({

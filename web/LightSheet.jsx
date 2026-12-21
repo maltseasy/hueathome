@@ -31,6 +31,7 @@ import {
   clock,
   count,
   duration,
+  isButton,
   isLight,
   isLit,
   isPresence,
@@ -38,11 +39,12 @@ import {
   setter,
   timedIds,
 } from './api.js';
+import { Presses } from './Automations.jsx';
 import { Choice, Confirm, Level, Sheet, useHeld, useThrottledSend, useTop } from './controls.jsx';
 import { HumidifierControls, MODES } from './Humidifier.jsx';
 import { cx, tint } from './look.jsx';
 import { SceneBody, Scenes } from './Scenes.jsx';
-import { Presence, SensorLive } from './Sensor.jsx';
+import { headline, Presence, SensorLive } from './Sensor.jsx';
 import './sheet.scss';
 import { Tiles } from './Tile.jsx';
 
@@ -622,6 +624,7 @@ function RoomSettings({ snap, room }) {
 function Body({ snap, target, it, open }) {
   const past = usePast(target.device ? it : null);
   const sensor = it.kind === 'sensor';
+  const button = sensor && isButton(it);
   const humidifier = it.kind === 'humidifier';
   const room = snap.groups.find(({ id, deviceIds }) => id === it.id || deviceIds.includes(it.id));
   const inside = snap.devices.filter((device) => room?.deviceIds.includes(device.id));
@@ -675,7 +678,7 @@ function Body({ snap, target, it, open }) {
             armedLabel={alsoDeletes(snap.automations, [it.id, ...it.parts.map((part) => part.id)])}
             onConfirm={() => call('DELETE', `/devices/${it.id}`)}
           >
-            Remove this {sensor ? 'sensor' : 'light'}
+            Remove this {button ? 'button' : sensor ? 'sensor' : 'light'}
           </Confirm>
         </section>
       )}
@@ -706,7 +709,18 @@ function Body({ snap, target, it, open }) {
   const main = (
     <>
       {!it.reachable && target.device && <Silent device={it} past={past} />}
-      {sensor ? (
+      {button ? (
+        // A button measures nothing to chart: it says its battery, and what each press of it runs.
+        <>
+          <section className="now">
+            <p className="seen">{headline(it)}</p>
+          </section>
+          <section>
+            <h3 className="label">When it is pressed</h3>
+            <Presses snap={snap} button={it} />
+          </section>
+        </>
+      ) : sensor ? (
         <SensorLive
           sensor={it}
           offAfterMs={lit && room.presence?.offAfterMs}
@@ -758,7 +772,7 @@ function Body({ snap, target, it, open }) {
       {/* A room with nothing in it yet opens on Details, where it is filled: there is nothing to control. */}
       <Tabs defaultSelectedIndex={target.group && tops.length === 0 ? 1 : 0}>
         <TabList aria-label={it.name}>
-          <Tab>{sensor ? 'Readings' : 'Controls'}</Tab>
+          <Tab>{button ? 'Presses' : sensor ? 'Readings' : 'Controls'}</Tab>
           <Tab>Details</Tab>
         </TabList>
         <TabPanels>

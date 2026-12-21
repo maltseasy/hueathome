@@ -78,7 +78,17 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     for (const { type, name, label, unit, access } of exposes)
       if (type === 'numeric' && !(access & 2) && !capabilities[name] && name !== 'linkquality')
         capabilities[name] = { type: 'number', ...(unit && { unit }), label, access: 'r' };
-    // A presence sensor is a sensor, also one with a night light of its own; so is what only measures.
+    // What is pressed and measures nothing but itself (its battery, its voltage: what Zigbee2MQTT calls
+    // diagnostic) is a button: its presses as Zigbee2MQTT names them, less the end of a hold. Each is an
+    // event, sent on as it happens and never a state.
+    const action = exposes.find((each) => each.name === 'action' && each.type === 'enum');
+    const values = action?.values.filter((each) => !/release$/.test(each)) ?? [];
+    const watches = exposes.some(
+      ({ type, access, category }) => type !== 'enum' && !(access & 2) && category !== 'diagnostic',
+    );
+    if (!main && !watches && values.length > 0) capabilities.press = { type: 'event', values, access: 'r' };
+    // A presence sensor is a sensor, also one with a night light of its own; so is what only measures, and
+    // a button.
     const measures = Object.values(capabilities).some(({ access }) => access === 'r');
     const kind =
       capabilities.occupied || (!main && measures)
@@ -124,7 +134,7 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     }
   }
 
-  function tell(id) {
+  function tell(id, pressed) {
     const device = devices.get(id);
     const { values, capabilities } = device;
     const state = {};
@@ -155,7 +165,8 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     const address = `zigbee:${id.replace(/^0x/, '').toLowerCase()}`;
     const { name, kind, model } = device;
     const reachable = !device.away;
-    report([{ nativeId: id, address, name, kind, model, parent: null, reachable, capabilities, state }]);
+    const seen = { nativeId: id, address, name, kind, model, parent: null, reachable, capabilities, state };
+    report([pressed ? { ...seen, pressed } : seen]);
   }
 
   /** A device's own topic: all Zigbee2MQTT knows of it, sent after a command to it and whenever it reports. */
@@ -192,19 +203,25 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     }
   }
 
-  function onMessage(topic, payload) {
+  function onMessage(topic, payload, packet) {
     try {
       const body = JSON.parse(payload); // a topic that is cleared says nothing, and is skipped by the throw
       const name = topic.slice(BASE.length + 1);
       if (name.startsWith('bridge/')) return bridge(name.slice('bridge/'.length), body);
       let [id, device] = named(name);
-      if (device) said(device, body);
-      else {
+      let pressed;
+      if (device) {
+        const { action, ...rest } = body;
+        said(device, rest);
+        // A press is news only as it happens. The broker keeps each device's last message and sends it again
+        // to whoever starts listening: a press in that one was made before, and must not be done again.
+        if (!packet?.retain && device.capabilities.press?.values.includes(action)) pressed = action;
+      } else {
         [id, device] = named(name.replace(/\/availability$/, ''));
         if (!device) return;
         device.away = body.state !== 'online';
       }
-      tell(id);
+      tell(id, pressed);
     } catch (err) {
       // A throw here would end the server.
       log.debug({ topic, error: err.message }, 'Zigbee2MQTT message not understood');

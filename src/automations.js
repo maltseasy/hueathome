@@ -23,8 +23,9 @@ const within = (from, to, at = clock()) =>
   !from || !to || (from <= to ? from <= at && at < to : at >= from || at < to);
 
 /**
- * Runs what happens by itself: automations at a wall time on some days or once, or when the owner leaves home
- * or comes back (their phone says so), and rooms that follow the presence sensor in them.
+ * Runs what happens by itself: automations at a wall time on some days or once, when the owner leaves home or
+ * comes back (their phone says so), or when a button is pressed, and rooms that follow the presence sensor in
+ * them.
  */
 export function createAutomations({ home, log, leftMs = LEFT_MS }) {
   const { data } = home;
@@ -168,8 +169,9 @@ export function createAutomations({ home, log, leftMs = LEFT_MS }) {
   /** Something changed. A sensor that sees someone, or no one any more, switches the room it is in. */
   function sensed({ type, id, value }) {
     if (telling) return;
-    // A room or light that was removed takes the automations that used it along.
-    const uses = ({ actions }) => actions.some((action) => (action.device ?? action.group) === id);
+    // A room or light that was removed takes the automations that used it along, and a button its presses'.
+    const uses = ({ when, actions }) =>
+      when.button === id || actions.some((action) => (action.device ?? action.group) === id);
     if (value === null && type !== 'automations')
       for (const automation of data.automations.filter(uses)) remove(automation.id);
     if (type === 'groups') {
@@ -254,6 +256,12 @@ export function createAutomations({ home, log, leftMs = LEFT_MS }) {
     return { ran, ignored };
   }
 
+  /** A button was pressed: what waits for that press of it runs, each time. */
+  const pressed = ({ device, press }) =>
+    data.automations
+      .filter(({ enabled, when }) => enabled && when.button === device && when.press === press)
+      .forEach(run);
+
   /** The automations that wait for the owner to leave home or come back. */
   const waitFor = (event) => data.automations.filter((each) => each.enabled && each.when.location === event);
 
@@ -292,6 +300,9 @@ export function createAutomations({ home, log, leftMs = LEFT_MS }) {
     const then = when?.inMs
       ? { at: new Date(Date.now() + when.inMs).toISOString() }
       : (when ?? automation.when);
+    const presses = when?.button && home.find('devices', when.button).capabilities.press?.values;
+    if (when?.button && !presses?.includes(when.press))
+      throw fail(400, 'bad_request', 'That button has no such press.');
     // One whose time has passed would never ring: switching it off is all there is still to do with it.
     if (then.at && Date.parse(then.at) <= Date.now() && patch.enabled !== false)
       throw fail(409, 'conflict', 'That timer’s time has passed. Set a new time.');
@@ -314,6 +325,7 @@ export function createAutomations({ home, log, leftMs = LEFT_MS }) {
    *  what a leaving home switches off whose wait ended then; one still waiting runs at its time. */
   function start() {
     home.events.on('change', sensed);
+    home.events.on('press', pressed);
     const due = Date.parse(data.leaving); // NaN: none
     leave(due > Date.now() ? due : null);
     // Not at once: until its lights first answer, no connection knows them.
@@ -336,6 +348,7 @@ export function createAutomations({ home, log, leftMs = LEFT_MS }) {
 
   function stop() {
     home.events.off('change', sensed);
+    home.events.off('press', pressed);
     jobs.forEach((job) => job.stop());
     waiting.forEach(({ timer }) => clearTimeout(timer));
     clearTimeout(leaving);

@@ -1,6 +1,6 @@
 // The server on fakes, with rooms, on port 8788 (PORT): a Hue bridge, the Govee floor lamp, a Zigbee
-// presence sensor that sees someone (EMPTY=1: no one, so its room counts down to switching off) and a Dreo
-// humidifier (DRY=1: its tank is empty). What the iPhone app's UI tests run against, and a way to look at the
+// presence sensor that sees someone (EMPTY=1: no one, so its room counts down to switching off), a Zigbee
+// button whose one press switches its room, and a Dreo humidifier (DRY=1: its tank is empty). What the iPhone app's UI tests run against, and a way to look at the
 // page without touching a real light.
 import { fail, hexToXy } from '../src/color.js';
 import { CAPABILITIES as HUMIDIFIER } from '../src/drivers/dreo.js';
@@ -29,7 +29,14 @@ const lights = [
 ];
 const rooms = {
   Office: ['Ceiling', 'Desk lamp', 'Shelf strip', 'Floor lamp'],
-  Bedroom: ['Bedside left', 'Bedside right', 'Reading light', 'Bedroom sensor', 'Bedroom humidifier'],
+  Bedroom: [
+    'Bedside left',
+    'Bedside right',
+    'Reading light',
+    'Bedroom sensor',
+    'Bedroom humidifier',
+    'Bedside button',
+  ],
   Kitchen: ['Pendant'],
   Hallway: ['Hallway', 'Landing'],
   Garage: [],
@@ -56,12 +63,27 @@ const sensor = {
   // server sees: it is what gives the sensor its "since" and its room something to switch on.
   state: { on: false, brightness: 30, color: '#ffb141', occupied: false, illuminance: 12, temperature: 20.4 },
 };
+// A button as zigbee.js reports one: it says its battery, and would say each press as it is made.
+const button = {
+  nativeId: '0x00000000000000b1',
+  address: 'zigbee:00000000000000b1',
+  name: 'Bedside button',
+  model: 'Smart button',
+  kind: 'sensor',
+  parent: null,
+  reachable: true,
+  capabilities: {
+    battery: { type: 'number', unit: '%', label: 'Battery', access: 'r' },
+    press: { type: 'event', values: ['single', 'double', 'hold'], access: 'r' },
+  },
+  state: { battery: 100 },
+};
 const zigbee = stubDriver();
 zigbee.name = 'Zigbee';
 zigbee.actions = { join() {} };
 zigbee.status = () => ({ status: 'ok', message: null, actions: [{ name: 'join', label: 'Add a device' }] });
 // What it says is a copy: the server keeps what it was told, and a change must differ from the last thing said.
-const say = () => zigbee.report([{ ...sensor, state: { ...sensor.state } }]);
+const say = () => zigbee.report([{ ...sensor, state: { ...sensor.state } }, button]);
 zigbee.set = async (nativeId, change) => {
   Object.assign(sensor.state, change);
   say();
@@ -162,6 +184,11 @@ await api('POST', '/automations', {
   name: 'Bedroom off at night',
   when: { time: '23:30' },
   actions: [{ group: ids.Bedroom, set: { on: false } }],
+});
+await api('POST', '/automations', {
+  name: 'Bedroom on and off',
+  when: { button: devices.find((each) => each.name === 'Bedside button').id, press: 'single' },
+  actions: [{ group: ids.Bedroom, set: { on: true }, toggle: true }],
 });
 await api('POST', '/automations', {
   name: 'Leaving home',

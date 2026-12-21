@@ -1016,3 +1016,31 @@ for (const [down, when] of [
     const lit = async () => (await second.state()).devices.filter((each) => each.state.on === true);
     await until(async () => (await lit()).length === 0);
   });
+
+test('a button press runs what waits for it, and "on and off" goes by what is on', async (t) => {
+  const zigbee = stubDriver();
+  const { api, state, act, device } = await startApp(t, { extraDrivers: [zigbee] });
+  const press = { type: 'event', values: ['single', 'double'], access: 'r' };
+  const seen = { nativeId: '0x01', address: 'zigbee:01', name: 'Button', kind: 'sensor', parent: null };
+  const button = { ...seen, reachable: true, capabilities: { press }, state: {} };
+  zigbee.report([button]);
+  const { id } = await device('Button');
+  await act({ group: 'all', set: { on: false } });
+  const lit = async () => (await state()).devices.filter((each) => each.state.on === true).length;
+  const actions = [{ group: 'all', set: { on: true }, toggle: true }];
+  const waits = (name) => ({ name: 'All on and off', when: { button: id, press: name }, actions });
+  assert.equal((await api('POST', '/automations', waits('single'))).status, 201);
+  assert.equal((await api('POST', '/automations', waits('triple'))).status, 400); // no press of this button
+  zigbee.report([{ ...button, pressed: 'single' }]);
+  await until(async () => (await lit()) === 3);
+  zigbee.report([button]); // it only says it is there: no press
+  zigbee.report([{ ...button, pressed: 'double' }]); // nothing waits for this one
+  await wait(100);
+  assert.equal(await lit(), 3);
+  zigbee.report([{ ...button, pressed: 'single' }]);
+  await until(async () => (await lit()) === 0);
+  assert.ok((await state()).automations[0].lastRunAt);
+  // A button that is removed takes what its presses ran along.
+  assert.equal((await api('DELETE', `/devices/${id}`)).status, 204);
+  assert.deepEqual((await state()).automations, []);
+});

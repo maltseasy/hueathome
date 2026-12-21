@@ -1,7 +1,7 @@
-import { Humidity, Pedestrian, Sensor } from '@carbon/icons-react';
+import { Humidity, Pedestrian, RadioButtonChecked, Sensor } from '@carbon/icons-react';
 import { useDrag, useMergedRef, useThrottledCallback } from '@mantine/hooks';
 import { useRef } from 'react';
-import { act, average, byName, clock, isLight, isLit, isPresence, offTimers } from './api.js';
+import { act, average, byName, clock, isButton, isLight, isLit, isPresence, offTimers } from './api.js';
 import { Power, useHeld } from './controls.jsx';
 import { doing } from './Humidifier.jsx';
 import { cx, glow } from './look.jsx';
@@ -104,7 +104,7 @@ export function Tile({ name, about, lights, set, onOpen, dims = true, big, picke
 export function SensorTile({ sensor, offAfterMs, off, onOpen, picked }) {
   const { name, model, reachable, state, since } = sensor;
   const someone = reachable && state.occupied === true;
-  const Icon = isPresence(sensor) ? Pedestrian : Sensor;
+  const Icon = isPresence(sensor) ? Pedestrian : isButton(sensor) ? RadioButtonChecked : Sensor;
   const more = reachable ? listed(sensor) : [];
   // The name leads: the countdown, which changes each second, is left out.
   const spoken = [

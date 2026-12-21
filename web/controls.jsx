@@ -125,7 +125,9 @@ export function Sheet({
   // Over the page the panel closes on Escape by itself; beside it, it does not.
   useEffect(() => {
     if (!opened || !slide) return undefined;
-    const key = (event) => event.key === 'Escape' && onClose();
+    // One that is open over the page (a press's editor, opened from a button's panel) takes Escape first.
+    const over = () => document.querySelector('.c4p--side-panel__overlay');
+    const key = (event) => event.key === 'Escape' && !over() && onClose();
     document.addEventListener('keydown', key, true); // first: a slider under focus keeps Escape to itself
     return () => document.removeEventListener('keydown', key, true);
   }, [opened, slide, onClose]);

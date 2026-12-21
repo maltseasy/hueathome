@@ -1,6 +1,6 @@
 import { Settings as SettingsIcon } from '@carbon/icons-react';
 import { Button } from '@carbon/react';
-import { act, byName, count, isLight, isLit, onlyLight } from './api.js';
+import { act, byName, count, isButton, isLight, isLit, onlyLight } from './api.js';
 import './home.scss';
 import { cx } from './look.jsx';
 import { Scenes } from './Scenes.jsx';
@@ -22,9 +22,9 @@ function Room({ id, name, devices, presence, automations, open, picked }) {
       </section>
     );
   }
-  // A sensor first: what it sees is the room's news.
+  // A sensor first: what it sees is the room's news. A button says nothing: it has its tile in the room.
   const news = devices
-    .filter((device) => !isLight(device))
+    .filter((device) => !isLight(device) && !isButton(device))
     .sort((a, b) => a.kind.localeCompare(b.kind) * -1 || byName(a, b));
   const here = lights.filter((light) => light.reachable);
   const only = onlyLight(lights);

@@ -88,8 +88,9 @@ export const average = (lit) =>
 
 /** What deleting a room, or removing a device and its parts, takes along: what the armed button says. */
 export function alsoDeletes(automations, ids) {
-  const uses = automations.filter(({ actions }) =>
-    actions.some((action) => ids.includes(action.device ?? action.group)),
+  const uses = automations.filter(
+    ({ when, actions }) =>
+      ids.includes(when.button) || actions.some((action) => ids.includes(action.device ?? action.group)),
   ).length;
   return uses ? `Tap again: also deletes ${uses} automation${uses === 1 ? '' : 's'}` : undefined;
 }
@@ -142,6 +143,14 @@ export function duration(ms) {
 
 /** A presence sensor: one that sees people, where another sensor only measures (the air, say). */
 export const isPresence = (device) => Boolean(device.capabilities.occupied);
+
+/** A button: what is only pressed. Each of its presses runs the automations that wait for it. */
+export const isButton = (device) => Boolean(device.capabilities.press);
+
+/** How a button is pressed, after "Press": "once", "twice", "and hold". Another model's own presses keep
+ *  the names they come with. */
+const PRESSES = { single: 'once', double: 'twice', hold: 'and hold' };
+export const pressed = (press) => PRESSES[press] ?? press.replaceAll('_', ' ');
 
 /** What a presence sensor sees, in words. */
 export function sees({ reachable, state }) {

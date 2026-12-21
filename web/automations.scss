@@ -63,6 +63,18 @@
 .editor > section > p:not(.helper) {
   @include type.type-style('body-01');
 }
+// The press an automation runs at, which it keeps: a label over it, as over a field.
+.editor .trigger {
+  display: grid;
+  gap: $spacing-03;
+  span {
+    @include type.type-style('label-01');
+    color: $text-secondary;
+  }
+  p {
+    @include type.type-style('body-01');
+  }
+}
 
 // What runs at a time: rows on a layer, the time large at the left, a toggle at the right.
 .timed-list.cds--contained-list {

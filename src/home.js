@@ -142,6 +142,11 @@ export function createHome({ db, drivers, log, version, history }) {
         since.set(device.id, new Date().toISOString());
       live.set(device.id, { state: seen.state, reachable: seen.reachable });
       emit('devices', device.id, serve(device));
+      // A button was pressed: an event, kept nowhere, for the automations that wait for it.
+      if (seen.pressed) {
+        log.info({ device: device.name, press: seen.pressed }, 'Button pressed');
+        events.emit('press', { device: device.id, press: seen.pressed });
+      }
     }
     if (JSON.stringify(data.devices) !== before) save();
   }
@@ -266,18 +271,24 @@ export function createHome({ db, drivers, log, version, history }) {
           data.devices.filter((d) => d.id === id && switchedWithRoom(d)),
         );
 
-  /** Runs actions in order, each finished before the next, and answers one entry per device. `by` says who asked. */
+  /** Runs actions in order, each finished before the next, and answers one entry per device. `by` says who asked.
+   *  A step with `toggle` switches what it reaches off instead where any of that answers and is on: a button's
+   *  "on and off". */
   async function act(actions, by = 'API', { quiet = false } = {}) {
     const results = [];
-    for (const [index, action] of actions.entries()) {
-      const one = action.device ? find('devices', action.device) : null;
+    for (const [index, step] of actions.entries()) {
+      const one = step.device ? find('devices', step.device) : null;
+      const reached = one ? [one] : members(step.group);
+      const { transitionMs } = step.set;
+      const off = step.toggle && reached.some((each) => serve(each).reachable && lit(each));
+      const action = off ? { ...step, set: { on: false, ...(transitionMs && { transitionMs }) } } : step;
       // "on" is never implied: without it, a light that is off is left alone.
       const switches = action.set.on !== undefined;
       if (one && !switches && !lit(one))
         throw fail(409, 'device_off', `${one.name} is off. Switch it on first.`);
       // A room's other changes go to its lights that are on and answering: one that is away would hold up the rest.
       const takes = (device) => switches || (lit(device) && (one !== null || serve(device).reachable));
-      const jobs = (one ? [one] : members(action.group))
+      const jobs = reached
         .filter(takes)
         .map((device) => [device, fit(device, action.set)])
         .filter(([, change]) => hasValues(change))

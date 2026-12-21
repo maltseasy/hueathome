@@ -36,7 +36,7 @@ leaves running. They meet on Mosquitto (`brew services start mosquitto`, on 127.
 ```
 src/main.js          buildApp: Fastify, the two lowdb files, the drivers; run directly, it listens
 src/home.js          everything the server owns: devices (ids, names), rooms, actions
-src/automations.js   automations: a time (croner), a timer, or the phone leaving home or coming back; rooms that follow their sensor
+src/automations.js   automations: a time (croner), a timer, the phone leaving home or coming back, or a button's press; rooms that follow their sensor
 src/scenes.js        scenes: a look per light of a room, shown with one tap; colours that move; written or taken
 src/history.js       what happened to each device, in data/history.db (node:sqlite), kept for good: commands, by whom
 src/api.js           /api/v1: zod schemas, the routes, the event stream, the Host/Origin guard
@@ -77,16 +77,16 @@ Siri and Shortcuts are App Intents in `ios/HueAtHome/Intents` (in the app, no ex
 ## Rules
 
 - **A driver** is `{id, name, start(report, changed), stop(), status(), actions, set(nativeId, change), remove?}`.
-  It reports neutral devices (`capabilities`, `state`); brand units never leave the driver. Ids, names and
-  rooms belong to the server. A new brand is one new file in `src/drivers/`, added in `main.js`.
+  It reports neutral devices (`capabilities`, `state`); brand units never leave the driver. A button's press is
+  no state: the one report made as it happens carries `pressed`. Ids, names and rooms belong to the server. A new brand is one new file in `src/drivers/`, added in `main.js`.
 - **`/api/v1` is a contract**: the iPhone app uses it. Do not change the shape of a snapshot, a device, an
   action result or an error without saying so. `GET /history?device=<lamp>` also answers its parts' entries
   (each names its `device`), less their `away` and `back`: a part stops answering only with its lamp.
 - **The saved files are a contract too**: `data/home.json` and `data/config.json` must keep loading.
 - **Zigbee is Zigbee2MQTT's**: the stick, the network and its key, pairing and what every model can do.
   `zigbee.js` only turns the general things it lists (`exposes`: a light, a switch, occupancy, illuminance,
-  and any other number a device only measures, as a reading with Zigbee2MQTT's name and label) into
-  capabilities, and a device stays known by its hardware address. One that is no light or switch and measures
+  any other number a device only measures, as a reading with Zigbee2MQTT's name and label, and the presses
+  (`action`) of what is only pressed) into capabilities, and a device stays known by its hardware address. One that is no light or switch and measures
   something (a thermometer) is a sensor. A device that needs something of its own gets it in Zigbee2MQTT,
   never in this code.
 - **A humidifier** (`kind: 'humidifier'`, from `dreo.js`) sits in a room but is no light: a room's power, "All
@@ -113,6 +113,14 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   set `home.location`, an older one is left out. Leaving waits two minutes before it switches anything, and an arrival
   within that takes it back: a phone at the edge of its fence must not put the lights out, nor on again. One phone is one owner: a second phone would need its own
   state before "the last one out" could mean anything.
+- **A button** is a sensor with `press` (`{type: 'event', values}`, `isButton`): what is pressed and measures
+  nothing but itself (its battery, its voltage: what Zigbee2MQTT calls `diagnostic`; a thermometer with a
+  button of its own is a thermometer). A press is an
+  event, never state: `zigbee.js` hands it on once, as it happens, and never from a message the broker kept
+  (Zigbee2MQTT publishes with `retain`, so a device's last message, press and all, comes again to whoever
+  subscribes anew). An automation whose `when` is `{button, press}` runs at each such press, and goes when its
+  button is removed. A step with `toggle` switches what it reaches off where any of that answers and is on, and
+  else does its `set`: the page's "On and off". A press is in the log, not in the history.
 - **Validate at the edge** with the zod schemas in `api.js`; drivers may assume a change is valid.
 - **Errors:** `fail(status, code, message)` for anything expected, with a message a person can act on.
   Anything else is a bug and answers 500.
@@ -156,8 +164,12 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   lists it), one for each of them, and its tile says "Off at"; a room shown as its one light shares its timers
   with it, and a timer that only switches something off goes once that is off some other way. A sensor's tile shows what it sees ("Someone
   there", "No one there"), since when, the countdown to off and its other readings; its panel shows its readings,
-  its last hour as a chart and what it reported, and, like its room's, holds the room's presence rule. Automations
-  shows each room that follows its sensor, with its rule to change right there, then what runs at a time as rows
+  its last hour as a chart and what it reported, and, like its room's, holds the room's presence rule. A button
+  has its tile in its room's panel and no line on Home; its panel has a row for each of its presses with what
+  that runs ("Does nothing yet" until it is set up), and a tap opens the automation's editor with the press
+  fixed, "On and off" for the button's own room to start with. Automations
+  shows each room that follows its sensor, with its rule to change right there, each button with the same rows
+  for its presses, then what runs at a time as rows
   (the time large, its days, what it does, when next, a switch), in order of the time of day (a timer for a later
   day after all of today's), that open to edit; above them, once there is one or the app has reported, what runs
   on leaving home and coming back, with where the owner is now ("Home since", "Away since"). Settings lists each connection with every device it has and what

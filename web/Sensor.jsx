@@ -10,7 +10,7 @@ import {
 } from '@carbon/react';
 import { useMediaQuery } from '@mantine/hooks';
 import { lazy, Suspense, useEffect, useId, useState } from 'react';
-import { call, clock, duration, isPresence, sees } from './api.js';
+import { call, clock, duration, isButton, isPresence, sees } from './api.js';
 import { Choice, useHeld } from './controls.jsx';
 import './sheet.scss';
 
@@ -65,9 +65,11 @@ export function mainKey({ capabilities }) {
   return MAIN.find((key) => keys.includes(key)) ?? keys[0];
 }
 
-/** What a sensor says first: whether it sees someone, or else its main reading ("CO₂ 520 ppm"). */
+/** What a sensor says first: whether it sees someone, or else its main reading ("CO₂ 520 ppm"). A button
+ *  says its battery, and until it has told that, what it is. */
 export function headline(sensor) {
   const main = readings(sensor, sensor.state).find(({ key }) => key === mainKey(sensor));
+  if (isButton(sensor) && sensor.reachable && !main) return 'Button';
   return isPresence(sensor) || !sensor.reachable || !main ? sees(sensor) : `${main.label} ${main.value}`;
 }
 

@@ -47,9 +47,9 @@ class Client extends EventEmitter {
   subscribe() {}
   unsubscribe() {}
   endAsync = async () => {};
-  say(topic, body) {
+  say(topic, body, packet) {
     const payload = typeof body === 'string' ? body : JSON.stringify(body);
-    this.emit('message', `zigbee2mqtt/${topic}`, Buffer.from(payload));
+    this.emit('message', `zigbee2mqtt/${topic}`, Buffer.from(payload), packet);
   }
   publish(topic, payload) {
     const [name, body] = [topic.replace('zigbee2mqtt/', ''), JSON.parse(payload)];
@@ -76,7 +76,10 @@ async function started(t, modelID, maker) {
   const driver = zigbeeDriver({ log, url: 'mqtt://broker.invalid', connect: () => client, answerMs: 50 });
   const seen = {};
   await driver.start(
-    (sightings) => Object.assign(seen, sightings[0]),
+    (sightings) => {
+      delete seen.pressed; // of the report before
+      Object.assign(seen, sightings[0]);
+    },
     () => {},
   );
   t.after(() => driver.stop());
@@ -222,6 +225,25 @@ test('what only measures is a sensor too: a thermometer is no light, and a room 
   assert.deepEqual(seen.capabilities.temperature, warmth);
   client.say(BULB, { temperature: 21.4, humidity: 48, battery: 100 });
   assert.deepEqual([seen.state.temperature, seen.state.humidity], [21.4, 48]);
+});
+
+test('a button says each press as it happens, and never the one the broker kept from before', async (t) => {
+  const { client, seen } = await started(t, '3RSB22BZ');
+  const press = { type: 'event', values: ['single', 'double', 'hold'], access: 'r' };
+  assert.deepEqual([seen.kind, seen.capabilities.press, seen.capabilities.on], ['sensor', press, undefined]);
+  // What the broker sends whoever starts listening: the button's last message, with a press made before.
+  client.say(BULB, { action: 'single', battery: 100 }, { retain: true });
+  assert.deepEqual([seen.pressed, seen.state], [undefined, { battery: 100 }]);
+  client.say(BULB, { action: 'double', battery: 100 }, { retain: false });
+  assert.equal(seen.pressed, 'double');
+  client.say(BULB, { action: 'release', battery: 99 }); // letting go after a hold is no press
+  assert.deepEqual([seen.pressed, seen.state], [undefined, { battery: 99 }]);
+  // A thermometer with a button of its own is a thermometer: nothing here waits for its presses.
+  const other = await started(t, '3RTHS0324Z');
+  assert.deepEqual(
+    [other.seen.capabilities.press, typeof other.seen.capabilities.temperature],
+    [undefined, 'object'],
+  );
 });
 
 test('joining and removing are requests to Zigbee2MQTT, and what it says that cannot be read ends nothing', async (t) => {
