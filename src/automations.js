@@ -27,7 +27,7 @@ const within = (from, to, at = clock()) =>
  * comes back (their phone says so), or when a button is pressed, and rooms that follow the presence sensor in
  * them.
  */
-export function createAutomations({ home, log, leftMs = LEFT_MS }) {
+export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
   const { data } = home;
   const jobs = new Map(); // automation id -> its croner job
   const waiting = new Map(); // sensor id -> {timer, from, due}: the countdown to switching its room off
@@ -217,9 +217,13 @@ export function createAutomations({ home, log, leftMs = LEFT_MS }) {
 
   async function run(automation) {
     log.info({ automation: automation.name }, 'Running automation');
-    await home
-      .act(automation.actions, `automation "${automation.name}"`)
-      .catch((err) => log.error(err, 'Automation failed'));
+    const by = `automation "${automation.name}"`;
+    // Its steps in order; one that asks for a random scene is the scenes' to do.
+    const steps = async () => {
+      for (const step of automation.actions)
+        await (step.scene ? scenes.surprise(step, by) : home.act([step], by));
+    };
+    await steps().catch((err) => log.error(err, 'Automation failed'));
     if (!data.automations.includes(automation)) return; // deleted while its commands were on their way
     if (automation.when.at) return remove(automation.id); // a timer runs once, even one that failed
     automation.lastRunAt = new Date().toISOString();

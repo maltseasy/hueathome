@@ -23,12 +23,16 @@ const Change = z
   })
   .partial();
 /** A step: what it reaches and what it sets. With `toggle` it switches that off instead where any of it is on. */
-const target = (key) =>
-  z.strictObject({ [key]: z.string(), set: Change, toggle: z.literal(true).optional() });
-const Actions = z
-  .array(z.union([target('device'), target('group')]))
-  .min(1)
-  .max(20);
+const target = (key, more) =>
+  z.strictObject({ [key]: z.string(), set: Change, toggle: z.literal(true).optional(), ...more });
+const steps = (more) =>
+  z
+    .array(z.union([target('device', more), target('group', more)]))
+    .min(1)
+    .max(20);
+const Actions = steps();
+/** An automation's steps: one may also dress what it switches on in a random scene, new each time. */
+const Steps = steps({ scene: z.literal('random').optional() });
 const History = z.strictObject({
   device: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
@@ -100,7 +104,7 @@ const WRITES = {
     }),
     ['type', 'deviceIds', 'presence'],
   ],
-  automations: [z.strictObject({ name, enabled: z.boolean(), when: When, actions: Actions }), ['enabled']],
+  automations: [z.strictObject({ name, enabled: z.boolean(), when: When, actions: Steps }), ['enabled']],
   scenes: [z.strictObject({ name, ...Scene }), ['about', 'colors', 'brightness', 'dynamic']],
 };
 

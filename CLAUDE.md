@@ -98,7 +98,11 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   light's own it is shown at; `colors` and `about` are the palette and words it was made from. With `dynamic:
 {speed}` its colours move from light to light (a ring's turn) until one of its lights is given another look
   or switched off, or all are off; those steps are in no history and no log, and nothing moves after a
-  restart. A scene is no kind of action: automations do not run one. A room that goes takes its scenes along.
+  restart. A scene is no kind of action: automations do not run one. What an automation's step can ask for is a
+  random scene (`scene: 'random'` beside its `set`, `surprise` in `scenes.js`): what it switches on gets colours
+  picked anew each time, neighbours on the colour wheel, a colour for each light that takes one and all of them
+  for a ring; what takes none is only switched on, and nothing of it is saved. A room that goes takes its scenes
+  along.
 - **The scene writer** (`drivers/claude.js`) is a connection without devices that gives `write`: one request
   with structured output, no agent loop, since writing a scene is one mapping. It is told the room's name,
   each light's name, model, `note` and what it can show, under keys made for the request, and nothing else: no
@@ -167,7 +171,8 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   its last hour as a chart and what it reported, and, like its room's, holds the room's presence rule. A button
   has its tile in its room's panel and no line on Home; its panel has a row for each of its presses with what
   that runs ("Does nothing yet" until it is set up), and a tap opens the automation's editor with the press
-  fixed, "On and off" for the button's own room to start with. Automations
+  fixed, "On and off" for the button's own room to start with. An automation that switches lights on keeps
+  their colours or gives them a random scene ("Colours" in its editor). Automations
   shows each room that follows its sensor, with its rule to change right there, each button with the same rows
   for its presses, then what runs at a time as rows
   (the time large, its days, what it does, when next, a switch), in order of the time of day (a timer for a later

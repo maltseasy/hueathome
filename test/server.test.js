@@ -1044,3 +1044,30 @@ test('a button press runs what waits for it, and "on and off" goes by what is on
   assert.equal((await api('DELETE', `/devices/${id}`)).status, 204);
   assert.deepEqual((await state()).automations, []);
 });
+
+test('a step may dress what it switches on in a random scene: a colour for each light that takes one', async (t) => {
+  const { api, act, state, bridge } = await startApp(t);
+  await act({ group: 'all', set: { on: false } });
+  bridge.puts.length = 0;
+  const step = { group: 'all', set: { on: true, brightness: 40 }, toggle: true, scene: 'random' };
+  assert.equal((await act(step)).status, 400); // an automation's to do: a plain command takes no scene
+  const timer = { name: 'Colours', when: { inMs: 1000 }, actions: [step] };
+  assert.equal((await api('POST', '/automations', timer)).status, 201);
+  await until(() => bridge.puts.length === 3);
+  const sent = (id) => bridge.puts.find((put) => put.id === id).body;
+  // The desk lamp and the shelf take colour, the ceiling only a white: it is switched on as it was.
+  const [desk, ceiling, shelf] = ['light-1', 'light-2', 'light-3'].map(sent);
+  assert.deepEqual([desk.on, ceiling.on, shelf.on], Array(3).fill({ on: true }));
+  assert.deepEqual([desk.dimming, ceiling.dimming], Array(2).fill({ brightness: 40 }));
+  assert.ok(desk.color && shelf.color && !ceiling.color);
+  assert.notDeepEqual(desk.color, shelf.color);
+  // With `toggle`, lights that are on are only switched off: no new colours.
+  bridge.puts.length = 0;
+  await api('POST', '/automations', timer);
+  await until(() => bridge.puts.length === 3);
+  assert.deepEqual(
+    bridge.puts.map(({ body }) => [body.on, body.color]),
+    Array(3).fill([{ on: false }, undefined]),
+  );
+  await until(async () => (await state()).automations.length === 0);
+});

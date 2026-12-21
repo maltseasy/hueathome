@@ -271,24 +271,30 @@ export function createHome({ db, drivers, log, version, history }) {
           data.devices.filter((d) => d.id === id && switchedWithRoom(d)),
         );
 
-  /** Runs actions in order, each finished before the next, and answers one entry per device. `by` says who asked.
-   *  A step with `toggle` switches what it reaches off instead where any of that answers and is on: a button's
-   *  "on and off". */
+  /** What a step reaches: its device, or the lights of its room or of all. */
+  const reached = (step) => (step.device ? [find('devices', step.device)] : members(step.group));
+
+  /** A step as it runs now. With `toggle`, where any of what it reaches answers and is on, it switches that off
+   *  instead: a button's "on and off". */
+  function settled({ toggle, ...step }) {
+    const { transitionMs } = step.set;
+    const on = toggle && reached(step).some((each) => serve(each).reachable && lit(each));
+    return on ? { ...step, set: { on: false, ...(transitionMs && { transitionMs }) } } : step;
+  }
+
+  /** Runs actions in order, each finished before the next, and answers one entry per device. `by` says who asked. */
   async function act(actions, by = 'API', { quiet = false } = {}) {
     const results = [];
     for (const [index, step] of actions.entries()) {
-      const one = step.device ? find('devices', step.device) : null;
-      const reached = one ? [one] : members(step.group);
-      const { transitionMs } = step.set;
-      const off = step.toggle && reached.some((each) => serve(each).reachable && lit(each));
-      const action = off ? { ...step, set: { on: false, ...(transitionMs && { transitionMs }) } } : step;
+      const action = settled(step);
+      const one = action.device ? find('devices', action.device) : null;
       // "on" is never implied: without it, a light that is off is left alone.
       const switches = action.set.on !== undefined;
       if (one && !switches && !lit(one))
         throw fail(409, 'device_off', `${one.name} is off. Switch it on first.`);
       // A room's other changes go to its lights that are on and answering: one that is away would hold up the rest.
       const takes = (device) => switches || (lit(device) && (one !== null || serve(device).reachable));
-      const jobs = reached
+      const jobs = reached(action)
         .filter(takes)
         .map((device) => [device, fit(device, action.set)])
         .filter(([, change]) => hasValues(change))
@@ -396,6 +402,7 @@ export function createHome({ db, drivers, log, version, history }) {
     drop,
     snapshot,
     countsDown,
+    settled,
     act,
     past,
     hour,

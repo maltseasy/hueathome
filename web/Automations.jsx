@@ -41,6 +41,8 @@ const TURNS = 'On and off';
 const HOW = { 'Switch on': 'on', 'Switch off': 'off', [TURNS]: 'on and off' };
 /** A light switched on keeps the brightness it was last at, or is given one. */
 const KEEPS = ['Keep brightness', 'Set brightness'];
+/** And the colours it had, or a random scene: colours picked anew each time, for the lights that take them. */
+const LOOKS = ['Keep colours', 'Random scene'];
 const NEW = {
   name: '',
   kind: 'At a time',
@@ -50,6 +52,7 @@ const NEW = {
   target: 'group:all',
   what: 'Switch on',
   brightness: 100,
+  scene: false,
   fadeMin: '0',
   mode: 'sleep', // a humidifier's
   targetHumidity: 50,
@@ -80,7 +83,7 @@ function whenNext(iso) {
 }
 
 /** What one step does: "Office on · 60% · fades over 15 min". */
-function doesText(snap, { group, device, set, toggle }) {
+function doesText(snap, { group, device, set, toggle, scene }) {
   const it =
     group === 'all'
       ? { name: 'Whole home' }
@@ -88,6 +91,7 @@ function doesText(snap, { group, device, set, toggle }) {
   const how = toggle ? HOW[TURNS] : set.on === false ? 'off' : 'on';
   const words = [`${it?.name ?? 'A removed light'} ${how}`];
   if (set.on !== false && set.brightness) words.push(`${set.brightness}%`);
+  if (set.on !== false && scene) words.push('random scene');
   const mode = MODES.find((each) => each.value === set.mode)?.label;
   if (mode) words.push(set.mist ? `${mode} · mist ${set.mist}` : `${mode} to ${set.targetHumidity}%`);
   if (set.transitionMs) words.push(`fades over ${duration(set.transitionMs)}`);
@@ -108,7 +112,7 @@ function nameFor(does, time) {
 function formOf(automation, fresh = NEW) {
   if (!automation) return fresh;
   const { name, when, actions } = automation;
-  const [{ group, device, set, toggle }] = actions;
+  const [{ group, device, set, toggle, scene }] = actions;
   return {
     name,
     kind: kindOf(when),
@@ -118,6 +122,7 @@ function formOf(automation, fresh = NEW) {
     target: group ? `group:${group}` : `device:${device}`,
     what: toggle ? TURNS : set.on === false ? 'Switch off' : 'Switch on',
     brightness: set.brightness ?? null, // none: each light comes on as bright as it was
+    scene: Boolean(scene),
     fadeMin: String((set.transitionMs ?? 0) / 60000),
     mode: set.mode ?? NEW.mode,
     targetHumidity: set.targetHumidity ?? NEW.targetHumidity,
@@ -164,7 +169,9 @@ function Form({ snap, automation, press, opened, onClose, from }) {
   const humidifiers = pick(tops.filter((device) => device.kind === 'humidifier'));
   const labelOf = (value) =>
     [...places, ...lights, ...humidifiers].find((each) => each.value === value)?.label;
-  const does = (target, what) => `${labelOf(target)} ${HOW[what]}`;
+  // One that dresses its lights in a random scene is named for that.
+  const does = (target, what, scene) =>
+    `${labelOf(target)} ${scene ? (what === TURNS ? 'random scene or off' : 'random scene') : HOW[what]}`;
   const [form, setForm] = useState(() => {
     // A press starts as the switch of the button's own room, its lights coming on as bright as they were.
     const own = rooms.find((room) => room.deviceIds.includes(trigger?.button))?.id ?? 'all';
@@ -173,7 +180,7 @@ function Form({ snap, automation, press, opened, onClose, from }) {
     if (!automation) return saved;
     // A name it would have been given anyway was never typed: it goes on following what is chosen. The time
     // in one is as this device writes it, or as the server does.
-    const step = does(saved.target, saved.what);
+    const step = does(saved.target, saved.what, saved.scene);
     const { time } = automation.when; // a timer has none
     const given = [nameFor(step), nameFor(step, time && clock(time)), nameFor(step, time)];
     return given.includes(saved.name) ? { ...saved, name: '' } : saved;
@@ -190,7 +197,8 @@ function Form({ snap, automation, press, opened, onClose, from }) {
   const timed = /^\d\d:\d\d$/.test(form.time); // a whole time: the field is empty until it is one
   const kept = timer && !form.minutes && Date.parse(automation?.when.at) > Date.now(); // its time stays
   const atTime = !trigger && !timer && !crossing && timed;
-  const named = nameFor(does(form.target, form.what), atTime && clock(form.time));
+  const dressed = on && !humid && form.scene; // lights switched on in a random scene
+  const named = nameFor(does(form.target, form.what, dressed), atTime && clock(form.time));
   const ready =
     target && (trigger || crossing || (timer ? form.minutes || kept : timed && form.days.length > 0));
   async function save() {
@@ -211,6 +219,7 @@ function Form({ snap, automation, press, opened, onClose, from }) {
           ? form.minutes && { inMs: form.minutes * 60000 }
           : { time: form.time, ...(days.length < 7 && { days }) };
     const step = { [type]: id, set, ...(form.what === TURNS && { toggle: true }) };
+    if (dressed) step.scene = 'random';
     const body = { name: form.name.trim() || named, actions: [step] };
     if (when) body.when = when;
     const saved = automation
@@ -341,6 +350,17 @@ function Form({ snap, automation, press, opened, onClose, from }) {
               value={form.brightness}
               onSend={put('brightness')}
             />
+          )}
+          {on && !humid && (
+            <Ways
+              label="Colours"
+              data={LOOKS}
+              value={LOOKS[form.scene ? 1 : 0]}
+              onChange={(way) => put('scene')(way === LOOKS[1])}
+            />
+          )}
+          {dressed && (
+            <p className="helper">New colours each time it runs, on the lights that take colour.</p>
           )}
           {!humid && (
             <Choice

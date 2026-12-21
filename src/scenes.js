@@ -1,4 +1,4 @@
-import { fail, vivid } from './color.js';
+import { fail, neighbours, vivid } from './color.js';
 
 /** What a light shows is one of these. */
 const LOOKS = ['segments', 'effect', 'color', 'kelvin'];
@@ -56,6 +56,32 @@ export function createScenes({ home, writer, pace = paced }) {
       return { device, set: { on: true, ...set, ...(brightness && { brightness }) } };
     };
     return send(known.map(dimmed), by, false, still);
+  }
+
+  /**
+   * A step that dresses what it switches on in a random scene: colours picked anew each time, dealt out to the
+   * lights that take colour. A ring gets them all, a lamp is dressed by its parts, and what takes no colour is
+   * only switched on. Where the step switches off (`toggle`), that is all it does. It is saved nowhere.
+   */
+  function surprise(step, by) {
+    const now = home.settled(step);
+    if (now.set.on === false) return home.act([now], by);
+    const colors = neighbours();
+    let dealt = 0;
+    const coloured = ({ capabilities: can }) => writable(can.segments) || writable(can.color);
+    const look = ({ capabilities: can }) => {
+      const { count } = can.segments ?? {};
+      const ring = (_, n) => colors[Math.floor((n * colors.length) / count)];
+      if (writable(can.segments)) return { segments: Array.from({ length: count }, ring) };
+      return writable(can.color) ? { color: colors[dealt++ % colors.length] } : {};
+    };
+    const tops = step.device ? [home.find('devices', step.device)] : home.members(step.group);
+    const lights = tops.flatMap((top) => {
+      const parts = data.devices.filter((each) => each.parent === top.id && coloured(each));
+      const own = { device: top.id, set: { ...now.set, ...(parts.length === 0 && look(top)) } };
+      return [own, ...parts.map((part) => ({ device: part.id, set: look(part) }))];
+    });
+    return show(lights, 100, by);
   }
 
   function stop(id) {
@@ -281,6 +307,7 @@ export function createScenes({ home, writer, pace = paced }) {
     play,
     stop,
     show,
+    surprise,
     draft,
     capture,
     start,

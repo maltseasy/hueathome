@@ -49,10 +49,10 @@ export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers, pace
     log: app.log,
     version,
   });
-  const automations = createAutomations({ home, log: app.log, leftMs });
   // The scene writer is the connection that can write one: Claude, or what a test puts in its place.
   const writer = drivers.find((driver) => driver.write);
   const scenes = createScenes({ home, writer, pace });
+  const automations = createAutomations({ home, scenes, log: app.log, leftMs });
   const parts = { home, automations, scenes };
   registerApi(app, { ...parts, webDir: here('../dist'), hostname: config.data.hostname });
   app.addHook('onClose', async () => {
