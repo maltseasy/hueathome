@@ -1,10 +1,39 @@
 import Foundation
 
-/// One step of an automation: what it sends, and to whom (`{group|device, set}` in `actions`).
+/// One step of an automation: what it sends, and to whom (`{group|device, set}` in `actions`). With `toggle` it
+/// switches what it reaches off instead where any of that is on: a button's "on and off".
 struct AutomationStep: Equatable {
     var group: String?
     var device: String?
     var set: Values
+    var toggle = false
+}
+
+/// One press of one button: what an automation waits for (`when: {button, press}`).
+struct ButtonPress: Equatable, Hashable {
+    var button: String
+    /// `single`, `double`, `hold`, or whatever else the button's driver names.
+    var press: String
+}
+
+/// One line of a button's presses: a press, and an automation that runs at it, or none yet (`Presses` in
+/// web/Automations.jsx). A press with several automations has a line for each.
+struct PressRow: Equatable, Identifiable {
+    var press: String
+    /// After "Press": "once", "twice", "and hold".
+    var word: String
+    var automation: Automation?
+
+    var id: String { automation?.id ?? "press:" + press }
+}
+
+/// A button with its presses, under Buttons in Automations: headed "Bedside button · Bedroom".
+struct ButtonBlock: Equatable, Identifiable {
+    var button: Device
+    var title: String
+    var presses: [PressRow]
+
+    var id: String { button.id }
 }
 
 /// A room that follows its presence sensor, as Automations shows it (`Watched` in web/Automations.jsx).
@@ -37,7 +66,10 @@ struct ScheduleRow: Equatable, Identifiable {
     /// Which days it runs on; nil for one that runs once.
     var days: [Day]?
     var daysText: String
+    /// What stands under the clock where there are no days: "Once", or for a press how it is pressed.
+    var once = "Once"
     var name: String
+    /// What it does, or nothing where that is its name already: said once.
     var does: String
     var enabled: Bool
     /// "Next: today 23:30", "In 9 min", "Time passed", "Paused", "No longer runs".
@@ -138,11 +170,11 @@ enum AutomationsLayout {
             guard let object = action.objectValue else { return nil }
             return AutomationStep(
                 group: object["group"]?.stringValue, device: object["device"]?.stringValue,
-                set: object["set"]?.objectValue ?? [:])
+                set: object["set"]?.objectValue ?? [:], toggle: object["toggle"]?.boolValue == true)
         }
     }
 
-    /// What one step does: "Office on · 60% · fades over 15 min", "Humidifier on · Auto to 50%".
+    /// What one step does: "Office on · 60% · fades over 15 min", "Humidifier on · Auto to 50%", "Bedroom on and off".
     static func doesText(_ step: AutomationStep, in snapshot: Snapshot) -> String {
         let name: String?
         if step.group == "all" {
@@ -154,7 +186,7 @@ enum AutomationsLayout {
         }
         let set = step.set
         let on = set["on"]?.boolValue != false
-        var words = ["\(name ?? "A removed light") \(on ? "on" : "off")"]
+        var words = ["\(name ?? "A removed light") \(step.toggle ? "on and off" : on ? "on" : "off")"]
         if on, let brightness = set.brightness, brightness != 0 { words.append("\(brightness)%") }
         if let label = Humidifier.name(of: set.mode) {
             if let mist = set.mist, mist != 0 {
@@ -169,10 +201,11 @@ enum AutomationsLayout {
     }
 
     /// Whether the form can show an automation whole: one step that switches, dims, fades or sets a
-    /// humidifier, at a time or after a timer (`simple`).
+    /// humidifier, at a time, after a timer, on leaving or arriving or at a press (`simple`).
     static func isSimple(_ automation: Automation) -> Bool {
         let when = automation.when
-        guard when.time?.isEmpty == false || when.at?.isEmpty == false || when.location != nil else { return false }
+        guard when.time?.isEmpty == false || when.at?.isEmpty == false || when.location != nil || when.button != nil
+        else { return false }
         guard automation.actions?.arrayValue?.count == 1, let step = steps(automation).first else { return false }
         return Set(step.set.keys).isSubset(of: simpleKeys)
     }
@@ -237,9 +270,38 @@ enum AutomationsLayout {
     }
 
     /// The automations that run at a time or after a timer: the ones the phone starts when it leaves or arrives
-    /// are not among them, they have their block (`LeavingArrivingLayout`).
+    /// are not among them, they have their block (`LeavingArrivingLayout`), nor are those a button's presses start,
+    /// which are under their button.
     static func timed(_ automations: [Automation]) -> [Automation] {
-        automations.filter { $0.when.location == nil }
+        automations.filter { $0.when.location == nil && $0.when.button == nil }
+    }
+
+    /// Where a name already says what is done, it is said once (`Row` in web/Automations.jsx).
+    static func saying(_ does: String, named name: String) -> String { does == name ? "" : does }
+
+    /// The presses of a button, each with the automations that run at it, or alone while it runs none, in the order
+    /// the button names them (`Presses`).
+    static func presses(of button: Device, in snapshot: Snapshot) -> [PressRow] {
+        button.presses.flatMap { press -> [PressRow] in
+            let runs = snapshot.automations.filter { $0.when.button == button.id && $0.when.press == press }
+            let word = Words.pressed(press)
+            return runs.isEmpty
+                ? [PressRow(press: press, word: word)] : runs.map { PressRow(press: press, word: word, automation: $0) }
+        }
+    }
+
+    /// What a press that runs nothing says, and what to do about it.
+    static let pressesNothing = "Does nothing yet"
+    static let pressesNothingHint = "Tap to choose what it does"
+
+    /// Each button with its presses, under Buttons: a button is headed by its name and its room.
+    static func buttons(_ snapshot: Snapshot) -> [ButtonBlock] {
+        snapshot.devices.filter(\.isButton).map { button in
+            let room = snapshot.groups.first { $0.deviceIds.contains(button.id) }?.name
+            return ButtonBlock(
+                button: button, title: [button.name, room].compactMap { $0 }.joined(separator: " · "),
+                presses: presses(of: button, in: snapshot))
+        }
     }
 
     /// The automations in the order they are listed (`order` in web/Automations.jsx): by the time of day each
@@ -268,9 +330,17 @@ enum AutomationsLayout {
     ) -> ScheduleRow {
         let when = automation.when
         let at = when.at.flatMap(Moments.parse)
-        let runs = when.time != nil || when.at != nil || when.location != nil
+        let runs = when.time != nil || when.at != nil || when.location != nil || when.button != nil
         var status: String?
-        if !runs {
+        if when.button != nil || when.location != nil {
+            // It runs when something happens: it says whether it has.
+            let ran = automation.lastRunAt.flatMap(Moments.parse)
+            status =
+                !automation.enabled
+                ? "Paused"
+                : ran.map { "Last ran \(LeavingArrivingLayout.past($0, now: now, calendar: calendar, locale: locale))" }
+                    ?? "Has not run yet"
+        } else if !runs {
             status = "No longer runs"
         } else if let at, at <= now {
             status = "Time passed"
@@ -283,12 +353,16 @@ enum AutomationsLayout {
         }
         return ScheduleRow(
             id: automation.id,
-            clock: at.map { Moments.clock($0, locale: locale, calendar: calendar) }
-                ?? when.time.map { time($0, locale: locale, calendar: calendar) } ?? "–",
-            days: when.at == nil ? days.map { ScheduleRow.Day(name: $0, set: (when.days ?? days).contains($0)) } : nil,
+            clock: when.button != nil
+                ? "Press"
+                : at.map { Moments.clock($0, locale: locale, calendar: calendar) }
+                    ?? when.time.map { time($0, locale: locale, calendar: calendar) } ?? "–",
+            days: when.at == nil && when.button == nil
+                ? days.map { ScheduleRow.Day(name: $0, set: (when.days ?? days).contains($0)) } : nil,
             daysText: daysText(when.days),
+            once: when.press.map(Words.pressed) ?? "Once",
             name: automation.name,
-            does: steps(automation).map { doesText($0, in: snapshot) }.joined(separator: "; "),
+            does: saying(steps(automation).map { doesText($0, in: snapshot) }.joined(separator: "; "), named: automation.name),
             enabled: automation.enabled,
             status: status)
     }
@@ -308,6 +382,8 @@ struct AutomationForm: Equatable {
     /// `group:<id>` or `device:<id>`.
     var target = Self.allLights
     var on = true
+    /// It switches what it reaches off instead where any of that is on ("On and off"): a button's.
+    var toggle = false
     /// Nil for "Keep brightness": each light comes on as bright as it was, as a step saved without one does.
     var brightness: Int? = 100
     var fadeMs = 0
@@ -319,6 +395,8 @@ struct AutomationForm: Equatable {
     var rings: String?
     /// Set when it runs as the phone leaves or arrives: that is fixed, and no time or days apply.
     var location: Crossing?
+    /// Set when it runs at a press of a button: that is fixed too (`trigger` in web/Automations.jsx).
+    var trigger: ButtonPress?
 
     init() {}
 
@@ -332,6 +410,16 @@ struct AutomationForm: Equatable {
         brightness = set.brightness
     }
 
+    /// A new automation for a press of a button: it switches the button's own room on and off, else every light, and
+    /// its lights come on as bright as they were (`Form` in web/Automations.jsx).
+    init(press: ButtonPress, in snapshot: Snapshot?) {
+        let room = snapshot?.groups.first { $0.deviceIds.contains(press.button) }?.id
+        trigger = press
+        toggle = true
+        brightness = nil
+        target = room.map { "group:\($0)" } ?? Self.allLights
+    }
+
     /// A saved automation as the form holds it (`formOf`): a timer keeps its time unless a length is picked,
     /// and a name it would have been given anyway was never typed, so it goes on following what is chosen.
     init(_ automation: Automation, places: [Place] = [], locale: Locale = .current, calendar: Calendar = .current) {
@@ -339,6 +427,10 @@ struct AutomationForm: Equatable {
         let set = step?.set ?? [:]
         name = automation.name
         location = automation.when.location.flatMap(Crossing.init(rawValue:))
+        trigger = automation.when.button.flatMap { button in
+            automation.when.press.map { ButtonPress(button: button, press: $0) }
+        }
+        toggle = step?.toggle ?? false
         timer = automation.when.at != nil
         time = automation.when.time ?? "07:00"
         days = Set(automation.when.days ?? AutomationsLayout.days)
@@ -361,10 +453,26 @@ struct AutomationForm: Equatable {
     /// What it runs by: a time of day, a timer, or the phone leaving or arriving. A timer is told by its `at`, a
     /// time by its `time`, and neither has a location.
     enum Kind: Equatable {
-        case time, timer, location
+        case time, timer, location, press
     }
 
-    var kind: Kind { location != nil ? .location : timer ? .timer : .time }
+    var kind: Kind { trigger != nil ? .press : location != nil ? .location : timer ? .timer : .time }
+
+    /// What it does with what it reaches: "On and off" is offered for a press, or where the saved step already has it.
+    enum Way: String, Equatable {
+        case toggle, on, off
+    }
+
+    var way: Way {
+        get { toggle ? .toggle : on ? .on : .off }
+        set {
+            toggle = newValue == .toggle
+            on = newValue != .off
+        }
+    }
+
+    /// Whether "On and off" is among the choices.
+    var offersToggle: Bool { trigger != nil || toggle }
 
     /// A timer whose time stays: saved, and no new length picked.
     var kept: Bool { timer && minutes == nil && rings != nil }
@@ -409,14 +517,14 @@ struct AutomationForm: Equatable {
     /// timer has neither a length nor a time to keep.
     func suggestedName(_ places: [Place], locale: Locale = .current, calendar: Calendar = .current) -> String? {
         guard let does = does(places) else { return nil }
-        if location != nil { return Self.defaultName(does) }
+        if location != nil || trigger != nil { return Self.defaultName(does) }
         if !timer { return Self.defaultName(does, at: AutomationsLayout.time(time, locale: locale, calendar: calendar)) }
         return minutes != nil || kept ? Self.defaultName(does) : nil
     }
 
-    /// "Bedroom on"; nil when the target is not among these places.
+    /// "Bedroom on", "Bedroom on and off"; nil when the target is not among these places.
     private func does(_ places: [Place]) -> String? {
-        places.first { $0.value == target }.map { "\($0.label) \(on ? "on" : "off")" }
+        places.first { $0.value == target }.map { "\($0.label) \(toggle ? "on and off" : on ? "on" : "off")" }
     }
 
     /// The time is left out where it would not fit in a name: the row shows it anyway (`nameFor`).
@@ -427,7 +535,7 @@ struct AutomationForm: Equatable {
 
     /// Whether Save does anything.
     func canSave(_ places: [Place], now: Date = .now) -> Bool {
-        suggestedName(places) != nil && (location != nil || (timer ? !passed(now: now) : !days.isEmpty))
+        suggestedName(places) != nil && (location != nil || trigger != nil || (timer ? !passed(now: now) : !days.isEmpty))
     }
 
     /// The body `POST /automations` and `PATCH /automations/{id}` take, or nil when the target is gone. A
@@ -448,11 +556,12 @@ struct AutomationForm: Equatable {
         }
         let parts = target.split(separator: ":", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return nil }
-        var body: [String: JSONValue] = [
-            "name": .string(chosen),
-            "actions": .array([.object([parts[0]: .string(parts[1]), "set": .object(set)])]),
-        ]
-        if let location {
+        var step: [String: JSONValue] = [parts[0]: .string(parts[1]), "set": .object(set)]
+        if toggle { step["toggle"] = .bool(true) }
+        var body: [String: JSONValue] = ["name": .string(chosen), "actions": .array([.object(step)])]
+        if let trigger {
+            body["when"] = .object(["button": .string(trigger.button), "press": .string(trigger.press)])
+        } else if let location {
             body["when"] = .object(["location": .string(location.rawValue)])
         } else if timer {
             if let minutes { body["when"] = .object(["inMs": .number(Double(minutes * 60000))]) }

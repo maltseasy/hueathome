@@ -79,6 +79,8 @@ struct SheetModel: Equatable {
     var glow: Glow
     /// The panel of a sensor: what it sees and measures, its last hour and what it reported.
     var sensor: SensorModel?
+    /// The panel of a button: what it says, and what each press of it runs.
+    var button: ButtonModel?
     /// The panel of a humidifier that answers: the humidity, its mode and that mode's level.
     var humidifier: HumidifierModel?
     /// While what the panel is about is on: never a sensor's or a humidifier's.
@@ -109,9 +111,14 @@ struct SheetModel: Equatable {
     /// Every light: it has no Details and nothing to rename, and no tabs.
     var isWholeHome: Bool { device == nil && room == nil }
     /// The panel's two tabs: what is used, and behind the other what is only looked up or set once (where it is,
-    /// what happened to it, what it is, and taking it away). A sensor's first is its readings.
+    /// what happened to it, what it is, and taking it away). A sensor's first is its readings, a button's its presses.
     var tabs: [ChoiceOption]? {
-        isWholeHome ? nil : [ChoiceOption(value: "main", label: isSensor ? "Readings" : "Controls"), ChoiceOption(value: "details", label: "Details")]
+        isWholeHome
+            ? nil
+            : [
+                ChoiceOption(value: "main", label: button != nil ? "Presses" : isSensor ? "Readings" : "Controls"),
+                ChoiceOption(value: "details", label: "Details"),
+            ]
     }
     /// A room with nothing in it yet opens on Details, where it is filled: there is nothing to control.
     var startsOnDetails: Bool { device == nil && room?.deviceIds.isEmpty == true }
@@ -123,6 +130,14 @@ struct SensorModel: Equatable {
     var offAfterMs: Int?
     /// Its room's rule, while a light in it answers and none is on.
     var off: Presence?
+}
+
+/// A button: what it says (its battery), and a line for each press (`Presses` in web/Automations.jsx).
+struct ButtonModel: Equatable {
+    var device: Device
+    /// "Battery 100%", or "Button" until it has told one.
+    var says: String
+    var presses: [PressRow]
 }
 
 struct AboutRow: Equatable, Identifiable {
@@ -216,11 +231,14 @@ enum SheetLayout {
             isOn: target.state.on,
             glow: Glow(device.map { [$0] } ?? target.members),
             sensor: device.flatMap {
-                $0.isSensor
+                $0.isSensor && !$0.isButton
                     ? SensorModel(
                         device: $0, offAfterMs: lit ? room?.presence?.offAfterMs : nil,
                         off: !here.isEmpty && !lit ? room?.presence : nil)
                     : nil
+            },
+            button: device.flatMap {
+                $0.isButton ? ButtonModel(device: $0, says: SensorLayout.headline($0), presses: AutomationsLayout.presses(of: $0, in: snapshot)) : nil
             },
             humidifier: device.flatMap { $0.isHumidifier && $0.reachable ? HumidifierModel($0) : nil },
             switchOff: target.reachable && target.state.on && !sensor && device?.isHumidifier != true
@@ -245,15 +263,16 @@ enum SheetLayout {
             removalCost: removalCost(removing: target.ref, in: snapshot))
     }
 
-    /// What removing costs besides: the server takes along every automation with a step for what goes, and a
-    /// lamp goes with its parts.
+    /// What removing costs besides: the server takes along every automation with a step for what goes or, for a
+    /// button, that waits for its presses, and a lamp goes with its parts.
     static func removalCost(removing ref: TargetRef, in snapshot: Snapshot) -> String? {
         let parts = ref.kind == .device ? snapshot.devices.filter { $0.parent == ref.id }.map(\.id) : []
         let gone = Set([ref.id] + parts)
         let lost = snapshot.automations.count { automation in
-            AutomationsLayout.steps(automation).contains {
-                gone.contains((ref.kind == .device ? $0.device : $0.group) ?? "")
-            }
+            gone.contains(automation.when.button ?? "")
+                || AutomationsLayout.steps(automation).contains {
+                    gone.contains((ref.kind == .device ? $0.device : $0.group) ?? "")
+                }
         }
         return lost == 0 ? nil : "Tap again: also deletes \(Words.plural(lost, "automation"))"
     }
@@ -311,7 +330,9 @@ enum SheetLayout {
 
     /// A humidifier has none: it comes back with the next word from Dreo, and leaves by leaving the account.
     private static func removal(for target: ResolvedTarget) -> String? {
-        if let device = target.device { return device.isHumidifier ? nil : "Remove this \(device.isSensor ? "sensor" : "light")" }
+        if let device = target.device {
+            return device.isHumidifier ? nil : "Remove this \(device.isButton ? "button" : device.isSensor ? "sensor" : "light")"
+        }
         return target.group != nil ? "Delete room" : nil
     }
 

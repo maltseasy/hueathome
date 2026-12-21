@@ -63,6 +63,19 @@ extension Device {
             state: ["co2": .number(co2), "temperature": 22.4])
     }
 
+    /// A button as Zigbee2MQTT lists one: each press is an event, never in its state, which has only its battery.
+    static func button(_ id: String, name: String? = nil, battery: Double? = 100, presses: [String] = ["single", "double", "hold"])
+        -> Device
+    {
+        Device(
+            id: id, name: name ?? id, kind: "sensor", integration: "zigbee", model: "Smart button",
+            capabilities: [
+                "battery": Capability(type: "number", unit: "%", access: "r", label: "Battery"),
+                "press": Capability(type: "event", values: presses, access: "r"),
+            ],
+            state: battery.map { ["battery": .number($0)] } ?? [:])
+    }
+
     /// A lamp's part: reached through its lamp.
     static func part(
         _ id: String, of lamp: String, name: String, on: Bool = true, capabilities: [String: Capability] = [:],

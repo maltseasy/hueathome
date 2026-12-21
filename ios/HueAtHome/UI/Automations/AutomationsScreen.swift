@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Everything that runs by itself: rooms that follow their sensor, each with its rule to change right
-/// there, then what runs at a time as rows that open to edit (`Automations` in web/Automations.jsx).
+/// there, each button's presses, then what runs at a time as rows that open to edit (`Automations` in
+/// web/Automations.jsx).
 struct AutomationsScreen: View {
     let store: LiveStore
 
@@ -36,6 +37,7 @@ struct AutomationsScreen: View {
                     .padding(.bottom, Theme.s07)
                 if let snapshot {
                     let watched = AutomationsLayout.watched(snapshot)
+                    let buttons = AutomationsLayout.buttons(snapshot)
                     if !watched.isEmpty {
                         SectionHeading("Rooms that follow a sensor", first: true)
                         VStack(spacing: Theme.s05) {
@@ -44,8 +46,23 @@ struct AutomationsScreen: View {
                             }
                         }
                     }
+                    if !buttons.isEmpty {
+                        SectionHeading("Buttons", first: watched.isEmpty)
+                        VStack(alignment: .leading, spacing: Theme.s06) {
+                            ForEach(buttons) { block in
+                                VStack(alignment: .leading, spacing: Theme.s03) {
+                                    Text(block.title)
+                                        .type(.headingCompact02)
+                                        .foregroundStyle(Theme.textPrimary.color)
+                                    PressList(store: store, snapshot: snapshot, button: block.button.id, presses: block.presses)
+                                }
+                                .accessibilityElement(children: .contain)
+                                .accessibilityIdentifier("button-\(block.button.name)")
+                            }
+                        }
+                    }
                     LeavingArrivingBlock(
-                        store: store, snapshot: snapshot, first: watched.isEmpty,
+                        store: store, snapshot: snapshot, first: watched.isEmpty && buttons.isEmpty,
                         onEdit: { rule in editing = rule.automation.map(Editing.saved) ?? .located(rule.kind) },
                         onHome: { settingHome = true })
                     let timed = AutomationsLayout.timed(snapshot.automations)
@@ -149,8 +166,9 @@ private struct WatchedBlock: View {
     }
 }
 
-/// One automation on a line: when (large), on which days, what it does, when next, and its toggle.
-private struct ScheduleRowView: View {
+/// One automation on a line: when (large), on which days (or "once", or how a button is pressed), what it does, when
+/// next, and its toggle.
+struct ScheduleRowView: View {
     let store: LiveStore
     var snapshot: Snapshot
     var automation: Automation
@@ -206,7 +224,7 @@ private struct ScheduleRowView: View {
                                     }
                                 }
                             } else {
-                                Text("Once")
+                                Text(row.once)
                                     .type(.label01)
                                     .foregroundStyle(Theme.textSecondary.color)
                             }
@@ -217,10 +235,12 @@ private struct ScheduleRowView: View {
                                 .type(.headingCompact02)
                                 .foregroundStyle(enabled ? Theme.textPrimary.color : Theme.textSecondary.color)
                                 .lineLimit(large ? nil : 2)
-                            Text(row.does)
-                                .type(.bodyCompact01)
-                                .foregroundStyle(Theme.textSecondary.color)
-                                .lineLimit(large ? nil : 3)
+                            if !row.does.isEmpty {
+                                Text(row.does)
+                                    .type(.bodyCompact01)
+                                    .foregroundStyle(Theme.textSecondary.color)
+                                    .lineLimit(large ? nil : 3)
+                            }
                             if let status = row.status {
                                 Text(status)
                                     .type(.label01)
@@ -238,8 +258,8 @@ private struct ScheduleRowView: View {
                 .buttonStyle(RowButtonStyle())
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(
-                    ([row.clock, row.days == nil ? "Once" : row.daysText, row.name, row.does] + [row.status].compactMap { $0 })
-                        .joined(separator: ", ")
+                    ([row.clock, row.days == nil ? row.once : row.daysText, row.name, row.does] + [row.status].compactMap { $0 })
+                        .filter { !$0.isEmpty }.joined(separator: ", ")
                 )
                 .accessibilityIdentifier("automation-\(row.name)")
                 .accessibilityAddTraits(.isButton)

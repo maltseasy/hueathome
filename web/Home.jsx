@@ -38,7 +38,8 @@ function Room({ id, name, devices, presence, automations, open, picked }) {
   const named = say === 'Off' || (say === 'On' && until);
   const under = named ? which : only ? `${only.name} · ${say}` : say;
   const silent = away > 0 && here.length > 0 && `${away} unreachable`;
-  const target = only && lights.length === 1 && news.length === 0 ? { device: only.id } : { group: id };
+  // Nothing else: a button is no news, but it is in the room, and its tile is reached through the room.
+  const target = only && devices.length === 1 ? { device: only.id } : { group: id };
   const lit = here.some(isLit);
   return (
     <section className="home-room" aria-label={name}>

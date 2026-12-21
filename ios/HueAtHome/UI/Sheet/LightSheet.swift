@@ -154,14 +154,16 @@ struct LightSheet: View {
         .padding(.bottom, Theme.s09)
     }
 
-    /// What is used: the controls, or a sensor's readings.
+    /// What is used: the controls, or a sensor's readings, or a button's presses.
     private func mainBody(_ model: SheetModel, _ shown: Snapshot, parts: [Device]) -> some View {
         VStack(alignment: .leading, spacing: Theme.s07) {
             if model.notAnswering, let device = model.device {
                 Notice(kind: .warning, title: "Unreachable", text: SheetLayout.awayText(device, trouble: model.trouble, past: past))
             }
             PanelBody {
-                if let sensor = model.sensor {
+                if let button = model.button {
+                    presses(button, shown)
+                } else if let sensor = model.sensor {
                     // Its rule and night light come between what it sees now and what it has reported.
                     SensorPanel(store: store, model: sensor) {
                         presence(model)
@@ -213,6 +215,21 @@ struct LightSheet: View {
                         .accessibilityIdentifier("remove")
                 }
             }
+        }
+    }
+
+    /// A button measures nothing to chart: it says its battery, and what each press of it runs (`Body` in
+    /// web/LightSheet.jsx).
+    @ViewBuilder private func presses(_ button: ButtonModel, _ shown: Snapshot) -> some View {
+        PanelSection {
+            Text(button.says)
+                .type(.heading04)
+                .monospacedDigit()
+                .foregroundStyle(Theme.textPrimary.color)
+        }
+        PanelSection(heading: "When it is pressed") {
+            PressList(store: store, snapshot: shown, button: button.device.id, presses: button.presses)
+                .environment(\.tileGround, Theme.layer2)
         }
     }
 

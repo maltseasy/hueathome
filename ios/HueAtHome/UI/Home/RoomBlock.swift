@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// A room, collapsed: one big tile for the room, and under it a line for each of its sensors and humidifiers
-/// (`Room` in web/Home.jsx); its lights have their tiles in its panel. A room with no light, and the devices in
-/// no room, are a heading over a tile for each.
+/// (`Room` in web/Home.jsx), a button excepted, which says nothing; its lights and buttons have their tiles in its
+/// panel. A room with no light, and the devices in no room, are a heading over a tile for each.
 struct RoomBlock: View {
     let store: LiveStore
     var model: RoomModel
@@ -129,7 +129,7 @@ struct SensorTile: View {
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: Theme.s03) {
                 HStack(alignment: .top, spacing: Theme.s05) {
-                    CarbonIcon(name: sensor.isPresence ? .pedestrian : .sensor)
+                    CarbonIcon(name: sensor.isButton ? .radioButtonChecked : sensor.isPresence ? .pedestrian : .sensor)
                         .foregroundStyle(someone ? Theme.iconInverse.color : Theme.iconPrimary.color)
                         .frame(width: Theme.square, height: Theme.square)
                         .background(someone ? Theme.supportSuccess.color : Theme.layerAccent.color)

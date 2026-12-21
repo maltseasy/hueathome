@@ -10,7 +10,8 @@ struct LocationRule: Equatable, Identifiable {
     var word: String
     /// "Leaving home": its name, as the server has it.
     var name: String
-    /// What it does, as the Automations rows say it: the whole home's name, then "off" or "on".
+    /// What it does, as the Automations rows say it: the whole home's name, then "off" or "on"; none where its name
+    /// says that already.
     var does: String
     var enabled: Bool
     /// "Last ran 14:02", "Has not run yet", "Paused", or what to do while there is none.
@@ -111,7 +112,9 @@ enum LeavingArrivingLayout {
                     : ran.map { "Last ran \(past($0, now: now, calendar: calendar, locale: locale))" } ?? "Has not run yet"
             return LocationRule(
                 kind: kind, automation: saved?.id, word: word(kind), name: saved?.name ?? name(kind),
-                does: steps.map { AutomationsLayout.doesText($0, in: snapshot) }.joined(separator: "; "),
+                does: AutomationsLayout.saying(
+                    steps.map { AutomationsLayout.doesText($0, in: snapshot) }.joined(separator: "; "),
+                    named: saved?.name ?? name(kind)),
                 enabled: saved?.enabled ?? false, status: status)
         }
         let spot = whereabouts(snapshot.home.location, now: now, calendar: calendar, locale: locale)

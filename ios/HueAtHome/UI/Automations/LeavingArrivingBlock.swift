@@ -99,10 +99,12 @@ private struct RuleRow: View {
                             .type(.headingCompact02)
                             .foregroundStyle(enabled ? Theme.textPrimary.color : Theme.textSecondary.color)
                             .lineLimit(large ? nil : 2)
-                        Text(rule.does)
-                            .type(.bodyCompact01)
-                            .foregroundStyle(Theme.textSecondary.color)
-                            .lineLimit(large ? nil : 3)
+                        if !rule.does.isEmpty {
+                            Text(rule.does)
+                                .type(.bodyCompact01)
+                                .foregroundStyle(Theme.textSecondary.color)
+                                .lineLimit(large ? nil : 3)
+                        }
                         Text(rule.status)
                             .type(.label01)
                             .foregroundStyle(Theme.textSecondary.color)
@@ -117,7 +119,7 @@ private struct RuleRow: View {
             }
             .buttonStyle(RowButtonStyle())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([rule.word + " home", rule.name, rule.does, rule.status].joined(separator: ", "))
+            .accessibilityLabel([rule.word + " home", rule.name, rule.does, rule.status].filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityIdentifier("automation-\(rule.name)")
             .accessibilityAddTraits(.isButton)
             CarbonToggle(label: "Run \(rule.name)", isOn: enabled, small: true) { on in

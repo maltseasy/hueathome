@@ -153,6 +153,80 @@ struct AutomationsLayoutTests {
         #expect(AutomationsLayout.clock(AutomationsLayout.date(clock: nil)) == "07:00")
     }
 
+    // ---- a button's presses ----
+
+    private let bedside = Device.button("b", name: "Bedside button")
+
+    /// What the button's own room does at a press, made as the page makes it: its lights on or, where one is on, off.
+    private func pressing(_ press: String, _ name: String = "Bedroom on and off", enabled: Bool = true, ran: String? = nil)
+        -> Automation
+    {
+        Automation(
+            id: press + name, name: name, enabled: enabled, when: .init(button: "b", press: press),
+            actions: [.object(["group": "r", "set": .object(["on": true]), "toggle": true])], lastRunAt: ran)
+    }
+
+    private var bedroom: Snapshot {
+        Snapshot(devices: [.light("a", name: "Desk"), bedside], groups: [.room("r", "Bedroom", ["a", "b"])])
+    }
+
+    @Test func aPressRowSaysHowItIsPressedWhatItDoesOnceAndWhetherItRan() {
+        let now = Moments.parse("2026-12-14T14:30:00.000Z")!
+        func row(_ automation: Automation) -> ScheduleRow {
+            AutomationsLayout.row(automation, in: bedroom, now: now, calendar: utc, locale: british)
+        }
+        let fresh = row(pressing("single"))
+        #expect(fresh.clock == "Press" && fresh.once == "once" && fresh.days == nil)
+        // Named for what it does, it says that once.
+        #expect(fresh.does == "" && fresh.status == "Has not run yet")
+        #expect(row(pressing("hold", "Lights out")).does == "Bedroom on and off" && row(pressing("hold")).once == "and hold")
+        #expect(row(pressing("double", ran: "2026-12-14T14:02:00.000Z")).status == "Last ran 14:02")
+        #expect(row(pressing("double", enabled: false)).status == "Paused")
+        // A press has no place among what runs at a time.
+        #expect(AutomationsLayout.timed([pressing("single"), pressing("hold")]).isEmpty)
+        #expect(AutomationsLayout.isSimple(pressing("single")))
+    }
+
+    @Test func aStepThatTogglesIsOnAndOffAndStillSaysItsBrightness() throws {
+        var step = try #require(AutomationsLayout.steps(pressing("single")).first)
+        #expect(step.toggle && AutomationsLayout.doesText(step, in: bedroom) == "Bedroom on and off")
+        step.set["brightness"] = 40
+        #expect(AutomationsLayout.doesText(step, in: bedroom) == "Bedroom on and off · 40%")
+        #expect(AutomationsLayout.steps(pressing("single")).first?.set == ["on": true])
+    }
+
+    @Test func aButtonHasALineForEachPressAndOneForEachAutomationAtIt() throws {
+        var snapshot = bedroom
+        snapshot.automations = [pressing("hold", "Lights out"), pressing("single"), pressing("single", "Reading")]
+        let block = try #require(AutomationsLayout.buttons(snapshot).first)
+        #expect(block.title == "Bedside button · Bedroom" && AutomationsLayout.buttons(snapshot).count == 1)
+        #expect(block.presses.map(\.word) == ["once", "once", "twice", "and hold"])
+        #expect(block.presses.map(\.automation?.name) == ["Bedroom on and off", "Reading", nil, "Lights out"])
+        // In no room it is headed by its name alone; with no button there is no block.
+        #expect(AutomationsLayout.buttons(Snapshot(devices: [bedside])).first?.title == "Bedside button")
+        #expect(AutomationsLayout.buttons(Snapshot(devices: [.light("a")])).isEmpty)
+    }
+
+    @Test func aPressStartsAsOnAndOffForTheButtonsRoomAndSendsItsPressAndToggle() throws {
+        let all = AutomationForm.places(bedroom)
+        let press = ButtonPress(button: "b", press: "double")
+        var form = AutomationForm(press: press, in: bedroom)
+        #expect(form.way == .toggle && form.offersToggle && form.target == "group:r" && form.brightness == nil)
+        #expect(form.suggestedName(all) == "Bedroom on and off" && form.canSave(all))
+        let body = try fields(form.body(all))
+        #expect(body["name"] == "Bedroom on and off" && body["when"] == .object(["button": "b", "press": "double"]))
+        #expect(body["actions"] == .array([.object(["group": "r", "set": .object(["on": true]), "toggle": true])]))
+        // Without a room it is the whole home's, and "Switch off" is no toggle.
+        #expect(AutomationForm(press: press, in: Snapshot(devices: [bedside])).target == "group:all")
+        form.way = .off
+        #expect(!form.toggle && !form.on && form.suggestedName(all) == "Bedroom off")
+        #expect(try fields(form.body(all))["actions"] == .array([.object(["group": "r", "set": .object(["on": false])])]))
+        // One saved comes back as it was made, named as it would be anyway; only a press or a toggle offers "On and off".
+        let again = AutomationForm(pressing("double"), places: all)
+        #expect(again.trigger == press && again.way == .toggle && again.name == "" && again.target == "group:r")
+        #expect(!AutomationForm().offersToggle)
+    }
+
     // ---- switching off after a while ----
 
     /// Cancel and a new choice delete what this finds: never a nightly one, one that does more, one that is off or

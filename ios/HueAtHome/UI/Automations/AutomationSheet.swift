@@ -9,6 +9,8 @@ struct AutomationSheet: View {
     var automation: String?
     /// For a new one that runs as the phone leaves or arrives.
     var location: Crossing?
+    /// For a new one that runs at a press of a button.
+    var press: ButtonPress?
     var onDone: () -> Void
 
     @State private var form: AutomationForm
@@ -16,15 +18,21 @@ struct AutomationSheet: View {
     @State private var opened: AutomationForm
     @State private var saving = false
 
-    init(store: LiveStore, automation: String?, location: Crossing? = nil, onDone: @escaping () -> Void) {
+    init(
+        store: LiveStore, automation: String?, location: Crossing? = nil, press: ButtonPress? = nil,
+        onDone: @escaping () -> Void
+    ) {
         self.store = store
         self.automation = automation
         self.location = location
+        self.press = press
         self.onDone = onDone
         let shown = store.shown
         let saved = automation.flatMap { id in shown?.automations.first { $0.id == id } }
         let places = shown.map { AutomationForm.places($0) + AutomationForm.lights($0) + AutomationForm.humidifiers($0) } ?? []
-        let form = saved.map { AutomationForm($0, places: places) } ?? location.map(AutomationForm.init(location:)) ?? AutomationForm()
+        let form =
+            saved.map { AutomationForm($0, places: places) } ?? location.map(AutomationForm.init(location:))
+            ?? press.map { AutomationForm(press: $0, in: shown) } ?? AutomationForm()
         _form = State(initialValue: form)
         _opened = State(initialValue: form)
     }
@@ -112,7 +120,9 @@ struct AutomationSheet: View {
             ScrollView {
                 PanelBody {
                     PanelSection {
-                        if let kind = form.location {
+                        if let trigger = form.trigger {
+                            fixed(trigger, in: shown)
+                        } else if let kind = form.location {
                             fixed(kind)
                         } else {
                             ContentSwitcher(
@@ -126,9 +136,10 @@ struct AutomationSheet: View {
                     }
                     PanelSection {
                         ContentSwitcher(
-                            options: [ChoiceOption(value: "on", label: "Switch on"), ChoiceOption(value: "off", label: "Switch off")],
-                            value: form.on ? "on" : "off"
-                        ) { form.on = $0 == "on" }
+                            options: (form.offersToggle ? [ChoiceOption(value: "toggle", label: "On and off")] : [])
+                                + [ChoiceOption(value: "on", label: "Switch on"), ChoiceOption(value: "off", label: "Switch off")],
+                            value: form.way.rawValue
+                        ) { form.way = AutomationForm.Way(rawValue: $0) ?? .on }
                         choice("Rooms", places, wide: false)
                         choice("Or one light", lights, wide: true)
                         if !humidifiers.isEmpty { choice("Or a humidifier", humidifiers, wide: true) }
@@ -177,6 +188,18 @@ struct AutomationSheet: View {
             .statusOverlays(store)
             footer(all, saved)
         }
+    }
+
+    /// At a press of a button: that is what it is, and cannot be changed here.
+    private func fixed(_ trigger: ButtonPress, in shown: Snapshot) -> some View {
+        VStack(alignment: .leading, spacing: Theme.s03) {
+            FieldLabel(text: "When it runs")
+            Text("\(shown.devices.first { $0.id == trigger.button }?.name ?? "A removed button") · Press \(Words.pressed(trigger.press))")
+                .type(.body01)
+                .foregroundStyle(Theme.textPrimary.color)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("press-trigger")
     }
 
     /// When the phone leaves or arrives: that is what it is, and cannot be changed here.

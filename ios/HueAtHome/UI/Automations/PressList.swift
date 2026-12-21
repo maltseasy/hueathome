@@ -1,0 +1,95 @@
+import SwiftUI
+
+/// A button's presses, a line for each: what it runs, or that it does nothing yet. A tap opens that automation, or
+/// a new one for that press (`Presses` in web/Automations.jsx). Under Buttons in Automations and in the button's own
+/// panel (where it stands on the panel's lighter layer, as a tile does); its editor opens over either.
+struct PressList: View {
+    let store: LiveStore
+    var snapshot: Snapshot
+    /// The button's device id.
+    var button: String
+    var presses: [PressRow]
+
+    private enum Editing: Identifiable {
+        case new(ButtonPress)
+        case saved(String)
+
+        var id: String {
+            switch self {
+            case .new(let press): "new-\(press.press)"
+            case .saved(let id): id
+            }
+        }
+    }
+
+    @State private var editing: Editing?
+
+    var body: some View {
+        ListBlock {
+            ForEach(presses) { item in
+                if let automation = item.automation {
+                    ScheduleRowView(store: store, snapshot: snapshot, automation: automation) { editing = .saved(automation.id) }
+                } else {
+                    NoPressRow(word: item.word) { editing = .new(ButtonPress(button: button, press: item.press)) }
+                }
+            }
+        }
+        .sheet(item: $editing) { editing in
+            switch editing {
+            case .new(let press): AutomationSheet(store: store, automation: nil, press: press) { self.editing = nil }
+            case .saved(let id): AutomationSheet(store: store, automation: id) { self.editing = nil }
+            }
+        }
+    }
+}
+
+/// A press that runs nothing yet: "Press" with how it is pressed under it, and what to do about it.
+private struct NoPressRow: View {
+    var word: String
+    var onOpen: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var textSize
+    @ScaledMetric(relativeTo: .title2) private var timeWidth: CGFloat = 112
+
+    var body: some View {
+        let large = textSize.isAccessibilitySize
+        let sides =
+            large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.s05))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Theme.s05))
+        Button(action: onOpen) {
+            sides {
+                VStack(alignment: .leading, spacing: Theme.s03) {
+                    Text("Press")
+                        .type(.heading04)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .foregroundStyle(Theme.textSecondary.color)
+                    Text(word)
+                        .type(.label01)
+                        .foregroundStyle(Theme.textSecondary.color)
+                }
+                .frame(width: large ? nil : timeWidth, alignment: .leading)
+                VStack(alignment: .leading, spacing: Theme.s02) {
+                    Text(AutomationsLayout.pressesNothing)
+                        .type(.headingCompact02)
+                        .foregroundStyle(Theme.textSecondary.color)
+                    Text(AutomationsLayout.pressesNothingHint)
+                        .type(.label01)
+                        .foregroundStyle(Theme.textSecondary.color)
+                        .padding(.top, Theme.s01)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(Theme.s05)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowButtonStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Press \(word), \(AutomationsLayout.pressesNothing), \(AutomationsLayout.pressesNothingHint)")
+        .accessibilityIdentifier("press-\(word)")
+        .accessibilityAddTraits(.isButton)
+    }
+}

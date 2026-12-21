@@ -29,6 +29,16 @@ struct SensorLayoutTests {
         return device
     }
 
+    @Test func aButtonSaysItsBatteryAndUntilItHasToldOneWhatItIs() {
+        #expect(SensorLayout.headline(.button("b")) == "Battery 100%")
+        #expect(SensorLayout.headline(.button("b", battery: nil)) == "Button")
+        var away = Device.button("b")
+        away.reachable = false
+        #expect(SensorLayout.headline(away) == "Sensor unreachable")
+        // A press is an event, not a reading.
+        #expect(SensorLayout.readings(of: .button("b")).map(\.key) == ["battery"])
+    }
+
     // ---- what it sees, and the countdown ----
 
     @Test func aSensorSaysWhatItSeesAndCountsDownOnlyWhileTheRoomWillSwitchOff() {

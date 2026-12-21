@@ -117,6 +117,16 @@ struct SnapshotTests {
         #expect(snapshot.automations.isEmpty)
     }
 
+    @Test func aButtonAndTheAutomationThatWaitsForItsPressAreDecoded() throws {
+        let made: Automation = try decode(
+            #"{"id":"p","name":"Bedroom on and off","enabled":true,"when":{"button":"b","press":"single"},"actions":[{"group":"r","set":{"on":true},"toggle":true}],"nextRunAt":null,"lastRunAt":null}"#)
+        #expect(made.when.button == "b" && made.when.press == "single" && made.when.time == nil)
+        #expect(AutomationsLayout.steps(made).first?.toggle == true)
+        let button: Device = try decode(
+            #"{"id":"b","name":"Bedside button","kind":"sensor","reachable":true,"capabilities":{"battery":{"type":"number","unit":"%","access":"r"},"press":{"type":"event","values":["single","double","hold"],"access":"r"}},"state":{"battery":100}}"#)
+        #expect(button.isButton && button.presses == ["single", "double", "hold"] && !button.isPresence)
+    }
+
     @Test func aTimerAndAOneOffAreAutomationsToo() throws {
         let once: Automation = try decode(#"{"id":"a","name":"Once","enabled":true,"when":{"at":"2026-12-14T07:00:00.000Z"},"actions":[]}"#)
         let timer: Automation = try decode(#"{"id":"b","name":"Timer","enabled":false,"when":{"inMs":600000},"actions":[]}"#)

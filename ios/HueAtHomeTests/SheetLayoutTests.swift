@@ -291,6 +291,22 @@ struct SheetLayoutTests {
         #expect(model.presence?.id == "r")
     }
 
+    @Test func aButtonHasPressesNotReadingsAndRemovingItTakesTheAutomationsThatWaitForItAlong() throws {
+        var snapshot = Snapshot(
+            devices: [.light("a"), .button("b", name: "Bedside button")], groups: [.room("r", "Bedroom", ["a", "b"])])
+        snapshot.automations = [
+            Automation(
+                id: "x", name: "Bedroom on and off", enabled: true, when: .init(button: "b", press: "single"),
+                actions: [.object(["group": "r", "set": .object(["on": true]), "toggle": true])])
+        ]
+        let model = SheetLayout.sheet(for: try #require(Targets.resolve(.device("b"), in: snapshot)), in: snapshot)
+        #expect(model.sensor == nil && model.controls.isEmpty && model.presence == nil)
+        #expect(model.button?.says == "Battery 100%" && model.button?.presses.count == 3)
+        #expect(model.tabs?.first?.label == "Presses" && model.removal == "Remove this button")
+        // It both waits for the button and acts on its room: one automation, once.
+        #expect(model.removalCost == "Tap again: also deletes 1 automation")
+    }
+
     @Test func aNightLightThatOnlySwitchesStillHasItsSwitch() throws {
         var sensor = Device.sensor("s")
         sensor.capabilities["on"] = Capability(type: "boolean")

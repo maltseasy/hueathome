@@ -183,8 +183,8 @@ enum HomeLayout {
         guard let group, !lights.isEmpty else {
             return RoomModel(room: group?.id, name: group?.name ?? "Not in a room", inside: inside)
         }
-        // A sensor first: what it sees is the room's news.
-        let news = inside.sensors + devices.filter(\.isHumidifier).sorted(by: byName)
+        // A sensor first: what it sees is the room's news. A button says nothing: it has its tile in the room.
+        let news = inside.sensors.filter { !$0.isButton } + devices.filter(\.isHumidifier).sorted(by: byName)
         let here = lights.filter(\.reachable)
         let only = onlyLight(lights)
         // A timer for the room, or for its one light, is said on the room's tile.
@@ -196,7 +196,8 @@ enum HomeLayout {
         else if let only { about = "\(only.name) · \(about)" }
         let away = lights.count - here.count
         let silent = away > 0 && !here.isEmpty ? "\(away) unreachable" : nil
-        let alone = lights.count == 1 && news.isEmpty ? only : nil
+        // Nothing else: a button is no news, but it is in the room, and its tile is reached through the room.
+        let alone = devices.count == 1 ? only : nil
         let tile = TileModel(
             id: "room:" + group.id, ref: .group(group.id), opens: alone.map { .device($0.id) } ?? .group(group.id),
             name: group.name, about: [about, silent, ends].compactMap { $0 }.joined(separator: " · "), timed: ends != nil,

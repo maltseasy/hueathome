@@ -129,6 +129,13 @@ struct Device: Decodable, Equatable, Identifiable {
     /// follows only this kind (`isPresence` in web/api.js).
     var isPresence: Bool { capabilities["occupied"] != nil }
 
+    /// A button: a sensor that is only pressed. A press is an event, never in `state`; each of its `presses` runs
+    /// the automations that wait for it (`isButton` in web/api.js).
+    var isButton: Bool { capabilities["press"] != nil }
+
+    /// How a button can be pressed, as its driver names the presses: `single`, `double`, `hold`.
+    var presses: [String] { capabilities["press"]?.values ?? [] }
+
     /// A device counts as on only while it is reachable: an unreachable one may still report on.
     var isLit: Bool { reachable && state.on }
 }

@@ -47,9 +47,11 @@ extension View {
     }
 }
 
-/// A list of rows on the first layer, each a line with a rule under it: Carbon's contained list.
+/// A list of rows on the first layer (a step lighter in a panel, as a tile is), each a line with a rule under it:
+/// Carbon's contained list.
 struct ListBlock<Content: View>: View {
     @ViewBuilder var content: Content
+    @Environment(\.tileGround) private var ground
 
     var body: some View {
         VStack(spacing: 0) {
@@ -61,7 +63,7 @@ struct ListBlock<Content: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.layer.color)
+        .background(ground.color)
     }
 }
 

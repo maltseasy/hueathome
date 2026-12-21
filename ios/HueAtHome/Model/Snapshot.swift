@@ -113,6 +113,9 @@ struct Automation: Decodable, Equatable, Identifiable {
         var inMs: Int?
         /// Each time the phone leaves home (`leave`) or comes back (`arrive`).
         var location: String?
+        /// Each time this button (a device id) is pressed so (`press`: `single`, `double`, `hold`).
+        var button: String?
+        var press: String?
     }
 
     let id: String

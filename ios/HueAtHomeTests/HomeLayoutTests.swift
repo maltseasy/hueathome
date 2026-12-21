@@ -95,6 +95,7 @@ struct HomeLayoutTests {
         #expect(try kitchen([]).ref == .group("k") && kitchen([]).opens == .device("p"))
         #expect(try kitchen([.sensor("s")]).opens == .group("k"))
         #expect(try kitchen([.humidifier("h")]).opens == .group("k"))
+        #expect(try kitchen([.button("b")]).opens == .group("k")) // no line on Home, but a tile in the room
         #expect(try kitchen([.light("q", reachable: false)]).opens == .group("k"))
     }
 
@@ -140,6 +141,16 @@ struct HomeLayoutTests {
         #expect(bedroom.inside.tiles.map(\.name) == ["Bedside", "Reading"])
         #expect(bedroom.tile?.about == "All 2 on")
         #expect(bedroom.tile?.lights.count == 2)
+    }
+
+    @Test func aButtonSaysNothingUnderItsRoomButKeepsItsTileInside() throws {
+        let model = home(
+            [.light("a"), .light("c"), .button("b", name: "Bedside button"), .sensor("s", name: "Sensor")],
+            [.room("r", "Bedroom", ["a", "c", "b", "s"])])
+        let bedroom = try #require(model.rooms.first)
+        #expect(bedroom.news.map(\.name) == ["Sensor"])
+        #expect(bedroom.inside.sensors.map(\.name) == ["Bedside button", "Sensor"])
+        #expect(bedroom.tile?.about == "All 2 on")
     }
 
     /// Sensors first, then humidifiers, each by name; under what a sensor sees its other readings, and under a

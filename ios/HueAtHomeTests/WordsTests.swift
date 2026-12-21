@@ -14,6 +14,10 @@ struct WordsTests {
         #expect(Words.sees(reachable: false, state: ["occupied": true]) == "Sensor unreachable")
     }
 
+    @Test func aPressIsOnceTwiceOrAndHoldAndAnotherKeepsItsOwnName() {
+        #expect(["single", "double", "hold", "long_press"].map(Words.pressed) == ["once", "twice", "and hold", "long press"])
+    }
+
     /// A part keeps the name its lamp had when it was first seen, so the lamp's name now is not in it
     /// (`partName` in web/LightSheet.jsx).
     @Test func aPartIsNamedByTheWordsItDoesNotShareWithTheLampsOtherParts() {

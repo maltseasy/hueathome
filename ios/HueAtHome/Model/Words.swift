@@ -9,6 +9,12 @@ enum Words {
         return spaced.prefix(1).uppercased() + spaced.dropFirst()
     }
 
+    /// How a button is pressed, after "Press": "once", "twice", "and hold". Another model's own presses keep the
+    /// names they come with, the underscores as spaces (`pressed` in web/api.js).
+    static func pressed(_ press: String) -> String {
+        ["single": "once", "double": "twice", "hold": "and hold"][press] ?? press.replacingOccurrences(of: "_", with: " ")
+    }
+
     /// What a presence sensor sees (`sees` in web/api.js).
     static func sees(_ sensor: Device) -> String { sees(reachable: sensor.reachable, state: sensor.state) }
 

@@ -55,11 +55,12 @@ enum SensorLayout {
             .min(by: precedes)?.key
     }
 
-    /// What a sensor says first: whether it sees someone, or else its main reading ("CO₂ 520 ppm").
+    /// What a sensor says first: whether it sees someone, or else its main reading ("CO₂ 520 ppm"). A button says
+    /// its battery, and until it has told that, what it is.
     static func headline(_ sensor: Device) -> String {
         guard !sensor.isPresence, sensor.reachable, let key = mainKey(of: sensor),
             let reading = readings(of: sensor).first(where: { $0.key == key })
-        else { return Words.sees(sensor) }
+        else { return sensor.isButton && sensor.reachable ? "Button" : Words.sees(sensor) }
         return "\(reading.label) \(reading.value)"
     }
 
