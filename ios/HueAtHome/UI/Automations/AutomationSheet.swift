@@ -158,6 +158,19 @@ struct AutomationSheet: View {
                                     spokenName: "Brightness"
                                 ) { form.brightness = $0 }
                             }
+                            ContentSwitcher(
+                                options: [
+                                    ChoiceOption(value: "keep", label: "Keep colours"),
+                                    ChoiceOption(value: "random", label: "Random scene"),
+                                ],
+                                value: form.scene ? "random" : "keep"
+                            ) { form.scene = $0 == "random" }
+                            .accessibilityIdentifier("automation-colours")
+                            if form.scene {
+                                Text(AutomationsLayout.randomSceneHelp)
+                                    .type(.label01)
+                                    .foregroundStyle(Theme.textSecondary.color)
+                            }
                         }
                         if !humid {
                             Choice(

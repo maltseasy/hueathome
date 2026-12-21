@@ -1,12 +1,14 @@
 import Foundation
 
 /// One step of an automation: what it sends, and to whom (`{group|device, set}` in `actions`). With `toggle` it
-/// switches what it reaches off instead where any of that is on: a button's "on and off".
+/// switches what it reaches off instead where any of that is on: a button's "on and off". With `scene` (`scene:
+/// "random"` beside its `set`) what it switches on gets colours picked anew each time.
 struct AutomationStep: Equatable {
     var group: String?
     var device: String?
     var set: Values
     var toggle = false
+    var scene = false
 }
 
 /// One press of one button: what an automation waits for (`when: {button, press}`).
@@ -170,11 +172,13 @@ enum AutomationsLayout {
             guard let object = action.objectValue else { return nil }
             return AutomationStep(
                 group: object["group"]?.stringValue, device: object["device"]?.stringValue,
-                set: object["set"]?.objectValue ?? [:], toggle: object["toggle"]?.boolValue == true)
+                set: object["set"]?.objectValue ?? [:], toggle: object["toggle"]?.boolValue == true,
+                scene: object["scene"]?.stringValue == "random")
         }
     }
 
-    /// What one step does: "Office on · 60% · fades over 15 min", "Humidifier on · Auto to 50%", "Bedroom on and off".
+    /// What one step does: "Office on · 60% · fades over 15 min", "Humidifier on · Auto to 50%", "Bedroom on and off",
+    /// "Bedroom on · random scene".
     static func doesText(_ step: AutomationStep, in snapshot: Snapshot) -> String {
         let name: String?
         if step.group == "all" {
@@ -188,6 +192,7 @@ enum AutomationsLayout {
         let on = set["on"]?.boolValue != false
         var words = ["\(name ?? "A removed light") \(step.toggle ? "on and off" : on ? "on" : "off")"]
         if on, let brightness = set.brightness, brightness != 0 { words.append("\(brightness)%") }
+        if on, step.scene { words.append("random scene") }
         if let label = Humidifier.name(of: set.mode) {
             if let mist = set.mist, mist != 0 {
                 words.append("\(label) · mist \(mist)")
@@ -290,6 +295,9 @@ enum AutomationsLayout {
         }
     }
 
+    /// Under "Colours" once a random scene is chosen (`helper` in web/Automations.jsx).
+    static let randomSceneHelp = "New colours each time it runs, on the lights that take colour."
+
     /// What a press that runs nothing says, and what to do about it.
     static let pressesNothing = "Does nothing yet"
     static let pressesNothingHint = "Tap to choose what it does"
@@ -386,6 +394,8 @@ struct AutomationForm: Equatable {
     var toggle = false
     /// Nil for "Keep brightness": each light comes on as bright as it was, as a step saved without one does.
     var brightness: Int? = 100
+    /// The lights it switches on get a random scene, colours picked anew each time ("Colours" in the editor).
+    var scene = false
     var fadeMs = 0
     /// A humidifier's: its mode, and the level that mode takes.
     var mode = "sleep"
@@ -431,6 +441,7 @@ struct AutomationForm: Equatable {
             automation.when.press.map { ButtonPress(button: button, press: $0) }
         }
         toggle = step?.toggle ?? false
+        scene = step?.scene ?? false
         timer = automation.when.at != nil
         time = automation.when.time ?? "07:00"
         days = Set(automation.when.days ?? AutomationsLayout.days)
@@ -473,6 +484,10 @@ struct AutomationForm: Equatable {
 
     /// Whether "On and off" is among the choices.
     var offersToggle: Bool { trigger != nil || toggle }
+
+    /// Whether it dresses the lights it switches on in a random scene: not what is switched off, not a humidifier
+    /// (`dressed`).
+    func dressed(_ places: [Place]) -> Bool { on && !isHumidifier(places) && scene }
 
     /// A timer whose time stays: saved, and no new length picked.
     var kept: Bool { timer && minutes == nil && rings != nil }
@@ -522,9 +537,11 @@ struct AutomationForm: Equatable {
         return minutes != nil || kept ? Self.defaultName(does) : nil
     }
 
-    /// "Bedroom on", "Bedroom on and off"; nil when the target is not among these places.
+    /// "Bedroom on", "Bedroom on and off", and for a random scene "Bedroom random scene" or "Bedroom random scene or
+    /// off"; nil when the target is not among these places.
     private func does(_ places: [Place]) -> String? {
-        places.first { $0.value == target }.map { "\($0.label) \(toggle ? "on and off" : on ? "on" : "off")" }
+        let how = dressed(places) ? (toggle ? "random scene or off" : "random scene") : toggle ? "on and off" : on ? "on" : "off"
+        return places.first { $0.value == target }.map { "\($0.label) \(how)" }
     }
 
     /// The time is left out where it would not fit in a name: the row shows it anyway (`nameFor`).
@@ -558,6 +575,7 @@ struct AutomationForm: Equatable {
         guard parts.count == 2 else { return nil }
         var step: [String: JSONValue] = [parts[0]: .string(parts[1]), "set": .object(set)]
         if toggle { step["toggle"] = .bool(true) }
+        if dressed(places) { step["scene"] = .string("random") }
         var body: [String: JSONValue] = ["name": .string(chosen), "actions": .array([.object(step)])]
         if let trigger {
             body["when"] = .object(["button": .string(trigger.button), "press": .string(trigger.press)])

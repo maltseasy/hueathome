@@ -227,6 +227,33 @@ struct AutomationsLayoutTests {
         #expect(!AutomationForm().offersToggle)
     }
 
+    @Test func aRandomSceneIsSaidKeptThroughAnEditAndWrittenOnlyWhereLightsComeOn() throws {
+        let all = AutomationForm.places(bedroom) + AutomationForm.humidifiers(Snapshot(devices: [.humidifier("h", name: "Humidifier")]))
+        var step = AutomationStep(group: "r", set: ["on": true, "brightness": 40], toggle: true, scene: true)
+        #expect(AutomationsLayout.doesText(step, in: bedroom) == "Bedroom on and off · 40% · random scene")
+        step.set["on"] = false
+        #expect(AutomationsLayout.doesText(step, in: bedroom) == "Bedroom on and off")
+        // A saved step carries it through an edit that does not touch it, and is named for it.
+        let saved = Automation(
+            id: "s", name: "Bedroom random scene or off", enabled: true, when: .init(button: "b", press: "single"),
+            actions: [.object(["group": "r", "set": .object(["on": true]), "toggle": true, "scene": "random"])])
+        var form = AutomationForm(saved, places: all)
+        #expect(AutomationsLayout.isSimple(saved) && form.scene && form.dressed(all) && form.name == "")
+        let written = JSONValue.array([.object(["group": "r", "set": .object(["on": true]), "toggle": true, "scene": "random"])])
+        #expect(try fields(form.body(all))["actions"] == written)
+        // "Switch on" is named for it too; off, a humidifier and "Keep colours" leave the key out.
+        form.way = .on
+        #expect(form.suggestedName(all) == "Bedroom random scene")
+        form.way = .off
+        #expect(!form.dressed(all) && form.suggestedName(all) == "Bedroom off")
+        form.way = .on
+        form.target = "device:h"
+        #expect(!form.dressed(all) && form.suggestedName(all) == "Humidifier on")
+        form.target = "group:r"
+        form.scene = false
+        #expect(try fields(form.body(all))["actions"] == .array([.object(["group": "r", "set": .object(["on": true])])]))
+    }
+
     // ---- switching off after a while ----
 
     /// Cancel and a new choice delete what this finds: never a nightly one, one that does more, one that is off or
