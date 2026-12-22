@@ -224,7 +224,7 @@ struct AutomationSheet: View {
     private func fixed(_ trigger: ButtonPress, in shown: Snapshot) -> some View {
         VStack(alignment: .leading, spacing: Theme.s03) {
             FieldLabel(text: "When it runs")
-            Text("\(shown.devices.first { $0.id == trigger.button }?.name ?? "A removed button") · \(Words.pressed(trigger.press))")
+            Text("\(shown.devices.first { $0.id == trigger.button }?.name ?? "A removed button") · \(Words.pressed(trigger.press, by: shown.devices.first { $0.id == trigger.button }))")
                 .type(.body01)
                 .foregroundStyle(Theme.textPrimary.color)
         }

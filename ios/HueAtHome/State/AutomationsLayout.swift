@@ -312,7 +312,7 @@ enum AutomationsLayout {
         for press in button.presses + own.compactMap(\.when.press) where !rows.contains(press) { rows.append(press) }
         return rows.flatMap { press -> [PressRow] in
             let runs = own.filter { $0.when.press == press }
-            let phrase = Words.pressed(press)
+            let phrase = Words.pressed(press, by: button)
             return runs.isEmpty
                 ? [PressRow(press: press, phrase: phrase)] : runs.map { PressRow(press: press, phrase: phrase, automation: $0) }
         }
@@ -361,6 +361,8 @@ enum AutomationsLayout {
     ) -> ScheduleRow {
         let when = automation.when
         let at = when.at.flatMap(Moments.parse)
+        // A press is said in its button's words.
+        let button = snapshot.devices.first { $0.id == when.button }
         let runs = when.time != nil || when.at != nil || when.location != nil || when.button != nil
         var status: String?
         if when.button != nil || when.location != nil {
@@ -384,13 +386,13 @@ enum AutomationsLayout {
         }
         return ScheduleRow(
             id: automation.id,
-            clock: when.press.map { Words.pressedParts($0).verb }
+            clock: when.press.map { Words.pressedParts($0, by: button).verb }
                 ?? at.map { Moments.clock($0, locale: locale, calendar: calendar) }
                     ?? when.time.map { time($0, locale: locale, calendar: calendar) } ?? "–",
             days: when.at == nil && when.button == nil
                 ? days.map { ScheduleRow.Day(name: $0, set: (when.days ?? days).contains($0)) } : nil,
             daysText: daysText(when.days),
-            once: when.press.map { Words.pressedParts($0).how } ?? "Once",
+            once: when.press.map { Words.pressedParts($0, by: button).how } ?? "Once",
             name: automation.name,
             does: saying(steps(automation).map { doesText($0, in: snapshot) }.joined(separator: "; "), named: automation.name),
             enabled: automation.enabled,

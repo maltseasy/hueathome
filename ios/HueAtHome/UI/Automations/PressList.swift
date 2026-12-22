@@ -30,7 +30,7 @@ struct PressList: View {
                 if let automation = item.automation {
                     ScheduleRowView(store: store, snapshot: snapshot, automation: automation) { editing = .saved(automation.id) }
                 } else {
-                    NoPressRow(press: item.press) { editing = .new(ButtonPress(button: button, press: item.press)) }
+                    NoPressRow(press: item.press, phrase: item.phrase) { editing = .new(ButtonPress(button: button, press: item.press)) }
                 }
             }
         }
@@ -46,13 +46,15 @@ struct PressList: View {
 /// A press that runs nothing yet: its first word ("Press", "Turn") with the rest of it under, and what to do about it.
 private struct NoPressRow: View {
     var press: String
+    /// How it is done: "Turn left", "Press once".
+    var phrase: String
     var onOpen: () -> Void
 
     @Environment(\.dynamicTypeSize) private var textSize
     @ScaledMetric(relativeTo: .title2) private var timeWidth: CGFloat = 112
 
     var body: some View {
-        let words = Words.pressedParts(press)
+        let words = Words.split(phrase)
         let large = textSize.isAccessibilitySize
         let sides =
             large
@@ -89,7 +91,7 @@ private struct NoPressRow: View {
         }
         .buttonStyle(RowButtonStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(Words.pressed(press)), \(AutomationsLayout.pressesNothing), \(AutomationsLayout.pressesNothingHint)")
+        .accessibilityLabel("\(phrase), \(AutomationsLayout.pressesNothing), \(AutomationsLayout.pressesNothingHint)")
         .accessibilityIdentifier("press-\(press)")
         .accessibilityAddTraits(.isButton)
     }

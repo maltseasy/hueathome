@@ -227,8 +227,13 @@ struct AutomationsLayoutTests {
         #expect(AutomationForm().ways == [.on, .off])
     }
 
+    /// A knob as the driver reports one.
     private let knob = Device.button(
-        "k", name: "Hallway knob", presses: ["toggle", "brightness_step_up", "single", "double", "hold", "rotate_left", "rotate_right"])
+        "k", name: "Hallway knob",
+        presses: [
+            "single", "rotate_right", "rotate_left", "color_temperature_step_up", "color_temperature_step_down",
+            "saturation_move", "hold", "hue_stop", "double",
+        ])
 
     private var hallway: Snapshot {
         Snapshot(devices: [.light("a", name: "Landing"), knob], groups: [.room("h", "Hallway", ["a", "k"])])
@@ -242,14 +247,25 @@ struct AutomationsLayoutTests {
 
     @Test func aKnobHasARowForEachPressThereAreWordsForAndEveryPressAnAutomationWaitsFor() throws {
         #expect(knob.isKnob && !bedside.isKnob)
-        #expect(knob.presses == ["rotate_left", "rotate_right", "single", "double", "hold"])
+        // Those there are words for, in the order of the words: pushed in and turned after the rest, left before right.
+        // The rest of what it lists (a saturation, a hue) has none.
+        let known = [
+            "rotate_left", "rotate_right", "single", "double", "hold", "color_temperature_step_down", "color_temperature_step_up",
+        ]
+        #expect(knob.presses == known)
         // Where none has words, every press it has; whatever an automation waits for has its row too.
         #expect(Device.button("x", presses: ["a", "b"]).presses == ["a", "b"])
         var snapshot = hallway
         snapshot.automations = [turning("rotate_left", -10), turning("toggle", 10, "Toggle")]
         let block = try #require(AutomationsLayout.buttons(snapshot).first)
-        #expect(block.presses.map(\.press) == ["rotate_left", "rotate_right", "single", "double", "hold", "toggle"])
+        #expect(block.presses.map(\.press) == known + ["toggle"])
         #expect(block.presses.map(\.phrase).first == "Turn left" && block.presses.last?.phrase == "Press toggle")
+        #expect(block.presses.map(\.phrase).dropFirst(5).prefix(2) == ["Push and turn left", "Push and turn right"])
+        // A remote that is no knob has no such words: each of its presses is a row, in the plain name.
+        let remote = Device.button("r", name: "Remote", presses: ["on", "off", "brightness_step_up", "color_temperature_step_up"])
+        #expect(remote.presses == ["on", "off", "brightness_step_up", "color_temperature_step_up"])
+        let rows = try #require(AutomationsLayout.buttons(Snapshot(devices: [remote])).first).presses
+        #expect(rows.count == 4 && rows.last?.phrase == "Press color temperature step up")
         // A turn leads with "Turn", and a step that moves the brightness says by how much.
         let row = AutomationsLayout.row(snapshot.automations[0], in: snapshot, now: .now, calendar: utc, locale: british)
         #expect(row.clock == "Turn" && row.once == "left" && row.does == "Whole home dimmer by 10%")

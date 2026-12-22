@@ -16,15 +16,32 @@ enum Words {
         ("hold", "Press and hold"),
     ]
 
-    /// "Turn left", "Press once", "Press and hold". Another model's own presses keep the names they come with, the
-    /// underscores as spaces, after "Press" (`pressed` in web/api.js).
-    static func pressed(_ press: String) -> String {
-        phrases.first { $0.press == press }?.phrase ?? "Press " + press.replacingOccurrences(of: "_", with: " ")
+    /// A knob pushed in and turned says so, as a step of the white. On another remote these are keys of its own
+    /// (`PUSHED` in web/api.js).
+    static let pushed: [(press: String, phrase: String)] = [
+        ("color_temperature_step_down", "Push and turn left"), ("color_temperature_step_up", "Push and turn right"),
+    ]
+
+    /// The words there are for `button`: the five, and for a knob the two more after them (`wordsOf`).
+    static func words(for button: Device?) -> [(press: String, phrase: String)] {
+        button?.isKnob == true ? phrases + pushed : phrases
+    }
+
+    /// "Turn left", "Press once", "Press and hold", for a knob "Push and turn left". Another model's own presses keep
+    /// the names they come with, the underscores as spaces, after "Press". Said of the button it is a press of
+    /// (`pressed` in web/api.js).
+    static func pressed(_ press: String, by button: Device?) -> String {
+        words(for: button).first { $0.press == press }?.phrase ?? "Press " + press.replacingOccurrences(of: "_", with: " ")
     }
 
     /// That phrase as a row leads with it: the first word large ("Turn"), the rest small ("left").
-    static func pressedParts(_ press: String) -> (verb: String, how: String) {
-        let words = pressed(press).split(separator: " ", omittingEmptySubsequences: false)
+    static func pressedParts(_ press: String, by button: Device?) -> (verb: String, how: String) {
+        split(pressed(press, by: button))
+    }
+
+    /// A phrase in its first word and the rest.
+    static func split(_ phrase: String) -> (verb: String, how: String) {
+        let words = phrase.split(separator: " ", omittingEmptySubsequences: false)
         return (String(words[0]), words.dropFirst().joined(separator: " "))
     }
 

@@ -140,7 +140,7 @@ struct Device: Decodable, Equatable, Identifiable {
     /// way of working it is not in), or every one where it has none of those (`presses` in web/api.js).
     var presses: [String] {
         let all = capabilities["press"]?.values ?? []
-        let known = Words.phrases.map(\.press).filter(all.contains)
+        let known = Words.words(for: self).map(\.press).filter(all.contains)
         return known.isEmpty ? all : known
     }
 

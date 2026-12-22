@@ -16,11 +16,23 @@ struct WordsTests {
 
     @Test func aPressIsWhatAHandDoesAndAnotherKeepsItsOwnName() {
         #expect(
-            ["rotate_left", "rotate_right", "single", "double", "hold", "long_press"].map(Words.pressed)
+            ["rotate_left", "rotate_right", "single", "double", "hold", "long_press"].map { Words.pressed($0, by: nil) }
                 == ["Turn left", "Turn right", "Press once", "Press twice", "Press and hold", "Press long press"])
+        // Pushed in and turned is a knob's words only: on a remote that is no knob they are keys of their own.
+        let knob = Device.button("k", presses: ["single", "rotate_left", "color_temperature_step_up"])
+        let remote = Device.button("r", presses: ["on", "color_temperature_step_up"])
+        #expect(knob.isKnob && !remote.isKnob)
+        #expect(
+            ["color_temperature_step_down", "color_temperature_step_up"].map { Words.pressed($0, by: knob) }
+                == ["Push and turn left", "Push and turn right"])
+        #expect(Words.pressed("color_temperature_step_up", by: remote) == "Press color temperature step up")
+        #expect(Words.pressed("color_temperature_step_up", by: nil) == "Press color temperature step up")
         // A row leads with the first word, large, and the rest small.
-        #expect(Words.pressedParts("rotate_left") == ("Turn", "left") && Words.pressedParts("hold") == ("Press", "and hold"))
-        #expect(Words.pressedParts("long_press") == ("Press", "long press"))
+        #expect(Words.pressedParts("rotate_left", by: nil) == ("Turn", "left"))
+        #expect(Words.pressedParts("hold", by: nil) == ("Press", "and hold"))
+        #expect(Words.pressedParts("color_temperature_step_down", by: knob) == ("Push", "and turn left"))
+        #expect(Words.pressedParts("color_temperature_step_up", by: remote) == ("Press", "color temperature step up"))
+        #expect(Words.pressedParts("long_press", by: nil) == ("Press", "long press"))
     }
 
     /// A part keeps the name its lamp had when it was first seen, so the lamp's name now is not in it
