@@ -155,6 +155,8 @@ const PRESSES = {
   single: 'Press once',
   double: 'Press twice',
   hold: 'Press and hold',
+  color_temperature_step_down: 'Push and turn left',
+  color_temperature_step_up: 'Push and turn right',
 };
 export const pressed = (press) => PRESSES[press] ?? `Press ${press.replaceAll('_', ' ')}`;
 

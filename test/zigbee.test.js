@@ -78,6 +78,7 @@ async function started(t, modelID, maker) {
   await driver.start(
     (sightings) => {
       delete seen.pressed; // of the report before
+      delete seen.far;
       Object.assign(seen, sightings[0]);
     },
     () => {},
@@ -235,7 +236,26 @@ test('a knob is a button whose turns are presses, and what comes with a press is
     ['single', 'double', 'hold', 'rotate_left', 'rotate_right'].every((each) => values.includes(each)),
   );
   client.say(BULB, { action: 'rotate_right', action_step_size: null, battery: 100, operation_mode: 'event' });
-  assert.deepEqual([seen.pressed, seen.state], ['rotate_right', { battery: 100 }]);
+  assert.deepEqual([seen.pressed, seen.far, seen.state], ['rotate_right', undefined, { battery: 100 }]);
+  // A triple press puts it in its other way of working, where the same turn, press and hold come as Zigbee
+  // commands: they are the same presses, and a turn then says how far it went, here a fifth of the way.
+  assert.ok(
+    !['brightness_step_up', 'brightness_step_down', 'toggle', 'hue_move'].some((each) =>
+      values.includes(each),
+    ),
+  );
+  client.say(BULB, {
+    action: 'brightness_step_down',
+    action_step_size: 51,
+    battery: 100,
+    operation_mode: 'command',
+  });
+  assert.deepEqual([seen.pressed, Math.round(seen.far), seen.state], ['rotate_left', 20, { battery: 100 }]);
+  client.say(BULB, { action: 'toggle', battery: 100, operation_mode: 'command' });
+  assert.deepEqual([seen.pressed, seen.far], ['single', undefined]);
+  // Pushed in and turned, it is another press, whose size is no share of the brightness.
+  client.say(BULB, { action: 'color_temperature_step_up', action_step_size: 18, battery: 100 });
+  assert.deepEqual([seen.pressed, seen.far], ['color_temperature_step_up', undefined]);
 });
 
 test('a button says each press as it happens, and never the one the broker kept from before', async (t) => {

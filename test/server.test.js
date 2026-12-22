@@ -1119,6 +1119,10 @@ test("a knob's turn moves each light that is on from where it is, its clicks add
   await wait(300); // the last turn is over
   clicks('rotate_right', 1);
   await until(async () => (await levels()) === '10,10,10');
+  // A turn that says how far it went, 15 percent of the way, is three clicks' worth.
+  await wait(300);
+  zigbee.report([{ ...knob, pressed: 'rotate_right', far: 15 }]);
+  await until(async () => (await levels()) === '40,40,40');
 });
 
 test('a knob turned up in a dark home lights it whatever a light that is away last said, and only what dims', async (t) => {

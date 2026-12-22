@@ -125,8 +125,13 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   subscribes anew). An automation whose `when` is `{button, press}` runs at each such press, and goes when its
   button is removed. A step with `toggle` switches what it reaches off where any of that answers and is on, and
   else does its `set`: the page's "On and off". A press is in the log, not in the history.
-  A **knob** is a button that is also turned: each click of a turn is a press (`rotate_left`, `rotate_right`),
-  and what Zigbee2MQTT says with a press (`action_…`: by how much) is no reading. A step with `dim` (percent of
+  A **knob** is a button that is also turned: a turn is a press (`rotate_left`, `rotate_right`), and what
+  Zigbee2MQTT says with a press (`action_…`) is no reading. The owner's knob works in two ways and goes from one
+  to the other at a triple press, unasked: in one a turn comes once a twist with no size, in the other as a
+  Zigbee step several times a second, each with how far (`action_step_size`). `zigbee.js` makes one press of
+  the two names of a gesture where a device lists both (`SAME`), and hands a step's size on as `far`, percent
+  of the whole way; `automations.js` counts that as clicks of five percent (`CLICK`), and a turn without a size
+  as one. A step with `dim` (percent of
   full, up or down; in `POST /actions` too) moves each light it reaches that is on from what it was last asked
   for, gliding, and never switches one off; where it brightens and nothing it reaches is on, all of that comes
   on, that bright. The clicks of a turn that come faster than the lights can be told are run together

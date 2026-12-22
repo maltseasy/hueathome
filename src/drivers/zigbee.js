@@ -9,6 +9,16 @@ const ANSWER_MS = 4000;
 const REQUEST_MS = 15_000;
 const JOIN_SECONDS = 120;
 const FULL = 254;
+/** One gesture under two names. A knob says a turn, a press and a hold as Zigbee commands in one of its two ways
+ *  of working and as events in the other, and a triple press takes it from one to the other, unasked. Where a
+ *  device lists both names they are one press, by the event's: what waits for it runs either way. */
+const SAME = {
+  brightness_step_up: 'rotate_right',
+  brightness_step_down: 'rotate_left',
+  toggle: 'single',
+  hue_move: 'hold',
+};
+const pressOf = (listed, action) => (listed.includes(SAME[action]) ? SAME[action] : action);
 const JOIN = { name: 'join', label: 'Add a device' };
 const STOP_JOIN = { name: 'stopJoin', label: 'Stop adding' };
 const NO_BROKER =
@@ -90,7 +100,8 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     // diagnostic) is a button, a knob too: its presses as Zigbee2MQTT names them, a turn's clicks among them,
     // less the end of a hold. Each is an event, sent on as it happens and never a state.
     const action = exposes.find((each) => each.name === 'action' && each.type === 'enum');
-    const values = action?.values.filter((each) => !/release$/.test(each)) ?? [];
+    const listed = action?.values.filter((each) => !/release$/.test(each)) ?? [];
+    const values = [...new Set(listed.map((each) => pressOf(listed, each)))];
     const watches = exposes.some(
       ({ type, name, access, category }) =>
         type !== 'enum' && !(access & 2) && category !== 'diagnostic' && !ofPress(name),
@@ -143,7 +154,7 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     }
   }
 
-  function tell(id, pressed) {
+  function tell(id, pressed, far) {
     const device = devices.get(id);
     const { values, capabilities } = device;
     const state = {};
@@ -175,7 +186,7 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     const { name, kind, model } = device;
     const reachable = !device.away;
     const seen = { nativeId: id, address, name, kind, model, parent: null, reachable, capabilities, state };
-    report([pressed ? { ...seen, pressed } : seen]);
+    report([pressed ? { ...seen, pressed, ...(far && { far }) } : seen]);
   }
 
   /** A device's own topic: all Zigbee2MQTT knows of it, sent after a command to it and whenever it reports. */
@@ -219,18 +230,24 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
       if (name.startsWith('bridge/')) return bridge(name.slice('bridge/'.length), body);
       let [id, device] = named(name);
       let pressed;
+      let far;
       if (device) {
         const { action, ...rest } = body;
         said(device, rest);
+        const presses = device.capabilities.press?.values ?? [];
+        const press = pressOf(presses, action);
         // A press is news only as it happens. The broker keeps each device's last message and sends it again
         // to whoever starts listening: a press in that one was made before, and must not be done again.
-        if (!packet?.retain && device.capabilities.press?.values.includes(action)) pressed = action;
+        if (!packet?.retain && presses.includes(press)) pressed = press;
+        // A turn sent as a Zigbee step says how far it went, of the whole brightness: here in percent.
+        const size = body.action_step_size;
+        if (pressed && /^brightness_step_/.test(action) && size > 0) far = (size / FULL) * 100;
       } else {
         [id, device] = named(name.replace(/\/availability$/, ''));
         if (!device) return;
         device.away = body.state !== 'online';
       }
-      tell(id, pressed);
+      tell(id, pressed, far);
     } catch (err) {
       // A throw here would end the server.
       log.debug({ topic, error: err.message }, 'Zigbee2MQTT message not understood');

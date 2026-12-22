@@ -18,6 +18,9 @@ const LEFT_MS = 2 * 60_000;
  *  within this of its last run, are run together at the end of it, by as many times as much: a turn tells the
  *  lights a few times, not thirty. */
 const TURN_MS = 250;
+/** A turn that says how far it went, in percent of the whole way, counts as so many clicks of this much: a
+ *  twentieth, which is a click of the knobs that say it. One that does not say counts as one. */
+const CLICK = 5;
 /** A timer that does nothing but switch one thing off: what "Switch off in" makes. */
 const offTimer = ({ enabled, when, actions: [step, ...more] }) =>
   enabled && Boolean(when.at) && !more.length && step?.set.on === false;
@@ -268,16 +271,18 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
     return { ran, ignored };
   }
 
-  /** A button was pressed: what waits for that press of it runs, each time. */
-  const pressed = ({ device, press }) =>
+  /** A button was pressed: what waits for that press of it runs, each time. `far`: how far, of a turn that says. */
+  const pressed = ({ device, press, far }) =>
     data.automations
       .filter(({ enabled, when }) => enabled && when.button === device && when.press === press)
-      .forEach((each) => (each.actions.some((step) => step.dim) ? click(each) : run(each)));
+      .forEach((each) =>
+        each.actions.some((step) => step.dim) ? click(each, far ? far / CLICK : 1) : run(each),
+      );
 
-  /** One click of a turn. The first runs at once; those that come within TURN_MS of a run wait for its end. */
-  function click(automation) {
+  /** The clicks of a turn. The first run at once; those that come within TURN_MS of a run wait for its end. */
+  function click(automation, times) {
     const turn = turns.get(automation.id);
-    if (turn) return void turn.clicks++;
+    if (turn) return void (turn.clicks += times);
     const go = (clicks) => {
       turns.delete(automation.id);
       if (!clicks || !automation.enabled || !data.automations.includes(automation)) return;
@@ -285,7 +290,7 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
       turns.set(automation.id, next);
       run(automation, clicks);
     };
-    go(1);
+    go(times);
   }
 
   /** The automations that wait for the owner to leave home or come back. */

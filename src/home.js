@@ -147,8 +147,9 @@ export function createHome({ db, drivers, log, version, history }) {
       emit('devices', device.id, serve(device));
       // A button was pressed: an event, kept nowhere, for the automations that wait for it.
       if (seen.pressed) {
-        log.info({ device: device.name, press: seen.pressed }, 'Button pressed');
-        events.emit('press', { device: device.id, press: seen.pressed });
+        const { pressed: press, far } = seen; // `far`: how far a turn went, where it says, in percent
+        log.info({ device: device.name, press, ...(far && { far: Math.round(far) }) }, 'Button pressed');
+        events.emit('press', { device: device.id, press, far });
       }
     }
     if (JSON.stringify(data.devices) !== before) save();
@@ -303,7 +304,7 @@ export function createHome({ db, drivers, log, version, history }) {
     const change = (device) => {
       if (!writable(device.capabilities.brightness)) return {};
       const from = dark ? 0 : level(device);
-      const to = Math.min(100, Math.max(1, from + dim));
+      const to = Math.round(Math.min(100, Math.max(1, from + dim)));
       return typeof from === 'number' && to !== from ? { ...set, brightness: to } : {};
     };
     return { ...step, set, change, quietly: true };
