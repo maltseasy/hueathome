@@ -14,8 +14,13 @@ struct WordsTests {
         #expect(Words.sees(reachable: false, state: ["occupied": true]) == "Sensor unreachable")
     }
 
-    @Test func aPressIsOnceTwiceOrAndHoldAndAnotherKeepsItsOwnName() {
-        #expect(["single", "double", "hold", "long_press"].map(Words.pressed) == ["once", "twice", "and hold", "long press"])
+    @Test func aPressIsWhatAHandDoesAndAnotherKeepsItsOwnName() {
+        #expect(
+            ["rotate_left", "rotate_right", "single", "double", "hold", "long_press"].map(Words.pressed)
+                == ["Turn left", "Turn right", "Press once", "Press twice", "Press and hold", "Press long press"])
+        // A row leads with the first word, large, and the rest small.
+        #expect(Words.pressedParts("rotate_left") == ("Turn", "left") && Words.pressedParts("hold") == ("Press", "and hold"))
+        #expect(Words.pressedParts("long_press") == ("Press", "long press"))
     }
 
     /// A part keeps the name its lamp had when it was first seen, so the lamp's name now is not in it

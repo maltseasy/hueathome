@@ -200,7 +200,7 @@ struct AutomationsLayoutTests {
         snapshot.automations = [pressing("hold", "Lights out"), pressing("single"), pressing("single", "Reading")]
         let block = try #require(AutomationsLayout.buttons(snapshot).first)
         #expect(block.title == "Bedside button · Bedroom" && AutomationsLayout.buttons(snapshot).count == 1)
-        #expect(block.presses.map(\.word) == ["once", "once", "twice", "and hold"])
+        #expect(block.presses.map(\.phrase) == ["Press once", "Press once", "Press twice", "Press and hold"])
         #expect(block.presses.map(\.automation?.name) == ["Bedroom on and off", "Reading", nil, "Lights out"])
         // In no room it is headed by its name alone; with no button there is no block.
         #expect(AutomationsLayout.buttons(Snapshot(devices: [bedside])).first?.title == "Bedside button")
@@ -211,7 +211,7 @@ struct AutomationsLayoutTests {
         let all = AutomationForm.places(bedroom)
         let press = ButtonPress(button: "b", press: "double")
         var form = AutomationForm(press: press, in: bedroom)
-        #expect(form.way == .toggle && form.offersToggle && form.target == "group:r" && form.brightness == nil)
+        #expect(form.way == .toggle && form.ways.count == 5 && form.target == "group:r" && form.brightness == nil)
         #expect(form.suggestedName(all) == "Bedroom on and off" && form.canSave(all))
         let body = try fields(form.body(all))
         #expect(body["name"] == "Bedroom on and off" && body["when"] == .object(["button": "b", "press": "double"]))
@@ -224,7 +224,114 @@ struct AutomationsLayoutTests {
         // One saved comes back as it was made, named as it would be anyway; only a press or a toggle offers "On and off".
         let again = AutomationForm(pressing("double"), places: all)
         #expect(again.trigger == press && again.way == .toggle && again.name == "" && again.target == "group:r")
-        #expect(!AutomationForm().offersToggle)
+        #expect(AutomationForm().ways == [.on, .off])
+    }
+
+    private let knob = Device.button(
+        "k", name: "Hallway knob", presses: ["toggle", "brightness_step_up", "single", "double", "hold", "rotate_left", "rotate_right"])
+
+    private var hallway: Snapshot {
+        Snapshot(devices: [.light("a", name: "Landing"), knob], groups: [.room("h", "Hallway", ["a", "k"])])
+    }
+
+    private func turning(_ press: String, _ dim: Int, _ name: String = "Whole home dimmer") -> Automation {
+        Automation(
+            id: press, name: name, enabled: true, when: .init(button: "k", press: press),
+            actions: [.object(["group": "all", "set": .object([:]), "dim": .number(Double(dim))])])
+    }
+
+    @Test func aKnobHasARowForEachPressThereAreWordsForAndEveryPressAnAutomationWaitsFor() throws {
+        #expect(knob.isKnob && !bedside.isKnob)
+        #expect(knob.presses == ["rotate_left", "rotate_right", "single", "double", "hold"])
+        // Where none has words, every press it has; whatever an automation waits for has its row too.
+        #expect(Device.button("x", presses: ["a", "b"]).presses == ["a", "b"])
+        var snapshot = hallway
+        snapshot.automations = [turning("rotate_left", -10), turning("toggle", 10, "Toggle")]
+        let block = try #require(AutomationsLayout.buttons(snapshot).first)
+        #expect(block.presses.map(\.press) == ["rotate_left", "rotate_right", "single", "double", "hold", "toggle"])
+        #expect(block.presses.map(\.phrase).first == "Turn left" && block.presses.last?.phrase == "Press toggle")
+        // A turn leads with "Turn", and a step that moves the brightness says by how much.
+        let row = AutomationsLayout.row(snapshot.automations[0], in: snapshot, now: .now, calendar: utc, locale: british)
+        #expect(row.clock == "Turn" && row.once == "left" && row.does == "Whole home dimmer by 10%")
+        #expect(AutomationsLayout.isSimple(snapshot.automations[0]))
+        // One that fades as well, or sets anything else, opens read-only: saving it from the form would change it.
+        let fading = Automation(
+            id: "f", name: "Fade", enabled: true, when: .init(button: "k", press: "rotate_left"),
+            actions: [.object(["group": "all", "set": .object(["transitionMs": 60000]), "dim": -10])])
+        #expect(!AutomationsLayout.isSimple(fading))
+    }
+
+    @Test func aTurnStartsAsBrighterOrDimmerForTheKnobsRoomAndSendsHowMuch() throws {
+        let all = AutomationForm.places(hallway)
+        var form = AutomationForm(press: ButtonPress(button: "k", press: "rotate_right"), in: hallway)
+        #expect(form.way == .brighter && form.target == "group:h" && form.by == 10 && form.ways.count == 5)
+        #expect(form.suggestedName(all) == "Hallway brighter")
+        #expect(try fields(form.body(all))["actions"] == .array([.object(["group": "h", "set": .object([:]), "dim": 10])]))
+        form.by = 25
+        form.way = .dimmer
+        #expect(form.suggestedName(all) == "Hallway dimmer" && !form.switchesOn)
+        #expect(try fields(form.body(all))["actions"] == .array([.object(["group": "h", "set": .object([:]), "dim": -25])]))
+        // Any other press starts as "On and off"; a saved turn comes back as it was, named as it would be anyway.
+        #expect(AutomationForm(press: ButtonPress(button: "k", press: "single"), in: hallway).way == .toggle)
+        let saved = AutomationForm(turning("rotate_left", -10), places: all)
+        #expect(saved.way == .dimmer && saved.by == 10 && saved.name == "" && saved.target == "group:all")
+        // A humidifier has no brightness to move: turning to "Brighter" aims it at the whole home.
+        let withHumidifier = AutomationForm.places(hallway) + AutomationForm.humidifiers(Snapshot(devices: [.humidifier("h")]))
+        var aimed = AutomationForm(press: ButtonPress(button: "k", press: "single"), in: hallway)
+        aimed.target = "device:h"
+        aimed.choose(.on, among: withHumidifier)
+        #expect(aimed.target == "device:h")
+        aimed.choose(.dimmer, among: withHumidifier)
+        #expect(aimed.way == .dimmer && aimed.target == "group:all")
+        // At a time, only on and off, and whatever else a saved one does.
+        var atATime = AutomationForm()
+        atATime.way = .brighter
+        #expect(AutomationForm().ways == [.on, .off] && atATime.ways == [.on, .off, .brighter])
+    }
+
+    @Test func aWhiteIsSetByAPresetNamedForItAndSaidWithItsBrightness() throws {
+        let all = AutomationForm.places(bedroom)
+        // At a press its names have no time in them; it starts as "On and off", its lights as bright as they were.
+        var form = AutomationForm(press: ButtonPress(button: "b", press: "single"), in: bedroom)
+        form.choose(.white)
+        #expect(form.look == .white && form.kelvin == 2700 && form.brightness == 100 && form.preset == "Bright")
+        #expect(form.suggestedName(all) == "Bedroom bright or off")
+        let lit: JSONValue = .object(["on": true, "brightness": 100, "kelvin": 2700])
+        #expect(try fields(form.body(all))["actions"] == .array([.object(["group": "r", "set": lit, "toggle": true])]))
+        form.way = .on
+        form.choose(preset: "Relax")
+        #expect(form.kelvin == 2200 && form.brightness == 56 && form.preset == "Relax" && form.suggestedName(all) == "Bedroom relax")
+        // Another brightness is no preset: it is only "white".
+        form.brightness = 60
+        #expect(form.preset == nil && form.suggestedName(all) == "Bedroom white")
+        // A random scene and a white shut each other out; "Switch off" has no white.
+        form.choose(.random)
+        #expect(form.scene && form.kelvin == nil && form.look == .random)
+        form.choose(.white)
+        #expect(!form.scene && form.kelvin == 2700)
+        form.way = .off
+        #expect(!form.white(all))
+        #expect(try fields(form.body(all))["actions"] == .array([.object(["group": "r", "set": .object(["on": false])])]))
+        // A step says a preset by name, else its brightness and its white.
+        let step = { (set: Values) in AutomationStep(group: "r", set: set) }
+        #expect(AutomationsLayout.doesText(step(["on": true, "brightness": 100, "kelvin": 2700]), in: bedroom) == "Bedroom on · Bright")
+        #expect(AutomationsLayout.doesText(step(["on": true, "brightness": 60, "kelvin": 2700]), in: bedroom) == "Bedroom on · 60% · 2700 K")
+        // One saved comes back as a white, named as it would be anyway.
+        let saved = Automation(
+            id: "w", name: "Bedroom bright", enabled: true, when: .init(button: "b", press: "single"),
+            actions: [.object(["group": "r", "set": lit])])
+        let again = AutomationForm(saved, places: all)
+        #expect(AutomationsLayout.isSimple(saved) && again.look == .white && again.name == "")
+        // A white opens in the form only where it switches on, and with no random scene.
+        func white(_ set: [String: JSONValue], scene: String? = nil) -> Automation {
+            var step: [String: JSONValue] = ["group": "r", "set": .object(set)]
+            if let scene { step["scene"] = .string(scene) }
+            return Automation(id: "x", name: "x", enabled: true, when: .init(button: "b", press: "single"), actions: [.object(step)])
+        }
+        #expect(!AutomationsLayout.isSimple(white(["on": false, "kelvin": 2700])))
+        #expect(!AutomationsLayout.isSimple(white(["kelvin": 2700])))
+        #expect(!AutomationsLayout.isSimple(white(["on": true, "kelvin": 2700], scene: "random")))
+        #expect(AutomationsLayout.isSimple(white(["on": true, "kelvin": 2700])))
     }
 
     @Test func aRandomSceneIsSaidKeptThroughAnEditAndWrittenOnlyWhereLightsComeOn() throws {

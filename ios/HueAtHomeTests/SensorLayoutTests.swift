@@ -32,6 +32,7 @@ struct SensorLayoutTests {
     @Test func aButtonSaysItsBatteryAndUntilItHasToldOneWhatItIs() {
         #expect(SensorLayout.headline(.button("b")) == "Battery 100%")
         #expect(SensorLayout.headline(.button("b", battery: nil)) == "Button")
+        #expect(SensorLayout.headline(.button("k", battery: nil, presses: ["single", "rotate_left"])) == "Knob")
         var away = Device.button("b")
         away.reachable = false
         #expect(SensorLayout.headline(away) == "Sensor unreachable")

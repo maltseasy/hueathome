@@ -30,7 +30,7 @@ struct PressList: View {
                 if let automation = item.automation {
                     ScheduleRowView(store: store, snapshot: snapshot, automation: automation) { editing = .saved(automation.id) }
                 } else {
-                    NoPressRow(word: item.word) { editing = .new(ButtonPress(button: button, press: item.press)) }
+                    NoPressRow(press: item.press) { editing = .new(ButtonPress(button: button, press: item.press)) }
                 }
             }
         }
@@ -43,15 +43,16 @@ struct PressList: View {
     }
 }
 
-/// A press that runs nothing yet: "Press" with how it is pressed under it, and what to do about it.
+/// A press that runs nothing yet: its first word ("Press", "Turn") with the rest of it under, and what to do about it.
 private struct NoPressRow: View {
-    var word: String
+    var press: String
     var onOpen: () -> Void
 
     @Environment(\.dynamicTypeSize) private var textSize
     @ScaledMetric(relativeTo: .title2) private var timeWidth: CGFloat = 112
 
     var body: some View {
+        let words = Words.pressedParts(press)
         let large = textSize.isAccessibilitySize
         let sides =
             large
@@ -60,12 +61,12 @@ private struct NoPressRow: View {
         Button(action: onOpen) {
             sides {
                 VStack(alignment: .leading, spacing: Theme.s03) {
-                    Text("Press")
+                    Text(words.verb)
                         .type(.heading04)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .foregroundStyle(Theme.textSecondary.color)
-                    Text(word)
+                    Text(words.how)
                         .type(.label01)
                         .foregroundStyle(Theme.textSecondary.color)
                 }
@@ -88,8 +89,8 @@ private struct NoPressRow: View {
         }
         .buttonStyle(RowButtonStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Press \(word), \(AutomationsLayout.pressesNothing), \(AutomationsLayout.pressesNothingHint)")
-        .accessibilityIdentifier("press-\(word)")
+        .accessibilityLabel("\(Words.pressed(press)), \(AutomationsLayout.pressesNothing), \(AutomationsLayout.pressesNothingHint)")
+        .accessibilityIdentifier("press-\(press)")
         .accessibilityAddTraits(.isButton)
     }
 }

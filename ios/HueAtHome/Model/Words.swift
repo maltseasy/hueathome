@@ -9,10 +9,23 @@ enum Words {
         return spaced.prefix(1).uppercased() + spaced.dropFirst()
     }
 
-    /// How a button is pressed, after "Press": "once", "twice", "and hold". Another model's own presses keep the
-    /// names they come with, the underscores as spaces (`pressed` in web/api.js).
+    /// What a hand does to a button or a knob, in the order a button's rows are in: only these have words
+    /// (`PRESSES` in web/api.js).
+    static let phrases: [(press: String, phrase: String)] = [
+        ("rotate_left", "Turn left"), ("rotate_right", "Turn right"), ("single", "Press once"), ("double", "Press twice"),
+        ("hold", "Press and hold"),
+    ]
+
+    /// "Turn left", "Press once", "Press and hold". Another model's own presses keep the names they come with, the
+    /// underscores as spaces, after "Press" (`pressed` in web/api.js).
     static func pressed(_ press: String) -> String {
-        ["single": "once", "double": "twice", "hold": "and hold"][press] ?? press.replacingOccurrences(of: "_", with: " ")
+        phrases.first { $0.press == press }?.phrase ?? "Press " + press.replacingOccurrences(of: "_", with: " ")
+    }
+
+    /// That phrase as a row leads with it: the first word large ("Turn"), the rest small ("left").
+    static func pressedParts(_ press: String) -> (verb: String, how: String) {
+        let words = pressed(press).split(separator: " ", omittingEmptySubsequences: false)
+        return (String(words[0]), words.dropFirst().joined(separator: " "))
     }
 
     /// What a presence sensor sees (`sees` in web/api.js).

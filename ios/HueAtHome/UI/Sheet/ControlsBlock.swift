@@ -122,7 +122,7 @@ struct ControlsBlock: View {
 
 /// The presets in one row, each in the colour of the light it sets, with the one the light shows now marked by a
 /// line of its ink inside its edge; more of them a swipe to the side away (`Presets` in web/LightSheet.jsx).
-private struct PresetRow: View {
+struct PresetRow: View {
     var chosen: String?
     var onPick: (String) -> Void
 

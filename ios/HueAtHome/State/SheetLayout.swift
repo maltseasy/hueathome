@@ -135,9 +135,12 @@ struct SensorModel: Equatable {
 /// A button: what it says (its battery), and a line for each press (`Presses` in web/Automations.jsx).
 struct ButtonModel: Equatable {
     var device: Device
-    /// "Battery 100%", or "Button" until it has told one.
+    /// "Battery 100%", or "Button" ("Knob") until it has told one.
     var says: String
     var presses: [PressRow]
+
+    /// Over its rows: a knob is turned as well.
+    var heading: String { device.isKnob ? "When it is turned or pressed" : "When it is pressed" }
 }
 
 struct AboutRow: Equatable, Identifiable {

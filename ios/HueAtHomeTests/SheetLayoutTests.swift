@@ -302,6 +302,7 @@ struct SheetLayoutTests {
         let model = SheetLayout.sheet(for: try #require(Targets.resolve(.device("b"), in: snapshot)), in: snapshot)
         #expect(model.sensor == nil && model.controls.isEmpty && model.presence == nil)
         #expect(model.button?.says == "Battery 100%" && model.button?.presses.count == 3)
+        #expect(model.button?.heading == "When it is pressed")
         #expect(model.tabs?.first?.label == "Presses" && model.removal == "Remove this button")
         // It both waits for the button and acts on its room: one automation, once.
         #expect(model.removalCost == "Tap again: also deletes 1 automation")

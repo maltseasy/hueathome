@@ -135,16 +135,18 @@ struct AutomationSheet: View {
                         }
                     }
                     PanelSection {
-                        ContentSwitcher(
-                            options: (form.offersToggle ? [ChoiceOption(value: "toggle", label: "On and off")] : [])
-                                + [ChoiceOption(value: "on", label: "Switch on"), ChoiceOption(value: "off", label: "Switch off")],
-                            value: form.way.rawValue
-                        ) { form.way = AutomationForm.Way(rawValue: $0) ?? .on }
+                        ways(among: all)
+                        if form.moves != 0 {
+                            Level(
+                                label: "How much", hint: "\(form.by)% each time", value: form.by, range: 1...50,
+                                spokenName: "How much"
+                            ) { form.by = $0 }
+                        }
                         choice("Rooms", places, wide: false)
                         choice("Or one light", lights, wide: true)
-                        if !humidifiers.isEmpty { choice("Or a humidifier", humidifiers, wide: true) }
-                        if form.on && humid { humidifier }
-                        if form.on && !humid {
+                        if !humidifiers.isEmpty && form.moves == 0 { choice("Or a humidifier", humidifiers, wide: true) }
+                        if form.switchesOn && humid { humidifier }
+                        if form.switchesOn && !humid {
                             ContentSwitcher(
                                 options: [
                                     ChoiceOption(value: "keep", label: "Keep brightness"),
@@ -158,21 +160,20 @@ struct AutomationSheet: View {
                                     spokenName: "Brightness"
                                 ) { form.brightness = $0 }
                             }
-                            ContentSwitcher(
-                                options: [
-                                    ChoiceOption(value: "keep", label: "Keep colours"),
-                                    ChoiceOption(value: "random", label: "Random scene"),
-                                ],
-                                value: form.scene ? "random" : "keep"
-                            ) { form.scene = $0 == "random" }
+                            Choice(
+                                label: "Colours",
+                                options: AutomationForm.Look.allCases.map { ChoiceOption(value: $0.rawValue, label: $0.label) },
+                                value: form.look.rawValue
+                            ) { form.choose(AutomationForm.Look(rawValue: $0) ?? .keep) }
                             .accessibilityIdentifier("automation-colours")
                             if form.scene {
                                 Text(AutomationsLayout.randomSceneHelp)
                                     .type(.label01)
                                     .foregroundStyle(Theme.textSecondary.color)
                             }
+                            if form.white(all) { PresetRow(chosen: form.preset) { form.choose(preset: $0) } }
                         }
-                        if !humid {
+                        if !humid && form.moves == 0 {
                             Choice(
                                 label: "Fade",
                                 options: AutomationsLayout.fades.map {
@@ -203,11 +204,27 @@ struct AutomationSheet: View {
         }
     }
 
+    /// What it does with what it reaches: five tiles for a press, where a switch of two or three would cut them short.
+    @ViewBuilder private func ways(among places: [AutomationForm.Place]) -> some View {
+        let chosen = form.ways
+        let options = chosen.map { ChoiceOption(value: $0.rawValue, label: $0.label) }
+        if chosen.count > 3 {
+            Choice(label: "What it does", options: options, value: form.way.rawValue) {
+                form.choose(AutomationForm.Way(rawValue: $0) ?? .on, among: places)
+            }
+            .accessibilityIdentifier("automation-ways")
+        } else {
+            ContentSwitcher(options: options, value: form.way.rawValue) {
+                form.choose(AutomationForm.Way(rawValue: $0) ?? .on, among: places)
+            }
+        }
+    }
+
     /// At a press of a button: that is what it is, and cannot be changed here.
     private func fixed(_ trigger: ButtonPress, in shown: Snapshot) -> some View {
         VStack(alignment: .leading, spacing: Theme.s03) {
             FieldLabel(text: "When it runs")
-            Text("\(shown.devices.first { $0.id == trigger.button }?.name ?? "A removed button") · Press \(Words.pressed(trigger.press))")
+            Text("\(shown.devices.first { $0.id == trigger.button }?.name ?? "A removed button") · \(Words.pressed(trigger.press))")
                 .type(.body01)
                 .foregroundStyle(Theme.textPrimary.color)
         }

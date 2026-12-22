@@ -133,8 +133,16 @@ struct Device: Decodable, Equatable, Identifiable {
     /// the automations that wait for it (`isButton` in web/api.js).
     var isButton: Bool { capabilities["press"] != nil }
 
-    /// How a button can be pressed, as its driver names the presses: `single`, `double`, `hold`.
-    var presses: [String] { capabilities["press"]?.values ?? [] }
+    /// A knob: a button that is also turned (`isKnob` in web/api.js).
+    var isKnob: Bool { capabilities["press"]?.values?.contains { $0.hasPrefix("rotate") } == true }
+
+    /// The presses a button's rows are for: those there are words for, in that order (a knob lists many more, for a
+    /// way of working it is not in), or every one where it has none of those (`presses` in web/api.js).
+    var presses: [String] {
+        let all = capabilities["press"]?.values ?? []
+        let known = Words.phrases.map(\.press).filter(all.contains)
+        return known.isEmpty ? all : known
+    }
 
     /// A device counts as on only while it is reachable: an unreachable one may still report on.
     var isLit: Bool { reachable && state.on }

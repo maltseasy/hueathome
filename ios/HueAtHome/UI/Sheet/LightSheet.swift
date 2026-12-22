@@ -227,7 +227,7 @@ struct LightSheet: View {
                 .monospacedDigit()
                 .foregroundStyle(Theme.textPrimary.color)
         }
-        PanelSection(heading: "When it is pressed") {
+        PanelSection(heading: button.heading) {
             PressList(store: store, snapshot: shown, button: button.device.id, presses: button.presses)
                 .environment(\.tileGround, Theme.layer2)
         }
