@@ -1120,3 +1120,31 @@ test("a knob's turn moves each light that is on from where it is, its clicks add
   clicks('rotate_right', 1);
   await until(async () => (await levels()) === '10,10,10');
 });
+
+test('a knob turned up in a dark home lights it whatever a light that is away last said, and only what dims', async (t) => {
+  const zigbee = stubDriver();
+  const { act, device } = await startApp(t, { extraDrivers: [zigbee] });
+  const on = { type: 'boolean' };
+  const brightness = { type: 'number', min: 1, max: 100, unit: '%' };
+  const lamp = { nativeId: '0x03', address: 'zigbee:03', name: 'Lamp', kind: 'light', parent: null };
+  const mist = { nativeId: '0x04', address: 'zigbee:04', name: 'Mist', kind: 'humidifier', parent: null };
+  await act({ group: 'all', set: { on: false } });
+  // A lamp without power, last heard on, and a humidifier that is off.
+  zigbee.report([
+    { ...lamp, reachable: false, capabilities: { on, brightness }, state: { on: true, brightness: 80 } },
+    { ...mist, reachable: true, capabilities: { on }, state: { on: false } },
+  ]);
+  const humidifier = (await device('Mist')).id;
+  const asked = await act({ device: humidifier, set: {}, dim: 10 });
+  assert.deepEqual([asked.status, asked.body.results, zigbee.sets], [200, [], []]); // no light: nothing to dim
+  await act({ group: 'all', set: {}, dim: 10 });
+  const lights = await Promise.all(['Desk lamp', 'Ceiling', 'Shelf'].map(device));
+  assert.deepEqual(
+    lights.map(({ state }) => [state.on, state.brightness]),
+    Array(3).fill([true, 10]),
+  );
+  // A step that dims does nothing else: it switches nothing, sets no look and is no scene.
+  for (const more of [{ toggle: true }, { set: { on: true } }, { set: { kelvin: 3000 } }])
+    assert.equal((await act({ group: 'all', set: {}, dim: 10, ...more })).status, 400);
+  assert.equal((await act({ group: 'all', set: { transitionMs: 1000 }, dim: 10 })).status, 200);
+});

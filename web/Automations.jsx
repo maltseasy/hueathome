@@ -164,11 +164,20 @@ function formOf(automation, fresh = NEW) {
   };
 }
 
-/** Whether the form can show an automation whole: one step that switches, dims and fades. */
-const simple = ({ when, actions }) =>
-  Boolean(when.time || when.at || when.location || when.button) &&
-  actions.length === 1 &&
-  Object.keys(actions[0].set).every((key) => SIMPLE.includes(key));
+/** Whether the form can show an automation whole, so that saving it unchanged changes nothing: one step that
+ *  switches, dims and fades, with a white only where it switches on and is no random scene; or one that moves
+ *  the brightness and sets nothing. */
+const simple = ({ when, actions }) => {
+  const [{ set, scene, dim }] = actions;
+  const keys = Object.keys(set);
+  return (
+    Boolean(when.time || when.at || when.location || when.button) &&
+    actions.length === 1 &&
+    keys.every((key) => SIMPLE.includes(key)) &&
+    (!dim || keys.length === 0) &&
+    (!set.kelvin || (set.on === true && !scene))
+  );
+};
 
 /** Two ways to go, side by side, one tap each: Carbon's content switcher. */
 function Ways({ label, data, value, onChange }) {
@@ -243,6 +252,12 @@ function Form({ snap, automation, press, opened, onClose, from }) {
   // Every way there is for a press; at a time, on and off only, and whatever else a saved one does.
   const all = [TURNS, 'Switch on', 'Switch off', ...Object.keys(MOVES)];
   const ways = trigger ? all : all.filter((each) => ['Switch on', 'Switch off', form.what].includes(each));
+  // A humidifier has no brightness to move: what was aimed at one is aimed at the whole home.
+  const choose = (what) =>
+    setForm((old) => {
+      const lost = MOVES[what] && humidifiers.some((each) => each.value === old.target);
+      return { ...old, what, ...(lost && { target: 'group:all' }) };
+    });
   const look = (way) =>
     setForm((old) => {
       const [, kelvin, brightness] = PRESETS.find(([name]) => name === 'Bright');
@@ -368,10 +383,10 @@ function Form({ snap, automation, press, opened, onClose, from }) {
               label="What it does"
               data={ways.map((each) => ({ value: each, label: each }))}
               value={form.what}
-              onChange={put('what')}
+              onChange={choose}
             />
           ) : (
-            <Ways label="What it does" data={ways} value={form.what} onChange={put('what')} />
+            <Ways label="What it does" data={ways} value={form.what} onChange={choose} />
           )}
           {moves && (
             <Level

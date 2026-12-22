@@ -292,12 +292,16 @@ export function createHome({ db, drivers, log, version, history }) {
 
   /** A step with `dim` as it runs now: what each light is to be set to. Each one that is on moves by that many
    *  percent of full from what it was last asked for, gliding there, and one already at its end is left alone:
-   *  a knob's turn. Where it brightens and nothing it reaches is on, all of that comes on, that bright. */
+   *  a knob's turn. Where it brightens and nothing it reaches is on (of a room, on and answering: a lamp without
+   *  power, last heard on, lights nothing), all of that comes on, that bright. Only what has a brightness is
+   *  its to move or to switch on: no humidifier, and no light that is on or off and nothing between. */
   function moved({ dim, ...step }) {
     if (!dim) return { ...step, change: () => step.set };
-    const dark = dim > 0 && !reached(step).some(lit);
+    const on = (each) => lit(each) && (Boolean(step.device) || serve(each).reachable);
+    const dark = dim > 0 && !reached(step).some(on);
     const set = { transitionMs: GLIDE_MS, ...step.set, ...(dark && { on: true }) };
     const change = (device) => {
+      if (!writable(device.capabilities.brightness)) return {};
       const from = dark ? 0 : level(device);
       const to = Math.min(100, Math.max(1, from + dim));
       return typeof from === 'number' && to !== from ? { ...set, brightness: to } : {};

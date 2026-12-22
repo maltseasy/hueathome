@@ -26,13 +26,19 @@ const Change = z
  *  with `dim` it moves the brightness of what is on by that many percent of full, up or down. */
 const Dim = z.union([z.int().min(-100).max(-1), z.int().min(1).max(100)]);
 const target = (key, more) =>
-  z.strictObject({
-    [key]: z.string(),
-    set: Change,
-    toggle: z.literal(true).optional(),
-    dim: Dim.optional(),
-    ...more,
-  });
+  z
+    .strictObject({
+      [key]: z.string(),
+      set: Change,
+      toggle: z.literal(true).optional(),
+      dim: Dim.optional(),
+      ...more,
+    })
+    .refine(
+      ({ dim, set, toggle, scene }) =>
+        !dim || (!toggle && !scene && Object.keys(set).every((each) => each === 'transitionMs')),
+      'A step with `dim` only moves the brightness: it takes a fade, and no other change, `toggle` or `scene`.',
+    );
 const steps = (more) =>
   z
     .array(z.union([target('device', more), target('group', more)]))
