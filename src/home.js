@@ -14,6 +14,9 @@ const writable = (capability) => Boolean(capability) && capability.access !== 'r
 const hasValues = (change) => Object.keys(change).some((key) => key !== 'transitionMs');
 /** What a device reports for a while after a command is that command settling, not a change made elsewhere. */
 const SETTLE_MS = 3000;
+/** A step that moves the brightness glides there for this long, unless it says how long: the clicks of a
+ *  knob's turn then run into one another. */
+const GLIDE_MS = 400;
 /** A number a device only measures (light, air): it changes by itself all day, so it is not history. */
 const reading = (capability) => capability?.type === 'number' && capability.access === 'r';
 /** What a room's power switches: not its sensor, nor a humidifier in it. */
@@ -264,6 +267,11 @@ export function createHome({ db, drivers, log, version, history }) {
     const slot = slots.get(device.id);
     return slot?.next?.change.on ?? slot?.going?.on ?? live.get(device.id)?.state.on === true;
   }
+  /** How bright a light is or is on its way to being: the last brightness sent to it, else what it last reported. */
+  function level(device) {
+    const slot = slots.get(device.id);
+    return slot?.next?.change.brightness ?? slot?.going?.brightness ?? live.get(device.id)?.state.brightness;
+  }
   const members = (groupId) =>
     groupId === 'all'
       ? data.devices.filter((d) => !d.parent && d.kind === 'light')
@@ -282,21 +290,38 @@ export function createHome({ db, drivers, log, version, history }) {
     return on ? { ...step, set: { on: false, ...(transitionMs && { transitionMs }) } } : step;
   }
 
+  /** A step with `dim` as it runs now: what each light is to be set to. Each one that is on moves by that many
+   *  percent of full from what it was last asked for, gliding there, and one already at its end is left alone:
+   *  a knob's turn. Where it brightens and nothing it reaches is on, all of that comes on, that bright. */
+  function moved({ dim, ...step }) {
+    if (!dim) return { ...step, change: () => step.set };
+    const dark = dim > 0 && !reached(step).some(lit);
+    const set = { transitionMs: GLIDE_MS, ...step.set, ...(dark && { on: true }) };
+    const change = (device) => {
+      const from = dark ? 0 : level(device);
+      const to = Math.min(100, Math.max(1, from + dim));
+      return typeof from === 'number' && to !== from ? { ...set, brightness: to } : {};
+    };
+    return { ...step, set, change, quietly: true };
+  }
+
   /** Runs actions in order, each finished before the next, and answers one entry per device. `by` says who asked. */
   async function act(actions, by = 'API', { quiet = false } = {}) {
     const results = [];
     for (const [index, step] of actions.entries()) {
-      const action = settled(step);
+      const action = moved(settled(step));
       const one = action.device ? find('devices', action.device) : null;
       // "on" is never implied: without it, a light that is off is left alone.
       const switches = action.set.on !== undefined;
-      if (one && !switches && !lit(one))
+      if (one && !switches && !lit(one)) {
+        if (action.quietly) continue; // a knob turned down on a light that is off asks for nothing
         throw fail(409, 'device_off', `${one.name} is off. Switch it on first.`);
+      }
       // A room's other changes go to its lights that are on and answering: one that is away would hold up the rest.
       const takes = (device) => switches || (lit(device) && (one !== null || serve(device).reachable));
       const jobs = reached(action)
         .filter(takes)
-        .map((device) => [device, fit(device, action.set)])
+        .map((device) => [device, fit(device, action.change(device))])
         .filter(([, change]) => hasValues(change))
         .map(([device, change]) => apply(device, change, index, by, quiet));
       results.push(...(await Promise.all(jobs)));

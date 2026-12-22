@@ -22,9 +22,17 @@ const Change = z
     transitionMs: z.int().min(0).max(3_600_000),
   })
   .partial();
-/** A step: what it reaches and what it sets. With `toggle` it switches that off instead where any of it is on. */
+/** A step: what it reaches and what it sets. With `toggle` it switches that off instead where any of it is on;
+ *  with `dim` it moves the brightness of what is on by that many percent of full, up or down. */
+const Dim = z.union([z.int().min(-100).max(-1), z.int().min(1).max(100)]);
 const target = (key, more) =>
-  z.strictObject({ [key]: z.string(), set: Change, toggle: z.literal(true).optional(), ...more });
+  z.strictObject({
+    [key]: z.string(),
+    set: Change,
+    toggle: z.literal(true).optional(),
+    dim: Dim.optional(),
+    ...more,
+  });
 const steps = (more) =>
   z
     .array(z.union([target('device', more), target('group', more)]))

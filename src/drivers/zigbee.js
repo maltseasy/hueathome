@@ -74,17 +74,26 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     const senses = (name) => exposes.some((each) => each.name === name);
     if (senses('occupancy')) capabilities.occupied = { type: 'boolean', access: 'r' };
     if (senses('illuminance')) capabilities.illuminance = { type: 'number', unit: 'lx', access: 'r' };
+    // What Zigbee2MQTT says along with a press (`action_step_size`: by how much) is of that press, no reading.
+    const ofPress = (name) => name?.startsWith('action_');
     // Any other number it only measures (air quality, temperature…) is a reading, as Zigbee2MQTT names it.
     for (const { type, name, label, unit, access } of exposes)
-      if (type === 'numeric' && !(access & 2) && !capabilities[name] && name !== 'linkquality')
+      if (
+        type === 'numeric' &&
+        !(access & 2) &&
+        !capabilities[name] &&
+        name !== 'linkquality' &&
+        !ofPress(name)
+      )
         capabilities[name] = { type: 'number', ...(unit && { unit }), label, access: 'r' };
     // What is pressed and measures nothing but itself (its battery, its voltage: what Zigbee2MQTT calls
-    // diagnostic) is a button: its presses as Zigbee2MQTT names them, less the end of a hold. Each is an
-    // event, sent on as it happens and never a state.
+    // diagnostic) is a button, a knob too: its presses as Zigbee2MQTT names them, a turn's clicks among them,
+    // less the end of a hold. Each is an event, sent on as it happens and never a state.
     const action = exposes.find((each) => each.name === 'action' && each.type === 'enum');
     const values = action?.values.filter((each) => !/release$/.test(each)) ?? [];
     const watches = exposes.some(
-      ({ type, access, category }) => type !== 'enum' && !(access & 2) && category !== 'diagnostic',
+      ({ type, name, access, category }) =>
+        type !== 'enum' && !(access & 2) && category !== 'diagnostic' && !ofPress(name),
     );
     if (!main && !watches && values.length > 0) capabilities.press = { type: 'event', values, access: 'r' };
     // A presence sensor is a sensor, also one with a night light of its own; so is what only measures, and

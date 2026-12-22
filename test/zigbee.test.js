@@ -227,6 +227,17 @@ test('what only measures is a sensor too: a thermometer is no light, and a room 
   assert.deepEqual([seen.state.temperature, seen.state.humidity], [21.4, 48]);
 });
 
+test('a knob is a button whose turns are presses, and what comes with a press is no reading', async (t) => {
+  const { client, seen } = await started(t, 'TS004F', '_TZ3000_abrsvsou');
+  assert.deepEqual([seen.kind, Object.keys(seen.capabilities).sort()], ['sensor', ['battery', 'press']]);
+  const { values } = seen.capabilities.press;
+  assert.ok(
+    ['single', 'double', 'hold', 'rotate_left', 'rotate_right'].every((each) => values.includes(each)),
+  );
+  client.say(BULB, { action: 'rotate_right', action_step_size: null, battery: 100, operation_mode: 'event' });
+  assert.deepEqual([seen.pressed, seen.state], ['rotate_right', { battery: 100 }]);
+});
+
 test('a button says each press as it happens, and never the one the broker kept from before', async (t) => {
   const { client, seen } = await started(t, '3RSB22BZ');
   const press = { type: 'event', values: ['single', 'double', 'hold'], access: 'r' };

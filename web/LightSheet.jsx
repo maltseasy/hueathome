@@ -5,7 +5,6 @@ import {
   Button,
   ContentSwitcher,
   InlineNotification,
-  RadioTile,
   StructuredListBody,
   StructuredListCell,
   StructuredListRow,
@@ -16,7 +15,6 @@ import {
   TabPanel,
   TabPanels,
   Tabs,
-  TileGroup,
   Toggle,
 } from '@carbon/react';
 import { useMove } from '@mantine/hooks';
@@ -32,17 +30,19 @@ import {
   count,
   duration,
   isButton,
+  isKnob,
   isLight,
   isLit,
   isPresence,
   offTimers,
+  PRESETS,
   setter,
   timedIds,
 } from './api.js';
 import { Presses } from './Automations.jsx';
-import { Choice, Confirm, Level, Sheet, useHeld, useThrottledSend, useTop } from './controls.jsx';
+import { Choice, Confirm, Level, PresetRow, Sheet, useHeld, useThrottledSend, useTop } from './controls.jsx';
 import { HumidifierControls, MODES } from './Humidifier.jsx';
-import { cx, tint } from './look.jsx';
+import { cx } from './look.jsx';
 import { SceneBody, Scenes } from './Scenes.jsx';
 import { headline, Presence, SensorLive } from './Sensor.jsx';
 import './sheet.scss';
@@ -233,22 +233,9 @@ function Effect({ capabilities, state, set }) {
  * leaves the effects out, where the panel has them further down. Given a `set` of its own it sends nothing
  * itself: the scene builder sets a light's look with it, and puts its own switch (`lead`) where power is.
  */
-/** Whites for a purpose, one tap each, by the names Hue gives them: a white and how bright. */
-const PRESETS = [
-  ['Daylight', 6500, 100],
-  ['Cool bright', 4000, 100],
-  ['Bright', 2700, 100],
-  ['Concentrate', 4300, 100],
-  ['Read', 2900, 100],
-  ['Relax', 2200, 56],
-  ['Dimmed', 2700, 30],
-  ['Nightlight', 2000, 1],
-];
-
 /** The presets in one row, each in the colour of the light it sets, with the one the light shows now marked:
  *  its brightness, and the white nearest it can show. */
 function Presets({ capabilities, state, set, onSet }) {
-  const group = useId();
   const { min, max } = capabilities.kelvin;
   const shows = ([, kelvin, brightness]) =>
     state.brightness === brightness && Math.abs(state.kelvin - Math.min(max, Math.max(min, kelvin))) <= 60;
@@ -259,20 +246,7 @@ function Presets({ capabilities, state, set, onSet }) {
     onSet();
     sent(set({ kelvin, brightness }));
   };
-  return (
-    <div className="choice presets">
-      {/* Never undefined: Carbon would keep the last one marked, and a second tap on it would send nothing. */}
-      <TileGroup legend="Preset" name={group} valueSelected={shown ?? ''} onChange={choose}>
-        {PRESETS.map(([each, kelvin, brightness]) => (
-          <div key={each} className="preset" style={tint(kelvin, brightness)}>
-            <RadioTile id={`${group}-${each}`} value={each}>
-              {each}
-            </RadioTile>
-          </div>
-        ))}
-      </TileGroup>
-    </div>
-  );
+  return <PresetRow chosen={shown} onChoose={choose} />;
 }
 
 export function Controls({ target, capabilities, state, name, noEffect, children, set: given, lead }) {
@@ -716,7 +690,7 @@ function Body({ snap, target, it, open }) {
             <p className="seen">{headline(it)}</p>
           </section>
           <section>
-            <h3 className="label">When it is pressed</h3>
+            <h3 className="label">{isKnob(it) ? 'When it is turned or pressed' : 'When it is pressed'}</h3>
             <Presses snap={snap} button={it} />
           </section>
         </>

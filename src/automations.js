@@ -14,6 +14,10 @@ const LATE_MS = 60 * 60_000;
 const REPORT_LATE_MS = 10 * 60_000;
 /** How long a "left home" stands before it switches anything. */
 const LEFT_MS = 2 * 60_000;
+/** A knob says a turn as a press for each click. Those for an automation that moves the brightness, coming
+ *  within this of its last run, are run together at the end of it, by as many times as much: a turn tells the
+ *  lights a few times, not thirty. */
+const TURN_MS = 250;
 /** A timer that does nothing but switch one thing off: what "Switch off in" makes. */
 const offTimer = ({ enabled, when, actions: [step, ...more] }) =>
   enabled && Boolean(when.at) && !more.length && step?.set.on === false;
@@ -40,6 +44,7 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
   const dimmed = new Map(); // sensor id -> when a light in its room went off, until it sends a new level
   const missed = new Map(); // device id -> the switch-off that came due while the server was not running
   let telling = false; // the change being heard only says when a room will be switched off: nothing was seen
+  const turns = new Map(); // automation id -> {clicks, timer}: the clicks of a turn that have not run yet
   let leaving = null; // the timer of a "left home" that has not yet run what waits for it
 
   function schedule(automation) {
@@ -215,13 +220,16 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
     turn(id, true);
   }
 
-  async function run(automation) {
+  /** `times`: how many clicks of a turn this run is for. */
+  async function run(automation, times = 1) {
     log.info({ automation: automation.name }, 'Running automation');
     const by = `automation "${automation.name}"`;
     // Its steps in order; one that asks for a random scene is the scenes' to do.
     const steps = async () => {
       for (const step of automation.actions)
-        await (step.scene ? scenes.surprise(step, by) : home.act([step], by));
+        await (step.scene
+          ? scenes.surprise(step, by)
+          : home.act([step.dim ? { ...step, dim: step.dim * times } : step], by));
     };
     await steps().catch((err) => log.error(err, 'Automation failed'));
     if (!data.automations.includes(automation)) return; // deleted while its commands were on their way
@@ -264,7 +272,21 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
   const pressed = ({ device, press }) =>
     data.automations
       .filter(({ enabled, when }) => enabled && when.button === device && when.press === press)
-      .forEach(run);
+      .forEach((each) => (each.actions.some((step) => step.dim) ? click(each) : run(each)));
+
+  /** One click of a turn. The first runs at once; those that come within TURN_MS of a run wait for its end. */
+  function click(automation) {
+    const turn = turns.get(automation.id);
+    if (turn) return void turn.clicks++;
+    const go = (clicks) => {
+      turns.delete(automation.id);
+      if (!clicks || !automation.enabled || !data.automations.includes(automation)) return;
+      const next = { clicks: 0, timer: setTimeout(() => go(next.clicks), TURN_MS) };
+      turns.set(automation.id, next);
+      run(automation, clicks);
+    };
+    go(1);
+  }
 
   /** The automations that wait for the owner to leave home or come back. */
   const waitFor = (event) => data.automations.filter((each) => each.enabled && each.when.location === event);
@@ -355,6 +377,7 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
     home.events.off('press', pressed);
     jobs.forEach((job) => job.stop());
     waiting.forEach(({ timer }) => clearTimeout(timer));
+    turns.forEach(({ timer }) => clearTimeout(timer));
     clearTimeout(leaving);
   }
   return { serve, save, remove, start, stop, located, unlocated };

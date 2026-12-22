@@ -1071,3 +1071,52 @@ test('a step may dress what it switches on in a random scene: a colour for each 
   );
   await until(async () => (await state()).automations.length === 0);
 });
+
+test("a knob's turn moves each light that is on from where it is, its clicks adding up, and lights a dark home low", async (t) => {
+  const zigbee = stubDriver();
+  const { api, act, device, bridge } = await startApp(t, { extraDrivers: [zigbee] });
+  const press = { type: 'event', values: ['rotate_left', 'rotate_right'], access: 'r' };
+  const seen = { nativeId: '0x02', address: 'zigbee:02', name: 'Knob', kind: 'sensor', parent: null };
+  const knob = { ...seen, reachable: true, capabilities: { press }, state: {} };
+  zigbee.report([knob]);
+  const { id } = await device('Knob');
+  const turn = (name, way, dim) => ({
+    name,
+    when: { button: id, press: way },
+    actions: [{ group: 'all', set: {}, dim }],
+  });
+  assert.equal((await api('POST', '/automations', turn('Dimmer', 'rotate_left', -10))).status, 201);
+  assert.equal((await api('POST', '/automations', turn('Brighter', 'rotate_right', 10))).status, 201);
+  assert.equal((await api('POST', '/automations', turn('Nothing', 'rotate_right', 0))).status, 400);
+  const clicks = (way, times) =>
+    Array.from({ length: times }, () => zigbee.report([{ ...knob, pressed: way }]));
+  const levels = async () => {
+    const lights = await Promise.all(['Desk lamp', 'Ceiling', 'Shelf'].map(device));
+    return lights.map(({ state }) => (state.on ? state.brightness : 'off')).join();
+  };
+  // Four clicks faster than the lights can be told: the desk lamp (at 50) and the shelf (at 100) each end 40
+  // lower, told twice and not four times, and the ceiling, which is off, is left alone.
+  clicks('rotate_left', 4);
+  await until(async () => (await levels()) === '10,off,60');
+  assert.equal(bridge.puts.length, 4);
+  assert.deepEqual(bridge.puts[0].body.dynamics, { duration: 400 });
+  // A light at its lowest stays on, and is not told again.
+  clicks('rotate_left', 2);
+  await until(async () => (await levels()) === '1,off,40');
+  bridge.puts.length = 0;
+  clicks('rotate_left', 1);
+  await until(async () => (await levels()) === '1,off,30');
+  assert.deepEqual(
+    bridge.puts.map((put) => put.id),
+    ['light-3'],
+  );
+  // The same step as a plain command; turned down on a light that is off, it asks for nothing.
+  const ceiling = (await device('Ceiling')).id;
+  const down = await act({ device: ceiling, set: {}, dim: -10 });
+  assert.deepEqual([down.status, down.body.results], [200, []]);
+  // Turned up where nothing is on, everything comes on, that low.
+  await act({ group: 'all', set: { on: false } });
+  await wait(300); // the last turn is over
+  clicks('rotate_right', 1);
+  await until(async () => (await levels()) === '10,10,10');
+});

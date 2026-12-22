@@ -125,6 +125,13 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   subscribes anew). An automation whose `when` is `{button, press}` runs at each such press, and goes when its
   button is removed. A step with `toggle` switches what it reaches off where any of that answers and is on, and
   else does its `set`: the page's "On and off". A press is in the log, not in the history.
+  A **knob** is a button that is also turned: each click of a turn is a press (`rotate_left`, `rotate_right`),
+  and what Zigbee2MQTT says with a press (`action_…`: by how much) is no reading. A step with `dim` (percent of
+  full, up or down; in `POST /actions` too) moves each light it reaches that is on from what it was last asked
+  for, gliding, and never switches one off; where it brightens and nothing it reaches is on, all of that comes
+  on, that bright. The clicks of a turn that come faster than the lights can be told are run together
+  (`TURN_MS` in `automations.js`). The page gives a row to the presses it has words for (`presses` in
+  `web/api.js`): a knob lists more, for a way of working it is not in.
 - **Validate at the edge** with the zod schemas in `api.js`; drivers may assume a change is valid.
 - **Errors:** `fail(status, code, message)` for anything expected, with a message a person can act on.
   Anything else is a bug and answers 500.
@@ -171,8 +178,9 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   its last hour as a chart and what it reported, and, like its room's, holds the room's presence rule. A button
   has its tile in its room's panel and no line on Home; its panel has a row for each of its presses with what
   that runs ("Does nothing yet" until it is set up), and a tap opens the automation's editor with the press
-  fixed, "On and off" for the button's own room to start with. An automation that switches lights on keeps
-  their colours or gives them a random scene ("Colours" in its editor). Automations
+  fixed, "On and off" for the button's own room to start with, and a knob's turn "Brighter" or "Dimmer" by so
+  much each time. An automation that switches lights on keeps their colours, gives them a random scene or sets
+  a white, one of the presets ("Colours" in its editor). Automations
   shows each room that follows its sensor, with its rule to change right there, each button with the same rows
   for its presses, then what runs at a time as rows
   (the time large, its days, what it does, when next, a switch), in order of the time of day (a timer for a later

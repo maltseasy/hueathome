@@ -1,7 +1,8 @@
 // The server on fakes, with rooms, on port 8788 (PORT): a Hue bridge, the Govee floor lamp, a Zigbee
 // presence sensor that sees someone (EMPTY=1: no one, so its room counts down to switching off), a Zigbee
-// button whose one press switches its room, and a Dreo humidifier (DRY=1: its tank is empty). What the iPhone app's UI tests run against, and a way to look at the
-// page without touching a real light.
+// button whose one press switches its room, a Zigbee knob whose turns dim the whole home, and a Dreo
+// humidifier (DRY=1: its tank is empty). What the iPhone app's UI tests run against, and a way to look at
+// the page without touching a real light.
 import { fail, hexToXy } from '../src/color.js';
 import { CAPABILITIES as HUMIDIFIER } from '../src/drivers/dreo.js';
 import { goveeDriver } from '../src/drivers/govee.js';
@@ -38,7 +39,7 @@ const rooms = {
     'Bedside button',
   ],
   Kitchen: ['Pendant'],
-  Hallway: ['Hallway', 'Landing'],
+  Hallway: ['Hallway', 'Landing', 'Hallway knob'],
   Garage: [],
 };
 
@@ -78,12 +79,28 @@ const button = {
   },
   state: { battery: 100 },
 };
+// A knob as zigbee.js reports one: a button that is also turned, with the presses of both ways it can work in.
+const knob = {
+  ...button,
+  nativeId: '0x00000000000000b2',
+  address: 'zigbee:00000000000000b2',
+  name: 'Hallway knob',
+  model: 'Smart knob',
+  capabilities: {
+    ...button.capabilities,
+    press: {
+      type: 'event',
+      values: ['toggle', 'brightness_step_up', 'single', 'double', 'hold', 'rotate_left', 'rotate_right'],
+      access: 'r',
+    },
+  },
+};
 const zigbee = stubDriver();
 zigbee.name = 'Zigbee';
 zigbee.actions = { join() {} };
 zigbee.status = () => ({ status: 'ok', message: null, actions: [{ name: 'join', label: 'Add a device' }] });
 // What it says is a copy: the server keeps what it was told, and a change must differ from the last thing said.
-const say = () => zigbee.report([{ ...sensor, state: { ...sensor.state } }, button]);
+const say = () => zigbee.report([{ ...sensor, state: { ...sensor.state } }, button, knob]);
 zigbee.set = async (nativeId, change) => {
   Object.assign(sensor.state, change);
   say();
@@ -190,6 +207,15 @@ await api('POST', '/automations', {
   when: { button: devices.find((each) => each.name === 'Bedside button').id, press: 'single' },
   actions: [{ group: ids.Bedroom, set: { on: true }, toggle: true }],
 });
+for (const [name, press, dim] of [
+  ['Whole home dimmer', 'rotate_left', -10],
+  ['Whole home brighter', 'rotate_right', 10],
+])
+  await api('POST', '/automations', {
+    name,
+    when: { button: devices.find((each) => each.name === 'Hallway knob').id, press },
+    actions: [{ group: 'all', set: {}, dim }],
+  });
 await api('POST', '/automations', {
   name: 'Leaving home',
   when: { location: 'leave' },

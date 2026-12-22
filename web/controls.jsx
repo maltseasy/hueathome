@@ -12,8 +12,8 @@ import {
 } from '@carbon/react';
 import { useMediaQuery, useThrottledCallback } from '@mantine/hooks';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { refocus } from './api.js';
-import { cx } from './look.jsx';
+import { PRESETS, refocus } from './api.js';
+import { cx, tint } from './look.jsx';
 
 /** A held value is let go after this long, should its request never return. */
 const HOLD_MS = 10_000;
@@ -232,6 +232,25 @@ export function Choice({ label, data, value, onChange, multiple = false, wide = 
           <RadioTile key={each.value} id={`${name}-${each.value}`} value={each.value}>
             {each.label}
           </RadioTile>
+        ))}
+      </TileGroup>
+    </div>
+  );
+}
+
+/** The presets in one row, each in the colour of the light it sets; `chosen`: the name of the one marked. */
+export function PresetRow({ chosen, onChoose }) {
+  const group = useId();
+  return (
+    <div className="choice presets">
+      {/* Never undefined: Carbon would keep the last one marked, and a second tap on it would send nothing. */}
+      <TileGroup legend="Preset" name={group} valueSelected={chosen ?? ''} onChange={onChoose}>
+        {PRESETS.map(([each, kelvin, brightness]) => (
+          <div key={each} className="preset" style={tint(kelvin, brightness)}>
+            <RadioTile id={`${group}-${each}`} value={each}>
+              {each}
+            </RadioTile>
+          </div>
         ))}
       </TileGroup>
     </div>

@@ -147,10 +147,40 @@ export const isPresence = (device) => Boolean(device.capabilities.occupied);
 /** A button: what is only pressed. Each of its presses runs the automations that wait for it. */
 export const isButton = (device) => Boolean(device.capabilities.press);
 
-/** How a button is pressed, after "Press": "once", "twice", "and hold". Another model's own presses keep
- *  the names they come with. */
-const PRESSES = { single: 'once', double: 'twice', hold: 'and hold' };
-export const pressed = (press) => PRESSES[press] ?? press.replaceAll('_', ' ');
+/** What a hand does to a button or a knob, in words. Another model's own presses keep the names they come
+ *  with. */
+const PRESSES = {
+  rotate_left: 'Turn left',
+  rotate_right: 'Turn right',
+  single: 'Press once',
+  double: 'Press twice',
+  hold: 'Press and hold',
+};
+export const pressed = (press) => PRESSES[press] ?? `Press ${press.replaceAll('_', ' ')}`;
+
+/** The presses a button's rows are for: those there are words for, in that order (a knob lists many more, for
+ *  a way of working it is not in), or every one where it has none of those. */
+export function presses({ capabilities }) {
+  const { values } = capabilities.press;
+  const known = Object.keys(PRESSES).filter((each) => values.includes(each));
+  return known.length > 0 ? known : values;
+}
+
+/** A knob: a button that is also turned. */
+export const isKnob = (device) =>
+  isButton(device) && device.capabilities.press.values.some((each) => each.startsWith('rotate'));
+
+/** Whites for a purpose, one tap each, by the names Hue gives them: a white and how bright. */
+export const PRESETS = [
+  ['Daylight', 6500, 100],
+  ['Cool bright', 4000, 100],
+  ['Bright', 2700, 100],
+  ['Concentrate', 4300, 100],
+  ['Read', 2900, 100],
+  ['Relax', 2200, 56],
+  ['Dimmed', 2700, 30],
+  ['Nightlight', 2000, 1],
+];
 
 /** What a presence sensor sees, in words. */
 export function sees({ reachable, state }) {

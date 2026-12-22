@@ -12,9 +12,21 @@ import {
 } from '@carbon/react';
 import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { call, clock, count, duration, isButton, isLight, isLit, isPresence, pressed } from './api.js';
+import {
+  call,
+  clock,
+  count,
+  duration,
+  isButton,
+  isLight,
+  isLit,
+  isPresence,
+  PRESETS,
+  pressed,
+  presses,
+} from './api.js';
 import './automations.scss';
-import { Choice, Confirm, Level, Live, Sheet, useHeld } from './controls.jsx';
+import { Choice, Confirm, Level, Live, PresetRow, Sheet, useHeld } from './controls.jsx';
 import { MODES, ModeLevel, ModeSwitch } from './Humidifier.jsx';
 import { when as past } from './LightSheet.jsx';
 import { cx } from './look.jsx';
@@ -35,14 +47,27 @@ const kindOf = ({ location, at }) =>
 const titled = (day) => day[0].toUpperCase() + day.slice(1);
 const choices = (minutes, none) =>
   minutes.map((each) => ({ value: String(each), label: each ? duration(each * 60000) : none }));
-const SIMPLE = ['on', 'brightness', 'transitionMs', 'mode', 'targetHumidity', 'mist']; // what the form can show of a step
-/** What a step does. "On and off" is a button's: off where any of what it reaches is on, on where none is. */
+/** What the form can show of a step. */
+const SIMPLE = ['on', 'brightness', 'kelvin', 'transitionMs', 'mode', 'targetHumidity', 'mist'];
+/** What a step does. "On and off" is a button's: off where any of what it reaches is on, on where none is.
+ *  "Brighter" and "Dimmer" are a knob's turns, a button's too: the lights that are on, moved from where each is. */
 const TURNS = 'On and off';
-const HOW = { 'Switch on': 'on', 'Switch off': 'off', [TURNS]: 'on and off' };
+const MOVES = { Brighter: 1, Dimmer: -1 };
+const HOW = {
+  'Switch on': 'on',
+  'Switch off': 'off',
+  [TURNS]: 'on and off',
+  Brighter: 'brighter',
+  Dimmer: 'dimmer',
+};
 /** A light switched on keeps the brightness it was last at, or is given one. */
 const KEEPS = ['Keep brightness', 'Set brightness'];
-/** And the colours it had, or a random scene: colours picked anew each time, for the lights that take them. */
-const LOOKS = ['Keep colours', 'Random scene'];
+/** And the colours it had, a random scene (colours picked anew each time, for the lights that take them), or
+ *  a white: one of the presets. */
+const LOOKS = ['Keep colours', 'Random scene', 'White'];
+/** The preset a step's white and brightness are, if they are one. */
+const presetOf = ({ kelvin, brightness }) =>
+  PRESETS.find(([, white, level]) => white === kelvin && level === brightness);
 const NEW = {
   name: '',
   kind: 'At a time',
@@ -52,7 +77,9 @@ const NEW = {
   target: 'group:all',
   what: 'Switch on',
   brightness: 100,
+  by: 10, // percent of full each time: "Brighter" and "Dimmer"
   scene: false,
+  kelvin: null, // none: no white is set
   fadeMin: '0',
   mode: 'sleep', // a humidifier's
   targetHumidity: 50,
@@ -83,14 +110,18 @@ function whenNext(iso) {
 }
 
 /** What one step does: "Office on · 60% · fades over 15 min". */
-function doesText(snap, { group, device, set, toggle, scene }) {
+function doesText(snap, { group, device, set, toggle, scene, dim }) {
   const it =
     group === 'all'
       ? { name: 'Whole home' }
       : snap[group ? 'groups' : 'devices'].find((each) => each.id === (group ?? device));
-  const how = toggle ? HOW[TURNS] : set.on === false ? 'off' : 'on';
+  const moves = dim && `${dim > 0 ? 'brighter' : 'dimmer'} by ${Math.abs(dim)}%`;
+  const how = moves || (toggle ? HOW[TURNS] : set.on === false ? 'off' : 'on');
   const words = [`${it?.name ?? 'A removed light'} ${how}`];
-  if (set.on !== false && set.brightness) words.push(`${set.brightness}%`);
+  const preset = set.on !== false && presetOf(set)?.[0]; // a preset says its brightness too
+  if (preset) words.push(preset);
+  if (set.on !== false && !preset && set.brightness) words.push(`${set.brightness}%`);
+  if (set.on !== false && !preset && set.kelvin) words.push(`${set.kelvin} K`);
   if (set.on !== false && scene) words.push('random scene');
   const mode = MODES.find((each) => each.value === set.mode)?.label;
   if (mode) words.push(set.mist ? `${mode} · mist ${set.mist}` : `${mode} to ${set.targetHumidity}%`);
@@ -112,7 +143,8 @@ function nameFor(does, time) {
 function formOf(automation, fresh = NEW) {
   if (!automation) return fresh;
   const { name, when, actions } = automation;
-  const [{ group, device, set, toggle, scene }] = actions;
+  const [{ group, device, set, toggle, scene, dim }] = actions;
+  const moves = dim && (dim > 0 ? 'Brighter' : 'Dimmer');
   return {
     name,
     kind: kindOf(when),
@@ -120,9 +152,11 @@ function formOf(automation, fresh = NEW) {
     days: when.days ?? DAYS,
     minutes: when.at ? '' : '30',
     target: group ? `group:${group}` : `device:${device}`,
-    what: toggle ? TURNS : set.on === false ? 'Switch off' : 'Switch on',
+    what: moves || (toggle ? TURNS : set.on === false ? 'Switch off' : 'Switch on'),
     brightness: set.brightness ?? null, // none: each light comes on as bright as it was
+    by: Math.abs(dim ?? NEW.by),
     scene: Boolean(scene),
+    kelvin: set.kelvin ?? null,
     fadeMin: String((set.transitionMs ?? 0) / 60000),
     mode: set.mode ?? NEW.mode,
     targetHumidity: set.targetHumidity ?? NEW.targetHumidity,
@@ -169,18 +203,23 @@ function Form({ snap, automation, press, opened, onClose, from }) {
   const humidifiers = pick(tops.filter((device) => device.kind === 'humidifier'));
   const labelOf = (value) =>
     [...places, ...lights, ...humidifiers].find((each) => each.value === value)?.label;
-  // One that dresses its lights in a random scene is named for that.
-  const does = (target, what, scene) =>
-    `${labelOf(target)} ${scene ? (what === TURNS ? 'random scene or off' : 'random scene') : HOW[what]}`;
+  // One that dresses its lights in a random scene, or sets a white, is named for that.
+  const does = ({ target, what, scene, kelvin, brightness }) => {
+    const white = kelvin && (presetOf({ kelvin, brightness })?.[0].toLowerCase() ?? 'white');
+    const look = scene ? 'random scene' : white;
+    return `${labelOf(target)} ${look ? (what === TURNS ? `${look} or off` : look) : HOW[what]}`;
+  };
   const [form, setForm] = useState(() => {
-    // A press starts as the switch of the button's own room, its lights coming on as bright as they were.
+    // A press starts as the switch of the button's own room, its lights coming on as bright as they were; a
+    // knob's turn as that room brighter or dimmer.
     const own = rooms.find((room) => room.deviceIds.includes(trigger?.button))?.id ?? 'all';
-    const fresh = trigger ? { ...NEW, what: TURNS, brightness: null, target: `group:${own}` } : NEW;
+    const what = { rotate_right: 'Brighter', rotate_left: 'Dimmer' }[trigger?.press] ?? TURNS;
+    const fresh = trigger ? { ...NEW, what, brightness: null, target: `group:${own}` } : NEW;
     const saved = formOf(automation, fresh);
     if (!automation) return saved;
     // A name it would have been given anyway was never typed: it goes on following what is chosen. The time
     // in one is as this device writes it, or as the server does.
-    const step = does(saved.target, saved.what, saved.scene);
+    const step = does(saved);
     const { time } = automation.when; // a timer has none
     const given = [nameFor(step), nameFor(step, time && clock(time)), nameFor(step, time)];
     return given.includes(saved.name) ? { ...saved, name: '' } : saved;
@@ -192,24 +231,47 @@ function Form({ snap, automation, press, opened, onClose, from }) {
   const humid = humidifiers.some((each) => each.value === form.target);
   const timer = form.kind === 'Timer';
   const crossing = CROSSING[form.kind]; // 'leave' or 'arrive': it runs as the phone says so
-  const on = form.what !== 'Switch off';
+  const moves = MOVES[form.what]; // 1 or -1: it moves the brightness, and switches nothing
+  const on = !moves && form.what !== 'Switch off';
   const target = labelOf(form.target); // none: removed meanwhile
   const timed = /^\d\d:\d\d$/.test(form.time); // a whole time: the field is empty until it is one
   const kept = timer && !form.minutes && Date.parse(automation?.when.at) > Date.now(); // its time stays
   const atTime = !trigger && !timer && !crossing && timed;
   const dressed = on && !humid && form.scene; // lights switched on in a random scene
-  const named = nameFor(does(form.target, form.what, dressed), atTime && clock(form.time));
+  const white = on && !humid && !form.scene && form.kelvin; // or in a white
+  const named = nameFor(does({ ...form, scene: dressed, kelvin: white }), atTime && clock(form.time));
+  // Every way there is for a press; at a time, on and off only, and whatever else a saved one does.
+  const all = [TURNS, 'Switch on', 'Switch off', ...Object.keys(MOVES)];
+  const ways = trigger ? all : all.filter((each) => ['Switch on', 'Switch off', form.what].includes(each));
+  const look = (way) =>
+    setForm((old) => {
+      const [, kelvin, brightness] = PRESETS.find(([name]) => name === 'Bright');
+      if (way === LOOKS[2]) return { ...old, scene: false, kelvin, brightness };
+      return { ...old, scene: way === LOOKS[1], kelvin: null };
+    });
+  const preset = (name) => {
+    const [, kelvin, brightness] = PRESETS.find(([each]) => each === name);
+    setForm((old) => ({ ...old, kelvin, brightness }));
+  };
   const ready =
     target && (trigger || crossing || (timer ? form.minutes || kept : timed && form.days.length > 0));
   async function save() {
     const [type, id] = form.target.split(':');
     const fade = Number(form.fadeMin) ? { transitionMs: form.fadeMin * 60000 } : {};
     const level = form.mode === 'manual' ? { mist: form.mist } : { targetHumidity: form.targetHumidity };
-    const set = humid
-      ? { on, ...(on && { mode: form.mode, ...level }) }
-      : on
-        ? { on: true, ...(form.brightness !== null && { brightness: form.brightness }), ...fade }
-        : { on: false, ...fade };
+    const lit = {
+      on: true,
+      ...(form.brightness !== null && { brightness: form.brightness }),
+      ...(white && { kelvin: form.kelvin }),
+      ...fade,
+    };
+    const set = moves
+      ? {}
+      : humid
+        ? { on, ...(on && { mode: form.mode, ...level }) }
+        : on
+          ? lit
+          : { on: false, ...fade };
     const days = DAYS.filter((day) => form.days.includes(day));
     const when = trigger
       ? { button: trigger.button, press: trigger.press }
@@ -219,6 +281,7 @@ function Form({ snap, automation, press, opened, onClose, from }) {
           ? form.minutes && { inMs: form.minutes * 60000 }
           : { time: form.time, ...(days.length < 7 && { days }) };
     const step = { [type]: id, set, ...(form.what === TURNS && { toggle: true }) };
+    if (moves) step.dim = moves * form.by;
     if (dressed) step.scene = 'random';
     const body = { name: form.name.trim() || named, actions: [step] };
     if (when) body.when = when;
@@ -252,7 +315,7 @@ function Form({ snap, automation, press, opened, onClose, from }) {
             <div className="trigger">
               <span>When it runs</span>
               <p>
-                {button?.name ?? 'A removed button'} · Press {pressed(trigger.press)}
+                {button?.name ?? 'A removed button'} · {pressed(trigger.press)}
               </p>
             </div>
           ) : (
@@ -300,19 +363,29 @@ function Form({ snap, automation, press, opened, onClose, from }) {
           )}
         </section>
         <section>
-          <Ways
-            label="What it does"
-            data={
-              trigger || form.what === TURNS
-                ? [TURNS, 'Switch on', 'Switch off']
-                : ['Switch on', 'Switch off']
-            }
-            value={form.what}
-            onChange={put('what')}
-          />
+          {ways.length > 3 ? (
+            <Choice
+              label="What it does"
+              data={ways.map((each) => ({ value: each, label: each }))}
+              value={form.what}
+              onChange={put('what')}
+            />
+          ) : (
+            <Ways label="What it does" data={ways} value={form.what} onChange={put('what')} />
+          )}
+          {moves && (
+            <Level
+              label="How much"
+              hint={(value) => `${value}% each time`}
+              min={1}
+              max={50}
+              value={form.by}
+              onSend={put('by')}
+            />
+          )}
           <Choice label="Rooms" data={places} value={form.target} onChange={put('target')} />
           <Choice wide label="Or one light" data={lights} value={form.target} onChange={put('target')} />
-          {humidifiers.length > 0 && (
+          {humidifiers.length > 0 && !moves && (
             <Choice
               wide
               label="Or a humidifier"
@@ -352,17 +425,18 @@ function Form({ snap, automation, press, opened, onClose, from }) {
             />
           )}
           {on && !humid && (
-            <Ways
+            <Choice
               label="Colours"
-              data={LOOKS}
-              value={LOOKS[form.scene ? 1 : 0]}
-              onChange={(way) => put('scene')(way === LOOKS[1])}
+              data={LOOKS.map((each) => ({ value: each, label: each }))}
+              value={LOOKS[form.scene ? 1 : form.kelvin ? 2 : 0]}
+              onChange={look}
             />
           )}
           {dressed && (
             <p className="helper">New colours each time it runs, on the lights that take colour.</p>
           )}
-          {!humid && (
+          {white && <PresetRow chosen={presetOf(form)?.[0]} onChoose={preset} />}
+          {!humid && !moves && (
             <Choice
               label="Fade"
               data={choices([0, 1, 5, 15, 30], 'At once')}
@@ -455,7 +529,7 @@ function Row({ snap, automation, onOpen }) {
         <span className="when">
           <span className="clock">
             {when.button
-              ? 'Press'
+              ? pressed(when.press).split(' ')[0]
               : when.location
                 ? kindOf(when).split(' ')[0]
                 : when.at || when.time
@@ -463,7 +537,7 @@ function Row({ snap, automation, onOpen }) {
                   : '–'}
           </span>
           {when.button ? (
-            <span className="once">{pressed(when.press)}</span>
+            <span className="once">{pressed(when.press).split(' ').slice(1).join(' ')}</span>
           ) : when.location ? (
             <span className="once">home</span>
           ) : when.at ? (
@@ -503,13 +577,14 @@ export function Presses({ snap, button, label }) {
   const automation = snap.automations.find(({ id }) => id === panel.id);
   const own = snap.automations.filter(({ when }) => when.button === button.id);
   const runs = (press) => own.filter(({ when }) => when.press === press);
-  // Every press it has, and any other one of its automations waits for: none is left without a row.
-  const presses = [...new Set([...button.capabilities.press.values, ...own.map(({ when }) => when.press)])];
+  // The presses it has words for, and any other one of its automations waits for: none is left without a row.
+  const rows = [...new Set([...presses(button), ...own.map(({ when }) => when.press)])];
   return (
     <>
       <ContainedList className="timed-list" kind="on-page" label={label}>
-        {presses.flatMap((press) => {
+        {rows.flatMap((press) => {
           const set = runs(press);
+          const [verb, ...how] = pressed(press).split(' ');
           if (set.length > 0)
             return set.map((each) => (
               <Row key={each.id} snap={snap} automation={each} onOpen={() => edit(press, each.id)} />
@@ -518,8 +593,8 @@ export function Presses({ snap, button, label }) {
             <ContainedListItem key={press} className="timed off" onClick={() => edit(press)}>
               <span className="timed-body">
                 <span className="when">
-                  <span className="clock">Press</span>
-                  <span className="once">{pressed(press)}</span>
+                  <span className="clock">{verb}</span>
+                  <span className="once">{how.join(' ')}</span>
                 </span>
                 <span className="what">
                   <span className="name">Does nothing yet</span>
