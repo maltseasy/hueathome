@@ -155,22 +155,28 @@ const PRESSES = {
   single: 'Press once',
   double: 'Press twice',
   hold: 'Press and hold',
+};
+/** A knob pushed in and turned says so as a step of the white. On another remote that is a key of its own. */
+const PUSHED = {
   color_temperature_step_down: 'Push and turn left',
   color_temperature_step_up: 'Push and turn right',
 };
-export const pressed = (press) => PRESSES[press] ?? `Press ${press.replaceAll('_', ' ')}`;
-
-/** The presses a button's rows are for: those there are words for, in that order (a knob lists many more, for
- *  a way of working it is not in), or every one where it has none of those. */
-export function presses({ capabilities }) {
-  const { values } = capabilities.press;
-  const known = Object.keys(PRESSES).filter((each) => values.includes(each));
-  return known.length > 0 ? known : values;
-}
 
 /** A knob: a button that is also turned. */
 export const isKnob = (device) =>
   isButton(device) && device.capabilities.press.values.some((each) => each.startsWith('rotate'));
+
+const wordsOf = (button) => (button && isKnob(button) ? { ...PRESSES, ...PUSHED } : PRESSES);
+/** A press of `button` in words. */
+export const pressed = (press, button) => wordsOf(button)[press] ?? `Press ${press.replaceAll('_', ' ')}`;
+
+/** The presses a button's rows are for: those there are words for, in that order (a knob lists more, which
+ *  nothing it does ever says), or every one where it has none of those. */
+export function presses(button) {
+  const { values } = button.capabilities.press;
+  const known = Object.keys(wordsOf(button)).filter((each) => values.includes(each));
+  return known.length > 0 ? known : values;
+}
 
 /** Whites for a purpose, one tap each, by the names Hue gives them: a white and how bright. */
 export const PRESETS = [

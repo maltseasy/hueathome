@@ -79,7 +79,8 @@ const button = {
   },
   state: { battery: 100 },
 };
-// A knob as zigbee.js reports one: a button that is also turned, with the presses of both ways it can work in.
+// A knob as zigbee.js reports one: a button that is also turned and pushed in and turned, with two presses
+// that nothing it does ever says.
 const knob = {
   ...button,
   nativeId: '0x00000000000000b2',
@@ -90,7 +91,17 @@ const knob = {
     ...button.capabilities,
     press: {
       type: 'event',
-      values: ['toggle', 'brightness_step_up', 'single', 'double', 'hold', 'rotate_left', 'rotate_right'],
+      values: [
+        'single',
+        'rotate_right',
+        'rotate_left',
+        'color_temperature_step_up',
+        'color_temperature_step_down',
+        'saturation_move',
+        'hold',
+        'hue_stop',
+        'double',
+      ],
       access: 'r',
     },
   },

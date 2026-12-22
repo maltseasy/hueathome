@@ -41,6 +41,7 @@ export function createHome({ db, drivers, log, version, history }) {
   const said = new Map(); // what the event stream last said of each document
   const slots = new Map(); // device id -> the command on its way (`going`) and the one waiting behind it (`next`)
   const commanded = new Map(); // device id -> when a command to it last ended
+  const asked = new Map(); // device id -> {brightness, at}: the brightness last sent to it, and when
   const answered = new Set(); // devices that have answered since the server started
   const since = new Map(); // sensor id -> when it last began or stopped seeing someone (not kept over a restart)
   const offAt = new Map(); // sensor id -> when its room will be switched off, while that counts down
@@ -244,6 +245,7 @@ export function createHome({ db, drivers, log, version, history }) {
     if (!quiet) events.emit('command', { device: device.id, set, by });
     try {
       await send(device, change);
+      if (set.brightness !== undefined) asked.set(device.id, { brightness: set.brightness, at: Date.now() });
       if (!quiet) history?.record(device.id, 'command', by, { set, error: away });
       const values = { ...set };
       const entry = live.get(device.id) ?? { state: {}, reachable: false };
@@ -268,10 +270,19 @@ export function createHome({ db, drivers, log, version, history }) {
     const slot = slots.get(device.id);
     return slot?.next?.change.on ?? slot?.going?.on ?? live.get(device.id)?.state.on === true;
   }
-  /** How bright a light is or is on its way to being: the last brightness sent to it, else what it last reported. */
+  /** How bright a light is or is on its way to being: the last brightness sent to it, else what it last
+   *  reported. A brightness sent a moment ago still counts once it has gone: a bridge tells of each command some
+   *  time after it, and during a knob's turn that word is of a step already left behind. */
   function level(device) {
     const slot = slots.get(device.id);
-    return slot?.next?.change.brightness ?? slot?.going?.brightness ?? live.get(device.id)?.state.brightness;
+    const last = asked.get(device.id);
+    const fresh = last && Date.now() - last.at < SETTLE_MS ? last.brightness : undefined;
+    return (
+      slot?.next?.change.brightness ??
+      slot?.going?.brightness ??
+      fresh ??
+      live.get(device.id)?.state.brightness
+    );
   }
   const members = (groupId) =>
     groupId === 'all'

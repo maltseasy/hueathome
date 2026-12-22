@@ -239,9 +239,11 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
         // A press is news only as it happens. The broker keeps each device's last message and sends it again
         // to whoever starts listening: a press in that one was made before, and must not be done again.
         if (!packet?.retain && presses.includes(press)) pressed = press;
-        // A turn sent as a Zigbee step says how far it went, of the whole brightness: here in percent.
+        // A turn sent as a Zigbee step says how far it went, of the whole brightness: here in percent. Only a
+        // turn: a remote's key that steps the brightness is a press, however large a step it names.
         const size = body.action_step_size;
-        if (pressed && /^brightness_step_/.test(action) && size > 0) far = (size / FULL) * 100;
+        const turn = press !== action && /^brightness_step_/.test(action);
+        if (pressed && turn && size > 0) far = (size / FULL) * 100;
       } else {
         [id, device] = named(name.replace(/\/availability$/, ''));
         if (!device) return;

@@ -330,7 +330,7 @@ function Form({ snap, automation, press, opened, onClose, from }) {
             <div className="trigger">
               <span>When it runs</span>
               <p>
-                {button?.name ?? 'A removed button'} · {pressed(trigger.press)}
+                {button?.name ?? 'A removed button'} · {pressed(trigger.press, button)}
               </p>
             </div>
           ) : (
@@ -525,6 +525,9 @@ function Row({ snap, automation, onOpen }) {
     return nextRunAt && `Next: ${whenNext(nextRunAt)}`;
   };
   const does = actions.map((action) => doesText(snap, action)).join('; ');
+  // A press in its button's words: "Turn left", "Press once".
+  const button = when.button && snap.devices.find((device) => device.id === when.button);
+  const said = when.button ? pressed(when.press, button) : '';
   return (
     <ContainedListItem
       className={cx('timed', !run && 'off')}
@@ -544,7 +547,7 @@ function Row({ snap, automation, onOpen }) {
         <span className="when">
           <span className="clock">
             {when.button
-              ? pressed(when.press).split(' ')[0]
+              ? said.split(' ')[0]
               : when.location
                 ? kindOf(when).split(' ')[0]
                 : when.at || when.time
@@ -552,7 +555,7 @@ function Row({ snap, automation, onOpen }) {
                   : '–'}
           </span>
           {when.button ? (
-            <span className="once">{pressed(when.press).split(' ').slice(1).join(' ')}</span>
+            <span className="once">{said.split(' ').slice(1).join(' ')}</span>
           ) : when.location ? (
             <span className="once">home</span>
           ) : when.at ? (
@@ -599,7 +602,7 @@ export function Presses({ snap, button, label }) {
       <ContainedList className="timed-list" kind="on-page" label={label}>
         {rows.flatMap((press) => {
           const set = runs(press);
-          const [verb, ...how] = pressed(press).split(' ');
+          const [verb, ...how] = pressed(press, button).split(' ');
           if (set.length > 0)
             return set.map((each) => (
               <Row key={each.id} snap={snap} automation={each} onOpen={() => edit(press, each.id)} />

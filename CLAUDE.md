@@ -136,7 +136,11 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   for, gliding, and never switches one off; where it brightens and nothing it reaches is on, all of that comes
   on, that bright. The clicks of a turn that come faster than the lights can be told are run together
   (`TURN_MS` in `automations.js`). The page gives a row to the presses it has words for (`presses` in
-  `web/api.js`): a knob lists more, for a way of working it is not in.
+  `web/api.js`); a knob pushed in and turned has words too ("Push and turn left"), which are a knob's only: on
+  another remote that step of the white is a key of its own. In its second way of working each press is a
+  toggle, so two presses switch twice and there is no press twice. A turn goes on from the brightness a light
+  was last sent (`level` in `home.js`), also for a moment after it has gone: a bridge's word of a step comes
+  after the next one.
 - **Validate at the edge** with the zod schemas in `api.js`; drivers may assume a change is valid.
 - **Errors:** `fail(status, code, message)` for anything expected, with a message a person can act on.
   Anything else is a bug and answers 500.

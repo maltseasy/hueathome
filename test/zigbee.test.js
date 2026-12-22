@@ -256,6 +256,12 @@ test('a knob is a button whose turns are presses, and what comes with a press is
   // Pushed in and turned, it is another press, whose size is no share of the brightness.
   client.say(BULB, { action: 'color_temperature_step_up', action_step_size: 18, battery: 100 });
   assert.deepEqual([seen.pressed, seen.far], ['color_temperature_step_up', undefined]);
+  // A remote whose key steps the brightness has no turn to fold it into: the key is a press like any other,
+  // and moves the lights by what its automation says, not by the size its step happens to have.
+  const remote = await started(t, 'SYMFONISK Sound Controller');
+  assert.ok(remote.seen.capabilities.press.values.includes('brightness_step_up'));
+  remote.client.say(BULB, { action: 'brightness_step_up', action_step_size: 51, battery: 100 });
+  assert.deepEqual([remote.seen.pressed, remote.seen.far], ['brightness_step_up', undefined]);
 });
 
 test('a button says each press as it happens, and never the one the broker kept from before', async (t) => {

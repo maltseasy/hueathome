@@ -1152,3 +1152,25 @@ test('a knob turned up in a dark home lights it whatever a light that is away la
     assert.equal((await act({ group: 'all', set: {}, dim: 10, ...more })).status, 400);
   assert.equal((await act({ group: 'all', set: { transitionMs: 1000 }, dim: 10 })).status, 200);
 });
+
+test('a turn goes on from what a light was last asked for, whatever it says of an older command meanwhile', async (t) => {
+  const zigbee = stubDriver();
+  const { act, device } = await startApp(t, { extraDrivers: [zigbee] });
+  const capabilities = {
+    on: { type: 'boolean' },
+    brightness: { type: 'number', min: 1, max: 100, unit: '%' },
+  };
+  const seen = { nativeId: '0x05', address: 'zigbee:05', name: 'Lamp', kind: 'light', parent: null };
+  const lamp = { ...seen, reachable: true, capabilities };
+  zigbee.report([{ ...lamp, state: { on: true, brightness: 100 } }]);
+  const { id } = await device('Lamp');
+  await act({ device: id, set: {}, dim: -10 });
+  await act({ device: id, set: {}, dim: -10 });
+  // A bridge's word of the first command comes after the second was sent: the lamp is not back at 90.
+  zigbee.report([{ ...lamp, state: { on: true, brightness: 90 } }]);
+  await act({ device: id, set: {}, dim: -10 });
+  assert.deepEqual(
+    zigbee.sets.map(({ change }) => change.brightness),
+    [90, 80, 70],
+  );
+});
