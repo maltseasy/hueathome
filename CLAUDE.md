@@ -153,7 +153,11 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   `automations.js`. Presence switches on once per visit and never undoes what a hand switched off during it, and
   not while the sensor's light is at or over `darkBelowLx` (no light reading, no limit, or a reading from before
   the room's lights went off holds nothing back). A rule written without `darkBelowLx` keeps the room's; `null`
-  takes it away.
+  takes it away. Several in a room cover it together (two motion sensors, each seeing a part): someone is there
+  while any that answers sees one, the room goes off once none has for its wait, each of them says when
+  (`offAt`), and where the one that saw them reads no light, another's reading is the room's. Where one speaks
+  for the room (Automations), it is the one that sees someone. A "someone" whose end never arrives keeps the
+  room lit until that sensor next reports: known, and left so.
   A sensor that only measures (an Aranet4, a Zigbee thermometer) leads with its main reading (light, else CO₂,
   else temperature, else humidity) and holds no rule.
 - **The page suits a phone and a laptop alike**, and is one thing on both: Home has a tile for the whole home

@@ -643,11 +643,15 @@ export function Presses({ snap, button, label }) {
   );
 }
 
-/** A room that follows its sensor: what the sensor sees now, and the rule, changed right here. */
+/** A room that follows its sensors: what they see now, and the rule, changed right here. Of several, the
+ *  one that sees someone speaks for the room, else one that says no one, else the first. */
 function Watched({ snap, room }) {
-  const sensor = snap.devices.find((device) => isPresence(device) && room.deviceIds.includes(device.id));
+  const sensors = snap.devices.filter((device) => isPresence(device) && room.deviceIds.includes(device.id));
+  const sees = (each) => each.reachable && each.state.occupied === true;
+  const says = (each) => each.reachable && typeof each.state.occupied === 'boolean';
+  const sensor = sensors.find(sees) ?? sensors.find(says) ?? sensors[0];
   const lights = snap.devices.filter((device) => room.deviceIds.includes(device.id) && isLight(device));
-  const someone = sensor.reachable && sensor.state.occupied === true;
+  const someone = sees(sensor);
   const here = lights.filter((light) => light.reachable);
   return (
     <Tile className="watched">

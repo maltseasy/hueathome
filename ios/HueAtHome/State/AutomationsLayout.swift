@@ -277,11 +277,16 @@ enum AutomationsLayout {
         }
     }
 
-    /// The rooms that follow a presence sensor, each with what is in it and what its sensor says.
+    /// The rooms that follow a presence sensor, each with what is in it and what its sensor says. Of several
+    /// sensors, the one that sees someone speaks for the room, else one that says no one, else the first
+    /// (`Watched`).
     static func watched(_ snapshot: Snapshot) -> [WatchedRoom] {
         snapshot.groups.compactMap { room in
             let inside = snapshot.devices.filter { room.deviceIds.contains($0.id) }
-            guard let sensor = inside.first(where: \.isPresence) else { return nil }
+            let sensors = inside.filter(\.isPresence)
+            let seeing = sensors.first { $0.reachable && $0.state.occupied == true }
+            let saying = sensors.first { $0.reachable && $0.state.occupied != nil }
+            guard let sensor = seeing ?? saying ?? sensors.first else { return nil }
             let lights = inside.filter(\.isLight)
             let here = lights.filter(\.reachable)
             let names = lights.map(\.name).joined(separator: ", ")

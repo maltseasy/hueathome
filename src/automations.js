@@ -37,10 +37,10 @@ const within = (from, to, at = clock()) =>
 export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
   const { data } = home;
   const jobs = new Map(); // automation id -> its croner job
-  const waiting = new Map(); // sensor id -> {timer, from, due}: the countdown to switching its room off
+  const waiting = new Map(); // room id -> {timer, from, due}: the countdown to switching it off
   const occupied = new Map(); // sensor id -> what it last reported
-  const left = new Map(); // sensor id -> when it last began to see no one
-  const lit = new Map(); // sensor id -> whether it last switched its room on or off
+  const left = new Map(); // room id -> when its sensors last began to see no one
+  const lit = new Map(); // room id -> whether its sensors last switched it on or off
   const shining = new Set(); // lights that answer and are on, as last heard
   const away = new Map(); // light id -> when it stopped answering while it was on
   const levels = new Map(); // sensor id -> the light level it last sent
@@ -64,13 +64,19 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
   }
 
   const roomOf = (device) => data.groups.find((group) => group.deviceIds.includes(device));
-  /** The room's presence sensor: one that sees people, not one that only measures (the air, say). Of two, the
-   *  first as the devices are listed, the one the page and the app show for the room. */
-  const sensorIn = (room) =>
-    data.devices.find((device) => device.capabilities.occupied && room?.deviceIds.includes(device.id))?.id;
-
-  /** Whether the sensor is there to be asked: what a silent one saw last is old news. */
-  const answers = (sensor) => home.snapshot().devices.some((d) => d.id === sensor && d.reachable);
+  /** A room's presence sensors: those that see people, not ones that only measure (the air, say). */
+  const sensorsIn = (room) =>
+    data.devices.filter((device) => device.capabilities.occupied && room?.deviceIds.includes(device.id));
+  /** Those of them that are there to be asked, as they are now: what a silent one saw last is old news. */
+  const watching = (room) => {
+    const ids = sensorsIn(room).map((sensor) => sensor.id);
+    return home.snapshot().devices.filter((device) => device.reachable && ids.includes(device.id));
+  };
+  /** Whether someone is in a room: any of its sensors sees one. Undefined where none of them says. */
+  const someone = (room) => {
+    const said = watching(room).flatMap(({ id }) => (occupied.has(id) ? [occupied.get(id)] : []));
+    return said.length ? said.includes(true) : undefined;
+  };
 
   /** What a step switches, as `home.act` takes it: a device, or the lights of a room or of all. */
   const targets = ({ device, group }) => {
@@ -79,61 +85,71 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
     return known ? home.members(group).map((each) => each.id) : [];
   };
 
-  /** A light in the sensor's room is going or has gone dark: what the sensor last read may be of it. */
-  const dim = (sensor) => sensor && dimmed.set(sensor, Date.now());
+  /** A light in a room is going or has gone dark: what the room's sensors last read may be of it. */
+  const dim = (room) => sensorsIn(room).forEach(({ id }) => dimmed.set(id, Date.now()));
 
-  function turn(sensor, on) {
-    const room = roomOf(sensor);
-    if (!room?.presence) return;
-    lit.set(sensor, on);
+  function turn(room, on) {
+    if (!room.presence) return;
+    lit.set(room.id, on);
     // From the moment it is told to: someone may wave at it before every light has answered.
-    if (!on) dim(sensor);
+    if (!on) dim(room);
     log.info({ room: room.name, on }, 'Presence switched a room');
     home
       .act([{ group: room.id, set: { on } }], `presence in ${room.name}`)
       .catch((err) => log.error(err, 'Presence failed'));
   }
 
-  /** Says on a sensor when its room will be switched off: when the timer rings, or later where the wait has
-   *  been made longer since; null while nothing counts down. */
-  function tell(sensor) {
-    const { from, due } = waiting.get(sensor) ?? {};
-    const after = roomOf(sensor)?.presence?.offAfterMs;
-    const at = due && typeof after === 'number' ? Math.max(due, from + after) : null;
+  /** Says on every sensor that sees people when its room will be switched off: when the timer rings, or later
+   *  where the wait has been made longer since; null while nothing counts down there, or it is in no room. */
+  function tell() {
     // Once the change that led here has reached everyone: the event stream would else end on the older word.
     queueMicrotask(() => {
       telling = true; // heard as a report of the sensor, it would start a count while the lights still go off
-      home.countsDown(sensor, at);
+      for (const { id } of data.devices.filter((device) => device.capabilities.occupied)) {
+        const room = roomOf(id);
+        const { from, due } = waiting.get(room?.id) ?? {};
+        const after = room?.presence?.offAfterMs;
+        home.countsDown(id, due && typeof after === 'number' ? Math.max(due, from + after) : null);
+      }
       telling = false;
     });
   }
 
-  /** Switches a sensor's room off once it has seen no one since `from` for as long as that room asks now: the
-   *  time may have been changed, or the sensor moved, while it counted. A room already dark is left alone: a
-   *  hand that put it out keeps it out for the rest of the visit. */
-  function countdown(sensor, from) {
-    waiting.delete(sensor);
-    const room = roomOf(sensor);
+  /** Switches a room off once its sensors have seen no one since `from` for as long as it asks now: the time
+   *  may have been changed, or a sensor moved, while it counted. A room already dark is left alone: a hand
+   *  that put it out keeps it out for the rest of the visit. */
+  function countdown(id, from) {
+    clearTimeout(waiting.get(id)?.timer);
+    waiting.delete(id);
+    const room = data.groups.find((each) => each.id === id);
     const after = room?.presence?.offAfterMs;
     if (typeof after === 'number') {
       const remaining = from + after - Date.now();
       if (remaining > 0) {
-        const timer = setTimeout(() => countdown(sensor, from), remaining);
-        waiting.set(sensor, { timer, from, due: from + after });
-      } else if (answers(sensor) && room.deviceIds.some((id) => shining.has(id))) turn(sensor, false);
+        const timer = setTimeout(() => countdown(id, from), remaining);
+        waiting.set(id, { timer, from, due: from + after });
+      } else if (someone(room) === false && room.deviceIds.some((each) => shining.has(each)))
+        turn(room, false);
     }
-    tell(sensor);
+    tell();
   }
 
-  /** A light on in a room whose sensor sees no one, and nothing counting down: switched on by hand, or on
+  /** Someone is in the room: nothing counts down there. */
+  function stay(room) {
+    if (!waiting.has(room.id)) return;
+    clearTimeout(waiting.get(room.id).timer);
+    waiting.delete(room.id);
+    tell();
+  }
+
+  /** A light on in a room whose sensors see no one, and nothing counting down: switched on by hand, or on
    *  since before a start. The room goes off after its wait all the same, counted from now. */
-  function unwatched(sensor) {
-    const room = sensor && roomOf(sensor);
-    if (!room?.presence || occupied.get(sensor) !== false || waiting.has(sensor) || !answers(sensor)) return;
+  function unwatched(room) {
+    if (!room?.presence || someone(room) !== false || waiting.has(room.id)) return;
     const on = home
       .snapshot()
       .devices.some((d) => room.deviceIds.includes(d.id) && switchedWithRoom(d) && d.reachable && d.state.on);
-    if (on) countdown(sensor, Date.now());
+    if (on) countdown(room.id, Date.now());
   }
 
   /** A light has been switched off, or is back and off after it went away on. A timer that was to switch it
@@ -153,14 +169,14 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
 
   /** A light went on or off, or stopped or started answering. */
   function switched({ id, reachable, state }) {
-    const sensor = sensorIn(roomOf(id));
+    const room = roomOf(id);
     const was = shining.delete(id);
     const back = reachable && away.delete(id);
     if (reachable && state.on === true) shining.add(id);
-    else if (was) dim(sensor);
+    else if (was) dim(room);
     if (was && !reachable) away.set(id, Date.now()); // one that is away is not off: it may still be on
     if (reachable && state.on === false && (was || back)) spend(id);
-    if (state.on === true) unwatched(sensor);
+    if (state.on === true) unwatched(room);
   }
 
   /** Does a missed switch-off to a device as it first says whether it is on, unless that is too late. */
@@ -174,7 +190,8 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
         .catch((err) => log.error(err, 'Automation failed'));
   }
 
-  /** Something changed. A sensor that sees someone, or no one any more, switches the room it is in. */
+  /** Something changed. A sensor that sees someone switches the room it is in on, and the room goes off once
+   *  none of its sensors has seen anyone for its wait: two in a room cover it together. */
   function sensed({ type, id, value }) {
     if (telling) return;
     // A room or light that was removed takes the automations that used it along, and a button its presses'.
@@ -183,8 +200,10 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
     if (value === null && type !== 'automations')
       for (const automation of data.automations.filter(uses)) remove(automation.id);
     if (type === 'groups') {
-      waiting.forEach((_, sensor) => tell(sensor)); // its wait may have changed, or its room gone
-      return value && unwatched(sensorIn(value)); // a room set to follow its sensor
+      const room = data.groups.find((each) => each.id === id);
+      if (room && someone(room)) stay(room); // a sensor that sees someone was put in it
+      tell(); // a wait may have changed, a room gone, or a sensor moved
+      return unwatched(room); // a room set to follow its sensors
     }
     if (type !== 'devices' || !value) return;
     catchUp(value);
@@ -196,31 +215,38 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
       levels.set(id, illuminance);
       dimmed.delete(id);
     }
-    const now = value.reachable ? value.state.occupied : undefined;
+    if (!value.capabilities.occupied) return;
+    const room = roomOf(id);
+    const first = !occupied.has(id); // what a sensor says first, as after a start, switches nothing on
+    const before = someone(room);
+    if (value.reachable && typeof value.state.occupied === 'boolean') occupied.set(id, value.state.occupied);
+    const now = someone(room);
     if (typeof now !== 'boolean') return;
-    const before = occupied.get(id);
-    occupied.set(id, now);
-    if (sensorIn(roomOf(id)) !== id) return; // a second one in a room drives nothing
-    if (before === undefined) return unwatched(id); // the first report after a start switches nothing on
-    if (before === now) return unwatched(id); // also one that answers again after a silence
-    clearTimeout(waiting.get(id)?.timer);
-    waiting.delete(id);
+    if (now) stay(room);
+    if (first || before === now) return unwatched(room); // also one that answers again, or no longer does
     if (!now) {
-      left.set(id, Date.now());
-      return countdown(id, Date.now());
+      left.set(room.id, Date.now());
+      return countdown(room.id, Date.now());
     }
-    tell(id);
-    const { on, from, to, darkBelowLx, offAfterMs } = roomOf(id)?.presence ?? {};
-    // A sensor loses and finds a person within one visit, and a light switched off by hand stays off for it.
-    const sameVisit = lit.get(id) && Date.now() - (left.get(id) ?? 0) < Math.max(VISIT_MS, offAfterMs ?? 0);
+    const { on, from, to, darkBelowLx, offAfterMs } = room.presence ?? {};
+    // Sensors lose and find a person within one visit, and a light switched off by hand stays off for it.
+    const sameVisit =
+      lit.get(room.id) && Date.now() - (left.get(room.id) ?? 0) < Math.max(VISIT_MS, offAfterMs ?? 0);
     if (!on || !within(from, to) || sameVisit) return;
-    // A room that waits for the dark is left alone while its sensor says it is light enough. One that says
-    // nothing of its light holds nothing back, and nor does a level from before the room's lights went off:
-    // Zigbee2MQTT sends the last one again with every report, and it may be those lights' own.
-    const stale = Date.now() - (dimmed.get(id) ?? 0) < STALE_MS;
-    if (!stale && typeof illuminance === 'number' && illuminance >= (darkBelowLx ?? Infinity))
-      return log.info({ room: roomOf(id).name, illuminance }, 'Too light for presence to switch a room on');
-    turn(id, true);
+    // A room that waits for the dark is left alone while the sensor that saw them says it is light enough;
+    // where that one reads no light (a motion sensor), the brightest another of the room's reads counts. One
+    // that says nothing of its light holds nothing back, and nor does a level from before the room's lights
+    // went off: Zigbee2MQTT sends the last one again with every report, and it may be those lights' own.
+    const fresh = (sensor) => Date.now() - (dimmed.get(sensor.id) ?? 0) >= STALE_MS;
+    const read = typeof illuminance === 'number' ? [value] : watching(room);
+    const light = Math.max(
+      ...read
+        .filter(fresh)
+        .flatMap(({ state }) => (typeof state.illuminance === 'number' ? [state.illuminance] : [])),
+    );
+    if (light >= (darkBelowLx ?? Infinity))
+      return log.info({ room: room.name, illuminance: light }, 'Too light for presence to switch a room on');
+    turn(room, true);
   }
 
   /** `times`: how many clicks of a turn this run is for. */

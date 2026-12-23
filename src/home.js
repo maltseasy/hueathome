@@ -99,8 +99,9 @@ export function createHome({ db, drivers, log, version, history }) {
   /** When a sensor's room will be switched off (null: nothing counts down), as the automations have it. */
   function countsDown(id, at) {
     const device = data.devices.find((each) => each.id === id);
-    if (!device) return;
-    offAt.set(id, at && new Date(at).toISOString());
+    const next = at ? new Date(at).toISOString() : null;
+    if (!device || (offAt.get(id) ?? null) === next) return;
+    offAt.set(id, next);
     emit('devices', id, serve(device));
   }
 

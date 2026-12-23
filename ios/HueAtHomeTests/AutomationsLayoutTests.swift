@@ -146,6 +146,19 @@ struct AutomationsLayoutTests {
         #expect(watched.first?.detail == "No lights yet" && watched.first?.offAfterMs == nil)
     }
 
+    @Test func aRoomWithTwoSensorsIsSpokenForByTheOneThatSeesSomeone() {
+        func speaks(door: Bool, sofa: Bool) -> String? {
+            AutomationsLayout.watched(
+                Snapshot(
+                    devices: [.sensor("d", name: "Door", occupied: door), .sensor("s", name: "Sofa", occupied: sofa)],
+                    groups: [.room("r", "Living", ["d", "s"], presence: Presence(on: true, offAfterMs: 300_000))])
+            ).first?.sensor.name
+        }
+        #expect(speaks(door: false, sofa: true) == "Sofa")
+        #expect(speaks(door: true, sofa: true) == "Door")
+        #expect(speaks(door: false, sofa: false) == "Door")
+    }
+
     @Test func aTimeOfDayRoundTripsThroughTheWheel() {
         for time in ["00:00", "07:05", "12:30", "23:59"] {
             #expect(AutomationsLayout.clock(AutomationsLayout.date(clock: time)) == time)

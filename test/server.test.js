@@ -462,14 +462,16 @@ test('a room follows its presence sensor: on when someone comes, off only after 
 });
 
 /** A Zigbee sensor that sees people, as the stub reports it. */
-const seer = (stick, nativeId, name) => (occupied) =>
-  stick.report([
-    {
-      ...{ nativeId, name, kind: 'sensor', parent: null, reachable: true },
-      capabilities: { occupied: { type: 'boolean', access: 'r' } },
-      state: { occupied },
-    },
-  ]);
+const seer =
+  (stick, nativeId, name) =>
+  (occupied, reachable = true) =>
+    stick.report([
+      {
+        ...{ nativeId, name, kind: 'sensor', parent: null, reachable },
+        capabilities: { occupied: { type: 'boolean', access: 'r' } },
+        state: { occupied },
+      },
+    ]);
 
 test('a room switched off by hand stays off while its sensor loses and finds the one still in it', async (t) => {
   const stick = stubDriver();
@@ -500,26 +502,39 @@ test('a room switched off by hand stays off while its sensor loses and finds the
   assert.deepEqual(sent(), [true, false]);
 });
 
-test('a room is driven by the sensor the page shows for it, not by a second one in it', async (t) => {
+test('a room with two sensors has someone in it while either sees one, and goes dark once neither does', async (t) => {
   const stick = stubDriver();
   const { api, device, bridge } = await startApp(t, { extraDrivers: [stick] });
   const [sofa, door] = [seer(stick, 'a', 'Sofa sensor'), seer(stick, 'b', 'Door sensor')];
-  sofa(false); // the first listed of the two: the one the page and the app show for the room
-  door(false);
+  sofa(false);
+  door(null); // known, and has not said yet whom it sees: as after a start
   const ids = await Promise.all(
     ['Door sensor', 'Sofa sensor', 'Ceiling'].map(async (name) => (await device(name)).id),
   );
   const presence = { on: true, from: null, to: null, offAfterMs: 300 };
   await api('POST', '/groups', { name: 'Living', deviceIds: ids, presence });
-  sofa(true);
+  const sent = () => bridge.puts.map((put) => put.body.on.on);
+  door(true); // the first it says switches nothing on, whatever the other said before
+  await wait(100);
+  assert.deepEqual(sent(), []);
+  door(false);
+  door(true); // seen by the one that is not the first in the room: it counts all the same
   await until(() => bridge.puts.length === 1);
-  door(true);
-  door(false); // someone passed it, while the sofa's sensor still sees someone
+  sofa(true);
+  door(false); // past the door and on the sofa: someone is still there
   await wait(500);
-  assert.deepEqual(
-    bridge.puts.map((put) => put.body.on),
-    [{ on: true }],
-  );
+  assert.deepEqual(sent(), [true]);
+  sofa(false); // now neither sees anyone, and both say when the room goes dark
+  const due = await until(async () => (await device('Door sensor')).offAt);
+  assert.equal((await device('Sofa sensor')).offAt, due);
+  await until(() => bridge.puts.length === 2);
+  assert.equal((await device('Door sensor')).offAt, null);
+  // One that falls silent saying "someone" does not keep the lights on: what it saw last is old news.
+  door(true);
+  await until(() => bridge.puts.length === 3);
+  door(true, false);
+  await until(() => bridge.puts.length === 4);
+  assert.deepEqual(sent(), [true, false, true, false]);
 });
 
 test('a room that waits for the dark is switched on only in the dark, or where its sensor cannot tell', async (t) => {
