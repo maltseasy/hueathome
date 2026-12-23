@@ -258,3 +258,53 @@ test('without a scene writer, asking for a written scene says so', async (t) => 
   const { status, body } = await api('POST', '/scenes/draft', { group: 'all', about: 'Sunset' });
   assert.deepEqual([status, body.error.code], [503, 'not_set_up']);
 });
+
+test('a press shows a saved scene, a hold keeps the lights as they are in it, and both go with the scene', async (t) => {
+  const zigbee = stubDriver();
+  const { api, act, device, state } = await startApp(t, { extraDrivers: [zigbee] });
+  const [desk, , shelf] = await ids(device);
+  const press = { type: 'event', values: ['single_button_1', 'long_button_1'], access: 'r' };
+  const seen = { nativeId: '0x01', address: 'zigbee:01', name: 'Pad', kind: 'sensor', parent: null };
+  const pad = { ...seen, reachable: true, capabilities: { press }, state: {} };
+  zigbee.report([pad]);
+  const { id: button } = await device('Pad');
+  const lights = [
+    { device: desk, set: { on: true, brightness: 80, color: '#00ff00' } },
+    { device: shelf, set: { on: false } },
+  ];
+  const { id } = (await api('POST', '/scenes', { name: 'Pad 1', group: 'all', brightness: 100, lights }))
+    .body;
+  const at = (name, step) =>
+    api('POST', '/automations', {
+      name,
+      when: { button, press: name },
+      actions: [{ group: 'all', set: {}, ...step }],
+    });
+  assert.equal((await at('single_button_1', { scene: id })).status, 201);
+  assert.equal((await at('long_button_1', { keep: id })).status, 201);
+  // Either takes nothing else, and no scene that is not there; a plain command takes neither.
+  assert.equal((await at('single_button_1', { scene: id, toggle: true })).status, 400);
+  assert.equal((await at('long_button_1', { keep: id, scene: id })).status, 400);
+  assert.equal((await at('long_button_1', { keep: 'gone' })).status, 404);
+  assert.equal((await act({ group: 'all', set: {}, keep: id })).status, 400);
+  const lamp = async () => (await device('Desk lamp')).state;
+  const ran = async (name) => (await state()).automations.find((each) => each.name === name).lastRunAt;
+  zigbee.report([{ ...pad, pressed: 'single_button_1' }]);
+  await until(async () => (await lamp()).color === '#00ff00');
+  await until(async () => (await device('Shelf')).state.on === false);
+  // Set otherwise by hand, then held: the scene is the lights as they are now, and they are left so.
+  await act({ device: desk, set: { color: '#ff0000', brightness: 30 } });
+  await act({ device: shelf, set: { on: true } });
+  zigbee.report([{ ...pad, pressed: 'long_button_1' }]);
+  await until(() => ran('long_button_1'));
+  const [kept] = (await state()).scenes;
+  assert.deepEqual(kept.lights.find((each) => each.device === desk).set.color, '#ff0000');
+  assert.equal(kept.lights.find((each) => each.device === shelf).set.on, true);
+  assert.deepEqual([(await lamp()).color, (await lamp()).brightness], ['#ff0000', 30]);
+  await act({ device: desk, set: { color: '#0000ff', brightness: 90 } });
+  zigbee.report([{ ...pad, pressed: 'single_button_1' }]);
+  await until(async () => (await lamp()).color === '#ff0000' && (await lamp()).brightness === 30);
+  // A scene that is deleted takes along what showed it and what kept the lights in it.
+  assert.equal((await api('DELETE', `/scenes/${id}`)).status, 204);
+  assert.deepEqual((await state()).automations, []);
+});

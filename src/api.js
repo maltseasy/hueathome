@@ -38,15 +38,21 @@ const target = (key, more) =>
       ({ dim, set, toggle, scene }) =>
         !dim || (!toggle && !scene && Object.keys(set).every((each) => each === 'transitionMs')),
       'A step with `dim` only moves the brightness: it takes a fade, and no other change, `toggle` or `scene`.',
-    );
+    )
+    .refine(({ dim, set, toggle, scene, keep }) => {
+      const saved = scene && scene !== 'random';
+      const alone = !dim && !toggle && !(saved && keep) && Object.keys(set).length === 0;
+      return !(saved || keep) || alone;
+    }, 'A step that shows a saved scene, or keeps the lights in one, does nothing else.');
 const steps = (more) =>
   z
     .array(z.union([target('device', more), target('group', more)]))
     .min(1)
     .max(20);
 const Actions = steps();
-/** An automation's steps: one may also dress what it switches on in a random scene, new each time. */
-const Steps = steps({ scene: z.literal('random').optional() });
+/** An automation's steps: one may also dress what it switches on in a random scene (`random`), new each
+ *  time, show a saved scene (its id), or keep the lights of a saved scene's room as they are in it. */
+const Steps = steps({ scene: z.string().optional(), keep: z.string().optional() });
 const History = z.strictObject({
   device: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),

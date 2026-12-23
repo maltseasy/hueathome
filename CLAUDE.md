@@ -98,7 +98,11 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   light's own it is shown at; `colors` and `about` are the palette and words it was made from. With `dynamic:
 {speed}` its colours move from light to light (a ring's turn) until one of its lights is given another look
   or switched off, or all are off; those steps are in no history and no log, and nothing moves after a
-  restart. A scene is no kind of action: automations do not run one. What an automation's step can ask for is a
+  restart. A scene is no kind of action, but an automation's step can ask for one. With `scene` and a saved
+  scene's id it shows that scene; with `keep` and the id, the lights of the scene's room are kept in it as they
+  are now (`keep` in `scenes.js`: their looks taken, to be shown at full, and the lights dip once to say so),
+  which is how a held key of a pad saves a look. Either does nothing else, goes when its scene does, and is not
+  the form's to change: its panel says what it does. Or a step asks for a
   random scene (`scene: 'random'` beside its `set`, `surprise` in `scenes.js`): what it switches on gets colours
   picked anew each time, neighbours on the colour wheel, a colour for each light that takes one and all of them
   for a ring; what takes none is only switched on, and nothing of it is saved. A room that goes takes its scenes
@@ -124,7 +128,9 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   (Zigbee2MQTT publishes with `retain`, so a device's last message, press and all, comes again to whoever
   subscribes anew). An automation whose `when` is `{button, press}` runs at each such press, and goes when its
   button is removed. A step with `toggle` switches what it reaches off where any of that answers and is on, and
-  else does its `set`: the page's "On and off". A press is in the log, not in the history.
+  else does its `set`: the page's "On and off". A press is in the log, not in the history. A remote with
+  several keys names a press by its key and what was done to it (`single_button_1`): every one has a row, the
+  keys one after another ("Key 1", "Press once": `keyOf` in `web/api.js`).
   A **knob** is a button that is also turned: a turn is a press (`rotate_left`, `rotate_right`), and what
   Zigbee2MQTT says with a press (`action_…`) is no reading. The owner's knob works in two ways and goes from one
   to the other at a triple press, unasked: in one a turn comes once a twist with no size, in the other as a

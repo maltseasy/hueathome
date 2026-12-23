@@ -23,6 +23,7 @@ import {
   isPresence,
   PRESETS,
   pressed,
+  pressedParts,
   presses,
 } from './api.js';
 import './automations.scss';
@@ -109,8 +110,11 @@ function whenNext(iso) {
   return `${at.toLocaleDateString([], { weekday: 'short' })} ${time}`;
 }
 
-/** What one step does: "Office on · 60% · fades over 15 min". */
-function doesText(snap, { group, device, set, toggle, scene, dim }) {
+/** What one step does: "Office on · 60% · fades over 15 min", "Shows Evening". */
+function doesText(snap, { group, device, set, toggle, scene, dim, keep }) {
+  const saved = (id) => snap.scenes.find((each) => each.id === id)?.name ?? 'a deleted scene';
+  if (keep) return `Keeps the lights in ${saved(keep)}`;
+  if (scene && scene !== 'random') return `Shows ${saved(scene)}`;
   const it =
     group === 'all'
       ? { name: 'Whole home' }
@@ -166,13 +170,15 @@ function formOf(automation, fresh = NEW) {
 
 /** Whether the form can show an automation whole, so that saving it unchanged changes nothing: one step that
  *  switches, dims and fades, with a white only where it switches on and is no random scene; or one that moves
- *  the brightness and sets nothing. */
+ *  the brightness and sets nothing. One that shows a saved scene, or keeps the lights in one, it cannot. */
 const simple = ({ when, actions }) => {
-  const [{ set, scene, dim }] = actions;
+  const [{ set, scene, dim, keep }] = actions;
   const keys = Object.keys(set);
   return (
     Boolean(when.time || when.at || when.location || when.button) &&
     actions.length === 1 &&
+    !keep &&
+    (!scene || scene === 'random') &&
     keys.every((key) => SIMPLE.includes(key)) &&
     (!dim || keys.length === 0) &&
     (!set.kelvin || (set.on === true && !scene))
@@ -472,19 +478,25 @@ function Form({ snap, automation, press, opened, onClose, from }) {
   );
 }
 
-/** The panel for one automation, or a new one. Made through the API with more than the form can show, it says
- *  what it does and offers Delete only: the form would lose the rest. */
+/** The panel for one automation, or a new one. One that does more than the form can show (made through the
+ *  API, or one that shows a saved scene or keeps the lights in one) says what it does and offers Delete only:
+ *  the form would lose the rest. */
 function Editor({ snap, automation, ...panel }) {
   const [was] = useState(automation); // still shown while the panel closes on one just deleted
   const it = automation ?? was;
   if (!it || simple(it)) return <Form snap={snap} automation={it} {...panel} />;
+  const scenes = it.actions.some(({ scene, keep }) => keep || (scene && scene !== 'random'));
+  const does = it.actions.map((action) => doesText(snap, action)).join('; ');
   return (
     <Sheet {...panel} title={it.name} onRename={(name) => call('PATCH', `/automations/${it.id}`, { name })}>
       <div className="panel-body editor">
         <section>
-          <p>{it.actions.map((action) => doesText(snap, action)).join('; ')}</p>
+          {/* One named for what it does says that once, at its title. */}
+          {does !== it.name && <p>{does}</p>}
           <p className="helper">
-            Made through the API, with more than this page can change. It can be paused or deleted here.
+            {scenes
+              ? 'The scene itself is changed under its room’s scenes. This can be paused or deleted here.'
+              : 'Made through the API, with more than this page can change. It can be paused or deleted here.'}
           </p>
         </section>
         <section>
@@ -525,9 +537,9 @@ function Row({ snap, automation, onOpen }) {
     return nextRunAt && `Next: ${whenNext(nextRunAt)}`;
   };
   const does = actions.map((action) => doesText(snap, action)).join('; ');
-  // A press in its button's words: "Turn left", "Press once".
+  // A press in its button's words: "Turn left", "Press once"; of a key of several, "Key 1" and "Press once".
   const button = when.button && snap.devices.find((device) => device.id === when.button);
-  const said = when.button ? pressed(when.press, button) : '';
+  const said = when.button ? pressedParts(when.press, button) : [];
   return (
     <ContainedListItem
       className={cx('timed', !run && 'off')}
@@ -547,7 +559,7 @@ function Row({ snap, automation, onOpen }) {
         <span className="when">
           <span className="clock">
             {when.button
-              ? said.split(' ')[0]
+              ? said[0]
               : when.location
                 ? kindOf(when).split(' ')[0]
                 : when.at || when.time
@@ -555,7 +567,7 @@ function Row({ snap, automation, onOpen }) {
                   : '–'}
           </span>
           {when.button ? (
-            <span className="once">{said.split(' ').slice(1).join(' ')}</span>
+            <span className="once">{said[1]}</span>
           ) : when.location ? (
             <span className="once">home</span>
           ) : when.at ? (
@@ -602,7 +614,7 @@ export function Presses({ snap, button, label }) {
       <ContainedList className="timed-list" kind="on-page" label={label}>
         {rows.flatMap((press) => {
           const set = runs(press);
-          const [verb, ...how] = pressed(press, button).split(' ');
+          const [verb, how] = pressedParts(press, button);
           if (set.length > 0)
             return set.map((each) => (
               <Row key={each.id} snap={snap} automation={each} onOpen={() => edit(press, each.id)} />
@@ -612,7 +624,7 @@ export function Presses({ snap, button, label }) {
               <span className="timed-body">
                 <span className="when">
                   <span className="clock">{verb}</span>
-                  <span className="once">{how.join(' ')}</span>
+                  <span className="once">{how}</span>
                 </span>
                 <span className="what">
                   <span className="name">Does nothing yet</span>

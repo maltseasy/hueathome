@@ -4,6 +4,8 @@ import { fail, neighbours, vivid } from './color.js';
 const LOOKS = ['segments', 'effect', 'color', 'kelvin'];
 const HEX = /^#[0-9a-f]{6}$/i;
 const writable = (capability) => Boolean(capability) && capability.access !== 'r';
+/** How long the lights take to dip, and to stay down, when they say that a scene has kept them. */
+const WINK_MS = 300;
 /** How long one step of a scene that moves takes: a minute at its slowest, three seconds at its fastest. */
 const paced = (speed) => Math.round(60_000 - (speed / 100) * 57_000);
 
@@ -225,6 +227,19 @@ export function createScenes({ home, writer, pace = paced }) {
     return { lights };
   }
 
+  /** Keeps the lights of a saved scene's room as they are now as that scene's looks, shown at full: what a
+   *  held button asks for. The lights dip and come back to say that it was done. Where none of them answers,
+   *  the scene stays as it was. */
+  async function keep(id, by) {
+    const scene = home.find('scenes', id);
+    const { lights } = capture(scene.group);
+    if (lights.length === 0) throw fail(409, 'conflict', `None of the lights of ${scene.name} answers.`);
+    save(id, { lights, brightness: 100, colors: [], about: '' });
+    await home.act([{ group: scene.group, set: { transitionMs: WINK_MS }, dim: -50 }], by);
+    await new Promise((done) => setTimeout(done, 2 * WINK_MS));
+    return show(scene.lights, 100, by);
+  }
+
   /** Has the scene writer write a scene for a room from a few words and colours: a look per light, each fitted
    *  to what its light takes. Nothing is saved or shown. */
   async function draft({ group, about, colors = [] }) {
@@ -308,6 +323,7 @@ export function createScenes({ home, writer, pace = paced }) {
     stop,
     show,
     surprise,
+    keep,
     draft,
     capture,
     start,

@@ -194,10 +194,12 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
    *  none of its sensors has seen anyone for its wait: two in a room cover it together. */
   function sensed({ type, id, value }) {
     if (telling) return;
-    // A room or light that was removed takes the automations that used it along, and a button its presses'.
+    // A room, light or scene that was removed takes the automations that used it along, and a button its
+    // presses'.
     const uses = ({ when, actions }) =>
-      when.button === id || actions.some((action) => (action.device ?? action.group) === id);
-    if (value === null && type !== 'automations')
+      when.button === id ||
+      actions.some((action) => [action.device ?? action.group, action.scene, action.keep].includes(id));
+    if (id && value === null && type !== 'automations')
       for (const automation of data.automations.filter(uses)) remove(automation.id);
     if (type === 'groups') {
       const room = data.groups.find((each) => each.id === id);
@@ -253,12 +255,14 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
   async function run(automation, times = 1) {
     log.info({ automation: automation.name }, 'Running automation');
     const by = `automation "${automation.name}"`;
-    // Its steps in order; one that asks for a random scene is the scenes' to do.
+    // Its steps in order; one that asks for a scene, or keeps the lights in one, is the scenes' to do.
+    const one = (step) => {
+      if (step.keep) return scenes.keep(step.keep, by);
+      if (step.scene) return step.scene === 'random' ? scenes.surprise(step, by) : scenes.play(step.scene);
+      return home.act([step.dim ? { ...step, dim: step.dim * times } : step], by);
+    };
     const steps = async () => {
-      for (const step of automation.actions)
-        await (step.scene
-          ? scenes.surprise(step, by)
-          : home.act([step.dim ? { ...step, dim: step.dim * times } : step], by));
+      for (const step of automation.actions) await one(step);
     };
     await steps().catch((err) => log.error(err, 'Automation failed'));
     if (!data.automations.includes(automation)) return; // deleted while its commands were on their way
@@ -360,6 +364,8 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
     const presses = when?.button && home.find('devices', when.button).capabilities.press?.values;
     if (when?.button && !presses?.includes(when.press))
       throw fail(400, 'bad_request', 'That button has no such press.');
+    for (const { scene, keep } of patch.actions ?? [])
+      for (const saved of [scene, keep]) if (saved && saved !== 'random') home.find('scenes', saved);
     // One whose time has passed would never ring: switching it off is all there is still to do with it.
     if (then.at && Date.parse(then.at) <= Date.now() && patch.enabled !== false)
       throw fail(409, 'conflict', 'That timer’s time has passed. Set a new time.');

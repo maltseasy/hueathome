@@ -86,11 +86,13 @@ export function count(lights) {
 export const average = (lit) =>
   Math.round(lit.reduce((sum, light) => sum + (light.state.brightness ?? 100), 0) / lit.length);
 
-/** What deleting a room, or removing a device and its parts, takes along: what the armed button says. */
+/** What deleting a room or a scene, or removing a device and its parts, takes along: what the armed button
+ *  says. */
 export function alsoDeletes(automations, ids) {
+  const names = (action) => [action.device ?? action.group, action.scene, action.keep];
   const uses = automations.filter(
     ({ when, actions }) =>
-      ids.includes(when.button) || actions.some((action) => ids.includes(action.device ?? action.group)),
+      ids.includes(when.button) || actions.some((action) => names(action).some((each) => ids.includes(each))),
   ).length;
   return uses ? `Tap again: also deletes ${uses} automation${uses === 1 ? '' : 's'}` : undefined;
 }
@@ -166,16 +168,50 @@ const PUSHED = {
 export const isKnob = (device) =>
   isButton(device) && device.capabilities.press.values.some((each) => each.startsWith('rotate'));
 
+/** A remote with several keys says which key and what was done to it, as Zigbee2MQTT names that
+ *  (`single_button_1`, `2_double`). */
+const DONE = {
+  single: 'Press once',
+  double: 'Press twice',
+  triple: 'Press three times',
+  long: 'Press and hold',
+  hold: 'Press and hold',
+};
+const HOW = Object.keys(DONE).join('|');
+const KEYED = new RegExp(`^(?:(${HOW})_(?:button_)?(\\d+)|(?:button_)?(\\d+)_(${HOW}))$`);
+/** The key of a remote with several that a press is of, and what was done to it; null for any other press. */
+function keyOf(press) {
+  const [, done, key, otherKey, otherDone] = KEYED.exec(press) ?? [];
+  const how = done ?? otherDone;
+  return how ? { key: Number(key ?? otherKey), how } : null;
+}
+
 const wordsOf = (button) => (button && isKnob(button) ? { ...PRESSES, ...PUSHED } : PRESSES);
-/** A press of `button` in words. */
-export const pressed = (press, button) => wordsOf(button)[press] ?? `Press ${press.replaceAll('_', ' ')}`;
+/** A press of `button` in two parts, as its row shows them, the first large: "Press" and "once", "Turn" and
+ *  "left"; of a key of several, the key and what was done to it, "Key 1" and "Press once". */
+export function pressedParts(press, button) {
+  const keyed = keyOf(press);
+  if (keyed) return [`Key ${keyed.key}`, DONE[keyed.how]];
+  const [verb, ...how] = (wordsOf(button)[press] ?? `Press ${press.replaceAll('_', ' ')}`).split(' ');
+  return [verb, how.join(' ')];
+}
+/** A press of `button` in words: "Press once", "Key 1, press once". */
+export function pressed(press, button) {
+  const [first, rest] = pressedParts(press, button);
+  return keyOf(press) ? `${first}, ${rest.toLowerCase()}` : `${first} ${rest}`.trim();
+}
 
 /** The presses a button's rows are for: those there are words for, in that order (a knob lists more, which
- *  nothing it does ever says), or every one where it has none of those. */
+ *  nothing it does ever says), or every one where it has none of those, a remote's keys one after another. */
 export function presses(button) {
   const { values } = button.capabilities.press;
   const known = Object.keys(wordsOf(button)).filter((each) => values.includes(each));
-  return known.length > 0 ? known : values;
+  if (known.length > 0) return known;
+  const rank = (press) => {
+    const keyed = keyOf(press);
+    return keyed ? keyed.key * 10 + Object.keys(DONE).indexOf(keyed.how) : Infinity;
+  };
+  return values.toSorted((one, other) => rank(one) - rank(other));
 }
 
 /** Whites for a purpose, one tap each, by the names Hue gives them: a white and how bright. */

@@ -29,7 +29,7 @@ const lights = [
   light(9, 'Landing', false, 60, null, true),
 ];
 const rooms = {
-  Office: ['Ceiling', 'Desk lamp', 'Shelf strip', 'Floor lamp'],
+  Office: ['Ceiling', 'Desk lamp', 'Shelf strip', 'Floor lamp', 'Office pad'],
   Bedroom: [
     'Bedside left',
     'Bedside right',
@@ -106,12 +106,30 @@ const knob = {
     },
   },
 };
+// A remote with several keys, as zigbee.js reports one: each key's presses under the key's number.
+const pad = {
+  ...button,
+  nativeId: '0x00000000000000b3',
+  address: 'zigbee:00000000000000b3',
+  name: 'Office pad',
+  model: 'Scene button',
+  capabilities: {
+    ...button.capabilities,
+    press: {
+      type: 'event',
+      values: [1, 2].flatMap((key) =>
+        ['single', 'double', 'long', 'triple'].map((how) => `${how}_button_${key}`),
+      ),
+      access: 'r',
+    },
+  },
+};
 const zigbee = stubDriver();
 zigbee.name = 'Zigbee';
 zigbee.actions = { join() {} };
 zigbee.status = () => ({ status: 'ok', message: null, actions: [{ name: 'join', label: 'Add a device' }] });
 // What it says is a copy: the server keeps what it was told, and a change must differ from the last thing said.
-const say = () => zigbee.report([{ ...sensor, state: { ...sensor.state } }, button, knob]);
+const say = () => zigbee.report([{ ...sensor, state: { ...sensor.state } }, button, knob, pad]);
 zigbee.set = async (nativeId, change) => {
   Object.assign(sensor.state, change);
   say();
@@ -237,7 +255,18 @@ for (const [name, group, about, dynamic] of [
   ['Evening', 'all', 'Warm and low everywhere', null],
 ]) {
   const { body } = await api('POST', '/scenes/draft', { group, about });
-  await api('POST', '/scenes', { name, group, about, dynamic, ...body });
+  const { id } = (await api('POST', '/scenes', { name, group, about, dynamic, ...body })).body;
+  // The pad's first key shows the Office's scene and, held, keeps the Office as it is in it.
+  if (group === ids.Office)
+    for (const [does, press, step] of [
+      ['Shows', 'single_button_1', { scene: id }],
+      ['Keeps the lights in', 'long_button_1', { keep: id }],
+    ])
+      await api('POST', '/automations', {
+        name: `${does} ${name}`,
+        when: { button: devices.find((each) => each.name === 'Office pad').id, press },
+        actions: [{ group, set: {}, ...step }],
+      });
 }
 await app.listen({ port: Number(process.env.PORT ?? 8788), host: '127.0.0.1' });
 setTimeout(() => {

@@ -11,7 +11,7 @@ import {
 } from '@carbon/react';
 import chroma from 'chroma-js';
 import { useEffect, useId, useRef, useState } from 'react';
-import { byName, call, isLight } from './api.js';
+import { alsoDeletes, byName, call, isLight } from './api.js';
 import { Confirm, Level, useHeld, useTop } from './controls.jsx';
 import { Colour, Controls, partName } from './LightSheet.jsx';
 import { cx, glow } from './look.jsx';
@@ -445,7 +445,10 @@ export function SceneBody({ snap, it, open, name }) {
           )}
         </div>
         {scene && (
-          <Confirm onConfirm={async () => (await call('DELETE', `/scenes/${scene.id}`), open({ group }))}>
+          <Confirm
+            armedLabel={alsoDeletes(snap.automations, [scene.id])}
+            onConfirm={async () => (await call('DELETE', `/scenes/${scene.id}`), open({ group }))}
+          >
             Delete scene
           </Confirm>
         )}
