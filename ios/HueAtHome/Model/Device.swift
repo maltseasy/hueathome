@@ -137,11 +137,17 @@ struct Device: Decodable, Equatable, Identifiable {
     var isKnob: Bool { capabilities["press"]?.values?.contains { $0.hasPrefix("rotate") } == true }
 
     /// The presses a button's rows are for: those there are words for, in that order (a knob lists many more, for a
-    /// way of working it is not in), or every one where it has none of those (`presses` in web/api.js).
+    /// way of working it is not in), or every one where it has none of those, a remote's keys one after another
+    /// (`presses` in web/api.js).
     var presses: [String] {
         let all = capabilities["press"]?.values ?? []
         let known = Words.words(for: self).map(\.press).filter(all.contains)
-        return known.isEmpty ? all : known
+        if !known.isEmpty { return known }
+        // A press of no key keeps its place after them.
+        let rank = { (press: String) in Words.keyed(press).map { $0.key * 10 + $0.done } ?? Int.max }
+        return all.enumerated()
+            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+            .map(\.element)
     }
 
     /// A device counts as on only while it is reachable: an unreachable one may still report on.

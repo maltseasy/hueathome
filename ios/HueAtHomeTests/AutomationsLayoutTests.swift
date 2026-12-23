@@ -290,6 +290,54 @@ struct AutomationsLayoutTests {
         #expect(!AutomationsLayout.isSimple(fading))
     }
 
+    @Test func aRemoteWithSeveralKeysHasEveryPressOneKeyAfterAnother() throws {
+        let listed = [
+            "release_button_1", "hold_button_2", "single_button_2", "triple_button_1", "double_button_1", "long_button_1",
+            "single_button_1", "double_button_2",
+        ]
+        let pad = Device.button("p", name: "Pad", presses: listed)
+        let ordered = [
+            "single_button_1", "double_button_1", "triple_button_1", "long_button_1", "single_button_2", "double_button_2",
+            "hold_button_2", "release_button_1",
+        ]
+        #expect(pad.presses == ordered)
+        let rows = try #require(AutomationsLayout.buttons(Snapshot(devices: [pad])).first).presses
+        #expect(rows.first?.phrase == "Key 1, press once" && rows.count == 8)
+        let press = Automation(id: "a", name: "A", enabled: true, when: .init(button: "p", press: "double_button_2"), actions: [])
+        let row = AutomationsLayout.row(press, in: Snapshot(devices: [pad]), now: .now, calendar: utc, locale: british)
+        #expect(row.clock == "Key 2" && row.once == "Press twice")
+        // With a press there are words for, only those have rows.
+        #expect(Device.button("m", presses: ["single_button_1", "single"]).presses == ["single"])
+    }
+
+    @Test func aStepThatShowsOrKeepsASavedSceneIsSaidAndOpensReadOnly() throws {
+        var snapshot = bedroom
+        snapshot.scenes = [LightScene(id: "e", name: "Evening", group: "r")]
+        func make(_ key: String, _ id: String) -> Automation {
+            Automation(
+                id: key + id, name: "x", enabled: true, when: .init(button: "b", press: "single"),
+                actions: [.object(["group": "r", "set": .object([:]), key: .string(id)])])
+        }
+        let said = [make("scene", "e"), make("keep", "e"), make("scene", "gone"), make("keep", "gone")].map {
+            AutomationsLayout.row($0, in: snapshot, now: .now, calendar: utc, locale: british).does
+        }
+        #expect(
+            said == [
+                "Shows Evening", "Keeps the lights in Evening", "Shows a deleted scene", "Keeps the lights in a deleted scene",
+            ])
+        for saved in [make("scene", "e"), make("keep", "e")] {
+            #expect(!AutomationsLayout.isSimple(saved) && !AutomationForm(saved).scene)
+            #expect(
+                AutomationsLayout.readOnlyHelp(saved)
+                    == "The scene itself is changed under its room’s scenes. This can be paused or deleted here.")
+        }
+        // A random scene is no saved one: the form shows it.
+        let random = make("scene", "random")
+        let step = try #require(AutomationsLayout.steps(random).first)
+        #expect(step.scene && step.shows == nil && AutomationsLayout.isSimple(random) && AutomationForm(random).scene)
+        #expect(AutomationsLayout.readOnlyHelp(make("color", "x")).hasPrefix("Made through the API"))
+    }
+
     @Test func aTurnStartsAsBrighterOrDimmerForTheKnobsRoomAndSendsHowMuch() throws {
         let all = AutomationForm.places(hallway)
         var form = AutomationForm(press: ButtonPress(button: "k", press: "rotate_right"), in: hallway)

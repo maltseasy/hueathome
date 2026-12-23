@@ -4,13 +4,18 @@ import Foundation
 /// switches what it reaches off instead where any of that is on: a button's "on and off". With `scene` (`scene:
 /// "random"` beside its `set`) what it switches on gets colours picked anew each time. With `dim` (percent of full,
 /// up or down, never 0, and an empty `set`) the lights that are on move that much from where each is: a knob's turn.
+/// With `scene` a saved scene's id it shows that scene; with `keep` it keeps the lights of that scene's room as they
+/// are then in that scene.
 struct AutomationStep: Equatable {
     var group: String?
     var device: String?
     var set: Values
     var toggle = false
+    /// `scene: "random"`; a saved scene's id is `shows`.
     var scene = false
     var dim: Int?
+    var shows: String?
+    var keeps: String?
 }
 
 /// One press of one button: what an automation waits for (`when: {button, press}`).
@@ -173,10 +178,12 @@ enum AutomationsLayout {
     static func steps(_ automation: Automation) -> [AutomationStep] {
         (automation.actions?.arrayValue ?? []).compactMap { action in
             guard let object = action.objectValue else { return nil }
+            let scene = object["scene"]?.stringValue
             return AutomationStep(
                 group: object["group"]?.stringValue, device: object["device"]?.stringValue,
                 set: object["set"]?.objectValue ?? [:], toggle: object["toggle"]?.boolValue == true,
-                scene: object["scene"]?.stringValue == "random", dim: object["dim"]?.intValue)
+                scene: scene == "random", dim: object["dim"]?.intValue, shows: scene == "random" ? nil : scene,
+                keeps: object["keep"]?.stringValue)
         }
     }
 
@@ -187,8 +194,12 @@ enum AutomationsLayout {
     }
 
     /// What one step does: "Office on · 60% · fades over 15 min", "Humidifier on · Auto to 50%", "Bedroom on and off",
-    /// "Bedroom on · random scene", "Bedroom on · Bright", "Bedroom on · 60% · 2700 K", "Whole home dimmer by 10%".
+    /// "Bedroom on · random scene", "Bedroom on · Bright", "Bedroom on · 60% · 2700 K", "Whole home dimmer by 10%",
+    /// "Shows Evening", "Keeps the lights in Evening".
     static func doesText(_ step: AutomationStep, in snapshot: Snapshot) -> String {
+        func saved(_ id: String) -> String { snapshot.scenes.first { $0.id == id }?.name ?? "a deleted scene" }
+        if let keeps = step.keeps { return "Keeps the lights in \(saved(keeps))" }
+        if let shows = step.shows { return "Shows \(saved(shows))" }
         let name: String?
         if step.group == "all" {
             name = Targets.allLightsName
@@ -223,15 +234,23 @@ enum AutomationsLayout {
     /// Whether the form can show an automation whole, so that saving it unchanged changes nothing: one step that
     /// switches, dims, fades or sets a humidifier, at a time, after a timer, on leaving or arriving or at a press;
     /// with a white only where it switches on and is no random scene; or one that moves the brightness and sets
-    /// nothing (`simple`).
+    /// nothing (`simple`). One that shows a saved scene, or keeps the lights in one, it cannot.
     static func isSimple(_ automation: Automation) -> Bool {
         let when = automation.when
         guard when.time?.isEmpty == false || when.at?.isEmpty == false || when.location != nil || when.button != nil
         else { return false }
         guard automation.actions?.arrayValue?.count == 1, let step = steps(automation).first else { return false }
         let keys = Set(step.set.keys)
-        return keys.isSubset(of: simpleKeys) && (step.dim == nil || keys.isEmpty)
+        return step.shows == nil && step.keeps == nil && keys.isSubset(of: simpleKeys) && (step.dim == nil || keys.isEmpty)
             && (step.set["kelvin"] == nil || (step.set["on"]?.boolValue == true && !step.scene))
+    }
+
+    /// Under what an automation the form cannot show does: why it can only be paused or deleted (`Editor` in
+    /// web/Automations.jsx).
+    static func readOnlyHelp(_ automation: Automation) -> String {
+        steps(automation).contains { $0.shows != nil || $0.keeps != nil }
+            ? "The scene itself is changed under its room’s scenes. This can be paused or deleted here."
+            : "Made through the API, with more than this page can change. It can be paused or deleted here."
     }
 
     // ---- switching off after a while ----

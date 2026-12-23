@@ -27,20 +27,40 @@ enum Words {
         button?.isKnob == true ? phrases + pushed : phrases
     }
 
-    /// "Turn left", "Press once", "Press and hold", for a knob "Push and turn left". Another model's own presses keep
-    /// the names they come with, the underscores as spaces, after "Press". Said of the button it is a press of
-    /// (`pressed` in web/api.js).
+    /// What is done to a key of a remote with several, by the names Zigbee2MQTT gives it, in the order a key's rows
+    /// are in (`DONE` in web/api.js).
+    static let done: [(gesture: String, phrase: String)] = [
+        ("single", "Press once"), ("double", "Press twice"), ("triple", "Press three times"), ("long", "Press and hold"),
+        ("hold", "Press and hold"),
+    ]
+
+    /// The key of a remote with several that a press is of (`single_button_1`, `2_double`), and what was done to it:
+    /// its place in `done`. Nil for any other press (`keyOf` in web/api.js).
+    static func keyed(_ press: String) -> (key: Int, done: Int)? {
+        let form = /(?:(single|double|triple|long|hold)_(?:button_)?(\d+)|(?:button_)?(\d+)_(single|double|triple|long|hold))/
+        guard let match = press.wholeMatch(of: form),
+            let key = (match.output.2 ?? match.output.3).flatMap({ Int($0) }),
+            let gesture = match.output.1 ?? match.output.4,
+            let place = done.firstIndex(where: { $0.gesture == gesture })
+        else { return nil }
+        return (key, place)
+    }
+
+    /// A press in one phrase: "Turn left", "Press once", for a knob "Push and turn left", for a key of several "Key 1,
+    /// press once". Another model's own presses keep the names they come with, the underscores as spaces, after
+    /// "Press". Said of the button it is a press of (`pressed` in web/api.js).
     static func pressed(_ press: String, by button: Device?) -> String {
-        words(for: button).first { $0.press == press }?.phrase ?? "Press " + press.replacingOccurrences(of: "_", with: " ")
+        let (first, rest) = pressedParts(press, by: button)
+        if keyed(press) != nil { return "\(first), \(rest.lowercased())" }
+        return rest.isEmpty ? first : "\(first) \(rest)"
     }
 
-    /// That phrase as a row leads with it: the first word large ("Turn"), the rest small ("left").
+    /// A press as its row leads with it, in two parts, the first large: "Turn" and "left"; of a key of several, the
+    /// key and what was done to it, "Key 1" and "Press once" (`pressedParts` in web/api.js).
     static func pressedParts(_ press: String, by button: Device?) -> (verb: String, how: String) {
-        split(pressed(press, by: button))
-    }
-
-    /// A phrase in its first word and the rest.
-    static func split(_ phrase: String) -> (verb: String, how: String) {
+        if let keyed = keyed(press) { return ("Key \(keyed.key)", done[keyed.done].phrase) }
+        let phrase =
+            words(for: button).first { $0.press == press }?.phrase ?? "Press " + press.replacingOccurrences(of: "_", with: " ")
         let words = phrase.split(separator: " ", omittingEmptySubsequences: false)
         return (String(words[0]), words.dropFirst().joined(separator: " "))
     }

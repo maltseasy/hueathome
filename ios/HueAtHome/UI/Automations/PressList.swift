@@ -30,7 +30,10 @@ struct PressList: View {
                 if let automation = item.automation {
                     ScheduleRowView(store: store, snapshot: snapshot, automation: automation) { editing = .saved(automation.id) }
                 } else {
-                    NoPressRow(press: item.press, phrase: item.phrase) { editing = .new(ButtonPress(button: button, press: item.press)) }
+                    NoPressRow(
+                        press: item.press, phrase: item.phrase,
+                        words: Words.pressedParts(item.press, by: snapshot.devices.first { $0.id == button })
+                    ) { editing = .new(ButtonPress(button: button, press: item.press)) }
                 }
             }
         }
@@ -43,18 +46,19 @@ struct PressList: View {
     }
 }
 
-/// A press that runs nothing yet: its first word ("Press", "Turn") with the rest of it under, and what to do about it.
+/// A press that runs nothing yet: its first word ("Press", "Turn", or "Key 1") with the rest of it under, and what to do about it.
 private struct NoPressRow: View {
     var press: String
-    /// How it is done: "Turn left", "Press once".
+    /// How it is done: "Turn left", "Press once", "Key 1, press once".
     var phrase: String
+    /// That as the row leads with it, the first large.
+    var words: (verb: String, how: String)
     var onOpen: () -> Void
 
     @Environment(\.dynamicTypeSize) private var textSize
     @ScaledMetric(relativeTo: .title2) private var timeWidth: CGFloat = 112
 
     var body: some View {
-        let words = Words.split(phrase)
         let large = textSize.isAccessibilitySize
         let sides =
             large

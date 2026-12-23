@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// A new automation or a saved one, every choice in view, with Save (and Delete) always at hand
-/// (`Editor` and `Automations` in web/Automations.jsx). One the form cannot show whole, made through the
-/// API, can only be read and deleted.
+/// (`Editor` and `Automations` in web/Automations.jsx). One the form cannot show whole (made through the API,
+/// or one that shows a saved scene or keeps the lights in one) can only be read and deleted.
 struct AutomationSheet: View {
     let store: LiveStore
     /// The saved automation's id; nil for a new one.
@@ -82,7 +82,7 @@ struct AutomationSheet: View {
             ready: store.canSend, closeIdentifier: "close-automation", onClose: onDone)
     }
 
-    // ---- made through the API ----
+    // ---- more than the form can show ----
 
     private func api(_ saved: Automation, _ shown: Snapshot) -> some View {
         ScrollView {
@@ -91,7 +91,7 @@ struct AutomationSheet: View {
                     Text(AutomationsLayout.steps(saved).map { AutomationsLayout.doesText($0, in: shown) }.joined(separator: "; "))
                         .type(.body01)
                         .foregroundStyle(Theme.textPrimary.color)
-                    Text("Made through the API, with more than this page can change. It can be paused or deleted here.")
+                    Text(AutomationsLayout.readOnlyHelp(saved))
                         .type(.label01)
                         .foregroundStyle(Theme.textSecondary.color)
                 }

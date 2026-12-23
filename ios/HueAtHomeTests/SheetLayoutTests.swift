@@ -424,6 +424,18 @@ struct SheetLayoutTests {
         #expect(SheetLayout.removalCost(removing: .device("b"), in: snapshot) == nil)
     }
 
+    @Test func deletingASceneSaysHowManyAutomationsShowItOrKeepTheLightsInIt() {
+        func uses(_ key: String, _ id: String) -> Automation {
+            Automation(
+                id: key + id, name: id, enabled: true, when: .init(time: "07:00"),
+                actions: .array([.object(["group": "r", "set": .object([:]), key: .string(id)])]))
+        }
+        let automations = [uses("scene", "e"), uses("keep", "e"), uses("scene", "random"), uses("keep", "other")]
+        #expect(SheetLayout.alsoDeletes(automations, ["e"]) == "Tap again: also deletes 2 automations")
+        #expect(SheetLayout.alsoDeletes(automations, ["other"]) == "Tap again: also deletes 1 automation")
+        #expect(SheetLayout.alsoDeletes(automations, ["none"]) == nil)
+    }
+
     /// Every one must be there: what a tap sends is the whole list of what is in the room.
     @Test func aRoomsChoicesAreWhatIsInItThenWhatIsLooseThenWhatIsElsewhereAndSayWhere() {
         let office = LightGroup.room("o", "Office", ["c"])

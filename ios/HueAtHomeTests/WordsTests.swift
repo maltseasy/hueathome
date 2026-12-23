@@ -35,6 +35,20 @@ struct WordsTests {
         #expect(Words.pressedParts("long_press", by: nil) == ("Press", "long press"))
     }
 
+    @Test func aKeyOfARemoteWithSeveralIsSaidByItsNumberAndWhatWasDone() {
+        let said = ["single_button_1", "double_button_2", "triple_button_3", "long_button_4", "2_double", "button_2_double", "hold_3"]
+        #expect(
+            said.map { Words.pressed($0, by: nil) } == [
+                "Key 1, press once", "Key 2, press twice", "Key 3, press three times", "Key 4, press and hold",
+                "Key 2, press twice", "Key 2, press twice", "Key 3, press and hold",
+            ])
+        #expect(Words.pressedParts("single_button_1", by: nil) == ("Key 1", "Press once"))
+        #expect(Words.pressedParts("long_button_4", by: nil) == ("Key 4", "Press and hold"))
+        // What names no key keeps its own name.
+        #expect(Words.pressed("single_button", by: nil) == "Press single button")
+        #expect(Words.pressedParts("release_button_1", by: nil) == ("Press", "release button 1"))
+    }
+
     /// A part keeps the name its lamp had when it was first seen, so the lamp's name now is not in it
     /// (`partName` in web/LightSheet.jsx).
     @Test func aPartIsNamedByTheWordsItDoesNotShareWithTheLampsOtherParts() {

@@ -270,11 +270,16 @@ enum SheetLayout {
     /// button, that waits for its presses, and a lamp goes with its parts.
     static func removalCost(removing ref: TargetRef, in snapshot: Snapshot) -> String? {
         let parts = ref.kind == .device ? snapshot.devices.filter { $0.parent == ref.id }.map(\.id) : []
-        let gone = Set([ref.id] + parts)
-        let lost = snapshot.automations.count { automation in
-            gone.contains(automation.when.button ?? "")
-                || AutomationsLayout.steps(automation).contains {
-                    gone.contains((ref.kind == .device ? $0.device : $0.group) ?? "")
+        return alsoDeletes(snapshot.automations, Set([ref.id] + parts))
+    }
+
+    /// What deleting a room or a scene, or removing a device and its parts, takes along: what the armed button says
+    /// (`alsoDeletes` in web/api.js). A scene goes with the automations that show it or keep the lights in it.
+    static func alsoDeletes(_ automations: [Automation], _ ids: Set<String>) -> String? {
+        let lost = automations.count { automation in
+            ids.contains(automation.when.button ?? "")
+                || AutomationsLayout.steps(automation).contains { step in
+                    [step.device ?? step.group, step.shows, step.keeps].contains { $0.map(ids.contains) == true }
                 }
         }
         return lost == 0 ? nil : "Tap again: also deletes \(Words.plural(lost, "automation"))"

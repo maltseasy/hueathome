@@ -222,7 +222,9 @@ struct SceneBuilder: View {
             }
         }
         if let scene = subject.scene {
-            ConfirmButton(title: "Delete scene") {
+            ConfirmButton(
+                title: "Delete scene", armedTitle: SheetLayout.alsoDeletes(store.shown?.automations ?? [], [scene.id])
+            ) {
                 Task { if await store.removeScene(scene.id) { back() } }
             }
             .disabled(!store.canSend)
