@@ -50,7 +50,7 @@ const PARTS = { state: 'power', brightness: 'power', color_temp: 'colour', color
 /** The MQTT client the driver is given. It keeps what is published and plays Zigbee2MQTT with one bulb, which
  *  is sent one thing at a time: the parts of a command one after another, then whatever was asked meanwhile.
  *  A part the bulb never answers is logged as it is given up on, and what the other parts made of the bulb is
- *  said once all are sent. */
+ *  said once all are sent. A line of its log begins with the part of Zigbee2MQTT that wrote it (`z2m: `). */
 class Client extends EventEmitter {
   published = [];
   bulb = 'answers'; // or 'refuses' (Zigbee2MQTT logs that the command failed), 'silent' (nothing comes back)
@@ -89,7 +89,7 @@ class Client extends EventEmitter {
    *  one, longer than the driver waits in these tests) and logs that. */
   read(key) {
     const mode = PARTS[key] === 'power' ? {} : { color_mode: this.shows.color_mode };
-    const message = `Publish 'get' '${key}' to '${BULB}' failed: 'Error: timed out after 10000ms'`;
+    const message = `z2m: Publish 'get' '${key}' to '${BULB}' failed: 'Error: timed out after 10000ms'`;
     const given = (up) => setTimeout(up, 100);
     this.air(async () => {
       if (!this.deaf.includes(key)) return this.later(BULB, { [key]: this.shows[key], ...mode });
@@ -117,7 +117,7 @@ class Client extends EventEmitter {
         return !this.mute.includes(part);
       });
       const error = `Error: ZCL command ${BULB}/1 failed ({"target":1} timed out after 1000ms)`;
-      const message = `Publish 'set' '${key}' to '${BULB}' failed: '${error}'`;
+      const message = `z2m: Publish 'set' '${key}' to '${BULB}' failed: '${error}'`;
       if (answered) Object.assign(said, taken);
       else this.later('bridge/logging', { level: 'error', message });
       if (answered && part === 'power' && this.rereads) setImmediate(() => this.read('state'));
@@ -132,7 +132,7 @@ class Client extends EventEmitter {
       const answer = { status, error: 'no answer', data: {}, transaction: body.transaction };
       this.later(name.replace('request', 'response'), answer);
     } else if (name === SET && this.bulb === 'refuses') {
-      const message = `Publish 'set' 'state' to '${BULB}' failed: 'Error: no answer'`;
+      const message = `z2m: Publish 'set' 'state' to '${BULB}' failed: 'Error: no answer'`;
       this.later('bridge/logging', { level: 'error', message });
     } else if (name === SET && this.bulb === 'answers') this.set(body);
     else if (name === `${BULB}/get` && this.bulb === 'answers' && this.shows)
@@ -397,7 +397,7 @@ test('a command is done when all it changes shows as told, not at the next word 
   const dim = await pending({ on: true, brightness: 20 });
   // A failure Zigbee2MQTT tells ten seconds late is of an earlier command and does not end this one: the
   // bulb is asked, and not again while that is on its way.
-  const late = `Publish 'set' 'state' to '${BULB}' failed: 'Error: ZCL command ${BULB}/1 genOnOff.off({}, {"timeout":10000}) failed ({"target":1} timed out after 10000ms)'`;
+  const late = `z2m: Publish 'set' 'state' to '${BULB}' failed: 'Error: ZCL command ${BULB}/1 genOnOff.off({}, {"timeout":10000}) failed ({"target":1} timed out after 10000ms)'`;
   for (let times = 0; times < 2; times++) client.say('bridge/logging', { level: 'error', message: late });
   const [[first], [, second]] = client.published.slice(-2);
   assert.deepEqual([first, second], [SET, { state: '' }]);

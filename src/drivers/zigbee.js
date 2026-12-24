@@ -257,10 +257,12 @@ export function zigbeeDriver({
     } else if (topic === 'event' && body.type === 'device_interview') {
       log.info({ model: body.data.definition?.model, status: body.data.status }, 'Zigbee device joining');
     } else if (topic === 'logging' && body.level === 'error') {
-      // A command the device did not take is only ever told here, a part at a time. A part it never answered
-      // may still have been done (Tuya's TS0505B bulbs do as told and often never say so): the command sees.
-      // Told so late that nothing waits for it any more, the bulb is asked what it shows of that part.
-      const [, key, name] = /^Publish 'set' '(.+?)' to '(.+)' failed/.exec(body.message) ?? [];
+      // A command the device did not take is only ever told here, a part at a time, as a line of Zigbee2MQTT's
+      // log, which begins with the part of Zigbee2MQTT that wrote it (`z2m: Publish 'set' ...`). A part the
+      // bulb never answered may still have been done (Tuya's TS0505B bulbs do as told and often never say so):
+      // the command sees. Told so late that nothing waits for it any more, the bulb is asked what it shows of
+      // that part.
+      const [, key, name] = /Publish 'set' '(.+?)' to '(.+?)' failed/.exec(body.message) ?? [];
       const device = named(name)[1];
       const waiting = device?.waiting ?? [];
       const known = partOf(key).filter((each) => each in (device?.values ?? {}));
