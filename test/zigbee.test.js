@@ -47,7 +47,10 @@ async function listed(modelID = '3RCB01057Z', manufacturerName = 'Third Reality,
 /** The MQTT client the driver is given. It keeps what is published and answers as Zigbee2MQTT would. */
 class Client extends EventEmitter {
   published = [];
-  bulb = 'answers'; // or 'refuses' (Zigbee2MQTT logs that the command failed) or 'silent'
+  // 'answers'; 'refuses' (Zigbee2MQTT logs that the command failed); 'silent'; 'mute' (it does as told and
+  // never says so); 'deaf' (it misses this command and hears the next)
+  bulb = 'answers';
+  shows = null; // what the bulb says of itself when asked; nothing, and it is not asked
   refuses = () => false; // a request to Zigbee2MQTT itself
   subscribe() {}
   unsubscribe() {}
@@ -59,9 +62,14 @@ class Client extends EventEmitter {
   publish(topic, payload) {
     const [name, body] = [topic.replace('zigbee2mqtt/', ''), JSON.parse(payload)];
     this.published.push([name, body]);
-    if (name === SET && this.bulb === 'answers') {
-      const taken = Object.entries(body).filter(([key, value]) => key !== 'transition' && value !== null);
-      setImmediate(() => this.say(BULB, Object.fromEntries(taken)));
+    const taken = Object.entries(body).filter(([key, value]) => key !== 'transition' && value !== null);
+    if (name === SET && this.bulb === 'deaf') {
+      this.bulb = 'answers';
+    } else if (name === SET && ['answers', 'mute'].includes(this.bulb)) {
+      if (this.shows) Object.assign(this.shows, Object.fromEntries(taken));
+      if (this.bulb === 'answers') setImmediate(() => this.say(BULB, Object.fromEntries(taken)));
+    } else if (name === `${BULB}/get` && this.shows) {
+      setImmediate(() => this.say(BULB, this.shows));
     } else if (name === SET && this.bulb === 'refuses') {
       const message = `Publish 'set' 'state' to '${BULB}' failed: 'Error: no answer'`;
       setImmediate(() => this.say('bridge/logging', { level: 'error', message }));
@@ -196,6 +204,60 @@ test('a bulb that does not take a command fails the change and shows what it was
   assert.equal(seen.state.on, false);
   client.bulb = 'answers';
   await driver.set(BULB, { on: true });
+  assert.equal(seen.state.on, true);
+});
+
+test('a bulb that does as told and never says so is asked what it shows, and one that did not hear is told again', async (t) => {
+  const { client, driver, seen } = await started(t);
+  const sent = async (change) => {
+    client.published.length = 0;
+    await driver.set(BULB, change);
+    return client.published;
+  };
+  client.shows = { state: 'OFF', brightness: 254 };
+  client.say(BULB, client.shows);
+  // Tuya's TS0505B: the light changes, and Zigbee2MQTT waits ten seconds for a word that never comes.
+  client.bulb = 'mute';
+  assert.deepEqual(await sent({ on: true }), [
+    [SET, { state: 'ON' }],
+    [`${BULB}/get`, { state: '' }],
+  ]);
+  assert.equal(seen.state.on, true);
+  // It is asked for what the command changes: already on, only its brightness says this one was heard. The
+  // rest is asked after, for Zigbee2MQTT to know it too.
+  const [, asked, rest] = await sent({ on: true, brightness: 50 });
+  assert.deepEqual(
+    [asked, rest],
+    [
+      [`${BULB}/get`, { brightness: '' }],
+      [`${BULB}/get`, { state: '' }],
+    ],
+  );
+  assert.equal(seen.state.brightness, 50);
+  // One that answers and shows something else did not hear: it is told once more.
+  client.bulb = 'deaf';
+  assert.deepEqual(
+    (await sent({ on: false })).map(([name]) => name),
+    [SET, `${BULB}/get`, SET],
+  );
+  assert.equal(seen.state.on, false);
+  // And no more than that: one that goes on showing something else has not taken the change.
+  client.bulb = 'silent';
+  client.published.length = 0;
+  const stuck = { code: 'device_unreachable', message: /answers, but did not take this change/ };
+  await assert.rejects(driver.set(BULB, { on: true }), stuck);
+  assert.equal(client.published.filter(([name]) => name === SET).length, 2);
+  assert.equal(seen.state.on, false);
+});
+
+test('a failure Zigbee2MQTT tells ten seconds late is of an earlier command, not of the one on its way', async (t) => {
+  const { client, driver, seen } = await started(t);
+  client.bulb = 'silent';
+  const going = driver.set(BULB, { on: true });
+  const late = `Publish 'set' 'state' to '${BULB}' failed: 'Error: ZCL command ${BULB}/1 genOnOff.off({}, {"timeout":10000}) failed ({"target":1} timed out after 10000ms)'`;
+  client.say('bridge/logging', { level: 'error', message: late });
+  client.say(BULB, { state: 'ON' });
+  await going;
   assert.equal(seen.state.on, true);
 });
 

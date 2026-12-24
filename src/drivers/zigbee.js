@@ -5,6 +5,20 @@ import { fail, hexToHs, hexToXy, hsToHex, kelvinToHex, xyToHex } from '../color.
 const BASE = 'zigbee2mqtt';
 /** A bulb that takes longer than this to answer has not heard the command. */
 const ANSWER_MS = 4000;
+/** One that is silent is asked what it shows at two fifths of that, and at four fifths. */
+const CHECK = 0.4;
+/** What a command can change, in the order a silent bulb is asked for it. A fade longer than a second is
+ *  still on its way when the bulb is asked, so only its power says anything then. */
+const PROOFS = ['state', 'brightness', 'color_temp', 'color'];
+const FADED_MS = 1000;
+/** A bulb says what it was told a little off: it rounds. */
+const NEAR = { brightness: 2, color_temp: 5, x: 0.02, y: 0.02, hue: 4, saturation: 4 };
+const same = (key, says, told) =>
+  typeof told === 'object'
+    ? Object.keys(told).every((part) => same(part, says?.[part], told[part]))
+    : typeof told === 'number'
+      ? Math.abs(says - told) <= NEAR[key]
+      : says === told;
 /** Zigbee2MQTT itself waits ten seconds for a device it asks to leave. */
 const REQUEST_MS = 15_000;
 const JOIN_SECONDS = 120;
@@ -26,6 +40,7 @@ const NO_BROKER =
 const NO_BRIDGE =
   'Zigbee2MQTT is not running. Check that the Zigbee stick is plugged into this Mac; it is started again ' +
   'every 10 seconds.';
+const NO_ANSWER = 'did not answer. Check that it has power.';
 const JOINING =
   'Start pairing on the device, as its leaflet says (a sensor: mostly by holding its button), and keep it near ' +
   'the stick. A Third Reality bulb: switch it off and on 5 times, about a second apart, and leave it on; it ' +
@@ -45,6 +60,11 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
   let asked = 0;
 
   const publish = (topic, body) => client.publish(`${BASE}/${topic}`, JSON.stringify(body));
+  /** Asks a device for some of what it shows; Zigbee2MQTT says its answer on the device's own topic. */
+  const ask = ({ topic, colour }, keys) => {
+    const parts = colour === 'color_hs' ? { hue: '', saturation: '' } : { x: '', y: '' };
+    publish(`${topic}/get`, Object.fromEntries(keys.map((key) => [key, key === 'color' ? parts : ''])));
+  };
   const topics = ({ topic }) => [`${BASE}/${topic}`, `${BASE}/${topic}/availability`];
   const named = (topic) => [...devices].find(([, device]) => device.topic === topic) ?? [];
 
@@ -127,13 +147,13 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     client.subscribe(topics(device));
     // Asked once for all it shows: what Zigbee2MQTT remembers may be old, or nothing for a new device.
     // A sensor's reading is then known from the start, so its first change is seen as a change.
-    const asks = {};
-    if (capabilities.on) asks.state = '';
-    if (capabilities.brightness) asks.brightness = '';
-    if (capabilities.kelvin) asks.color_temp = '';
-    if (colour) asks.color = colour === 'color_hs' ? { hue: '', saturation: '' } : { x: '', y: '' };
-    if (capabilities.occupied) asks.occupancy = '';
-    if (power !== 'Battery' && Object.keys(asks).length > 0) publish(`${topic}/get`, asks); // a battery device sleeps
+    const asks = [];
+    if (capabilities.on) asks.push('state');
+    if (capabilities.brightness) asks.push('brightness');
+    if (capabilities.kelvin) asks.push('color_temp');
+    if (colour) asks.push('color');
+    if (capabilities.occupied) asks.push('occupancy');
+    if (power !== 'Battery' && asks.length > 0) ask(device, asks); // a battery device sleeps
   }
 
   /** Zigbee2MQTT's whole list, sent again whenever a device joins, leaves or is renamed. */
@@ -197,6 +217,19 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     if (Date.now() < device.quietUntil) for (const key of device.fading) held.add(key);
     for (const [key, value] of Object.entries(body)) if (!held.has(key)) device.values[key] = value;
     for (const sent of device.waiting.splice(0)) {
+      // A command is done when something it changes shows as told: in what Zigbee2MQTT says once the bulb has
+      // taken it, or in what the bulb says when asked. Anything else is of something earlier. A bulb that
+      // was asked and shows otherwise did not hear the command, and is told once more.
+      const { proofs, target } = sent;
+      if (proofs.length > 0 && !proofs.some((key) => same(key, body[key], target[key]))) {
+        device.waiting.push(sent);
+        if (sent.asked && !sent.heard) sent.tell();
+        sent.heard ||= sent.asked;
+        continue;
+      }
+      // Zigbee2MQTT knows of the bulb what it was told, or was just asked: the rest it is asked now.
+      const rest = PROOFS.filter((key) => key in target && key !== proofs[0]);
+      if (sent.asked && rest.length > 0) ask(device, rest);
       Object.assign(device.values, sent.target);
       device.quietUntil = Date.now() + sent.quietMs;
       device.fading = Object.keys(sent.target);
@@ -213,9 +246,14 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     } else if (topic === 'event' && body.type === 'device_interview') {
       log.info({ model: body.data.definition?.model, status: body.data.status }, 'Zigbee device joining');
     } else if (topic === 'logging' && body.level === 'error') {
-      // A command the device did not take is only ever told here.
+      // A command the device did not take is only ever told here. That it never answered one is told when
+      // Zigbee2MQTT gives up waiting, ten seconds on: of a command from then, not of one sent since.
       const [, name] = /^Publish 'set' .* to '(.+)' failed/.exec(body.message) ?? [];
-      for (const sent of named(name)[1]?.waiting.splice(0) ?? []) sent.reject(new Error(body.message));
+      const [, waited = 0] = /timed out after (\d+)ms/.exec(body.message) ?? [];
+      const device = named(name)[1];
+      const failed = device?.waiting.filter((sent) => Date.now() - sent.at >= waited - 500) ?? [];
+      if (device) device.waiting = device.waiting.filter((sent) => !failed.includes(sent));
+      for (const sent of failed) sent.reject(new Error(body.message));
     } else if (topic.startsWith('response/')) {
       const waiting = requests.get(body.transaction);
       if (body.status === 'ok') waiting?.resolve();
@@ -289,17 +327,32 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     if (target.state === null) delete target.state;
     if (target.color_temp) target.color_mode = 'color_temp';
     else if (target.color) target.color_mode = device.colour === 'color_hs' ? 'hs' : 'xy';
-    const sent = { target, quietMs: transitionMs + 1000 };
+    const tell = () => publish(`${device.topic}/set`, message);
+    const sent = { target, quietMs: transitionMs + 1000, at: Date.now(), tell };
     // Zigbee2MQTT says the device's state again once it has taken a command, and logs an error if it has not.
     const answer = new Promise((resolve, reject) => Object.assign(sent, { resolve, reject }));
     device.waiting.push(sent);
-    publish(`${device.topic}/set`, message);
+    tell();
+    // Some bulbs do as told and never say so (Tuya's TS0505B: Zigbee2MQTT then waits ten seconds and calls it
+    // failed), and some miss a command. The proof that this one was taken is what it changes, or, where it
+    // changes nothing, the first thing it sets; a silent bulb is asked for the first of it, and `said` judges.
+    const checked = PROOFS.filter((key) => key in target && (key === 'state' || transitionMs <= FADED_MS));
+    const changes = checked.filter((key) => !same(key, device.values[key], target[key]));
+    sent.proofs = changes.length > 0 ? changes : checked.slice(0, 1);
+    const check = () => {
+      sent.asked = true;
+      ask(device, sent.proofs.slice(0, 1));
+    };
+    const checks = sent.proofs.length > 0 && setInterval(check, answerMs * CHECK);
     try {
       await pTimeout(answer, { milliseconds: answerMs });
     } catch (err) {
       device.waiting = device.waiting.filter((each) => each !== sent);
       log.debug({ device: device.name, error: err.message }, 'Zigbee request failed');
-      throw fail(504, 'device_unreachable', `${device.name} did not answer. Check that it has power.`);
+      const why = sent.heard ? 'answers, but did not take this change. Try again.' : NO_ANSWER;
+      throw fail(504, 'device_unreachable', `${device.name} ${why}`);
+    } finally {
+      clearInterval(checks);
     }
   }
 

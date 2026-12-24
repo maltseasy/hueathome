@@ -89,7 +89,10 @@ Siri and Shortcuts are App Intents in `ios/HueAtHome/Intents` (in the app, no ex
   any other number a device only measures, as a reading with Zigbee2MQTT's name and label, and the presses
   (`action`) of what is only pressed) into capabilities, and a device stays known by its hardware address. One that is no light or switch and measures
   something (a thermometer) is a sensor. A device that needs something of its own gets it in Zigbee2MQTT,
-  never in this code.
+  never in this code. A command is done when the first thing it changes shows as told (`same` in `zigbee.js`):
+  in Zigbee2MQTT's word once the bulb has taken it, or, from a bulb that stays silent, in the bulb's own when
+  it is asked; one that then shows something else is told once more. Tuya's TS0505B bulbs do as told and
+  often never say so, which Zigbee2MQTT calls a failure ten seconds on, and now and then miss a command.
 - **A humidifier** (`kind: 'humidifier'`, from `dreo.js`) sits in a room but is no light: a room's power, "All
   lights" and presence never switch it. It takes `mode`, `targetHumidity` (the target of the mode it is in)
   and `mist` (Manual only), and reports `humidity` and `tankEmpty`.
