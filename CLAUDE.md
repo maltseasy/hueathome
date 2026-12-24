@@ -49,6 +49,7 @@ src/drivers/aranet.js Aranet4 air sensors by what they broadcast over the Mac's 
 src/drivers/dreo.js  Dreo humidifiers through Dreo's cloud (@mehrwiedu/dreo-api): a sign-in, one WebSocket
 src/drivers/claude.js the scene writer: one request to Claude (@anthropic-ai/sdk) for a look per light; no devices
 patches/             patch-package fixes: dreo-api's WebSocket keeps reconnecting instead of crashing the server
+                     and Zigbee2MQTT sends a brightness alone (`state: null`) to a bulb told level and power apart
 web/                 the page: React + IBM Carbon, built by Vite. Home, Tile, LightSheet, Scenes, Sensor, Humidifier, Automations, Settings
 scripts/service.js   the launchd login services: the server, and Zigbee2MQTT with its first settings
 scripts/demo.js      the server on test/fakes.js with a few rooms: what the iPhone app's UI tests run against

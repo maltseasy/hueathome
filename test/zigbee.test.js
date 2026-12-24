@@ -24,11 +24,16 @@ class Endpoint {
   getClusterAttributeValue() {}
 }
 
-/** A device as Zigbee2MQTT lists one: Third Reality's ZL1 bulb unless another model or maker is named. */
-async function listed(modelID = '3RCB01057Z', manufacturerName = 'Third Reality, Inc') {
+/** A device as the converters meet one, with its one endpoint. */
+function hardware(modelID, manufacturerName) {
   const device = { ieeeAddr: BULB, type: 'Router', modelID, manufacturerName, meta: {}, customClusters: {} };
   const endpoint = Object.assign(new Endpoint(), { getDevice: () => device });
-  Object.assign(device, { endpoints: [endpoint], getEndpoint: () => endpoint });
+  return Object.assign(device, { endpoints: [endpoint], getEndpoint: () => endpoint });
+}
+
+/** A device as Zigbee2MQTT lists one: Third Reality's ZL1 bulb unless another model or maker is named. */
+async function listed(modelID = '3RCB01057Z', manufacturerName = 'Third Reality, Inc') {
+  const device = hardware(modelID, manufacturerName);
   const { model, description, exposes } = await converters.findByDevice(device);
   const definition = {
     model,
@@ -137,6 +142,24 @@ test('each change is the message Zigbee2MQTT takes for it', async (t) => {
   assert.deepEqual(rest, { transition: 0.2 });
   assert.ok(color.x > 0.6 && color.y < 0.35, JSON.stringify(color));
   assert.deepEqual([seen.state.kelvin, seen.state.color], [null, '#ff0000']);
+});
+
+test('a brightness alone reaches a bulb that Zigbee2MQTT never switches on by its level', async () => {
+  // Tuya's CK-BL702-AL-01 is told its level and its power apart, and there Zigbee2MQTT refused `state: null`
+  // as no power at all: the bulb switched but never dimmed. `patches/` has it send the level.
+  const device = hardware('CK-BL702-AL-01(7009_Z102LG03-1)', 'eWeLink');
+  const mapped = await converters.findByDevice(device);
+  const [endpoint] = device.endpoints;
+  const sent = [];
+  endpoint.command = async (cluster, command, payload) => sent.push([cluster, command, payload.level]);
+  const message = { transition: 0.2, state: null, brightness: 127 }; // what `set` publishes for a brightness
+  for (const state of ['ON', 'OFF']) {
+    const meta = { message: { ...message }, mapped, device, options: {}, state: { state } };
+    const converter = mapped.toZigbee.find(({ key }) => key.includes('brightness'));
+    await converter.convertSet(endpoint, 'brightness', message.brightness, meta);
+  }
+  const level = ['genLevelCtrl', 'moveToLevel', 127];
+  assert.deepEqual(sent, [level, level]); // and no `on` for the one that is off
 });
 
 test('a long fade holds back only what it changes: a bulb switched off meanwhile is off', async (t) => {

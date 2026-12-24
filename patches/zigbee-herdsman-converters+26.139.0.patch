@@ -1,0 +1,13 @@
+diff --git a/node_modules/zigbee-herdsman-converters/dist/converters/toZigbee.js b/node_modules/zigbee-herdsman-converters/dist/converters/toZigbee.js
+index f1e15f7..3880c03 100644
+--- a/node_modules/zigbee-herdsman-converters/dist/converters/toZigbee.js
++++ b/node_modules/zigbee-herdsman-converters/dist/converters/toZigbee.js
+@@ -1270,7 +1270,7 @@ exports.light_onoff_brightness = {
+             // On some devices "moveToLevelWithOnOff" command seems to be broken, leading to the light
+             // randomly switching off for levels lower than some threshold. Is those cases it's better to
+             // use "moveToLevel" with explicit On and Off when the state changes.
+-            if (typeof meta.state.state === "string" && meta.state.state.toLowerCase() !== targetState) {
++            if (state !== null && typeof meta.state.state === "string" && meta.state.state.toLowerCase() !== targetState) {
+                 if (targetState === "on") {
+                     const payload = { level: Number(brightness), transtime: transition.time, ...optionalParams };
+                     await entity.command("genLevelCtrl", "moveToLevel", payload, utils.getOptions(meta.mapped, entity));
