@@ -1,5 +1,5 @@
 diff --git a/node_modules/zigbee-herdsman-converters/dist/converters/toZigbee.js b/node_modules/zigbee-herdsman-converters/dist/converters/toZigbee.js
-index f1e15f7..3880c03 100644
+index f1e15f7..b26ee3f 100644
 --- a/node_modules/zigbee-herdsman-converters/dist/converters/toZigbee.js
 +++ b/node_modules/zigbee-herdsman-converters/dist/converters/toZigbee.js
 @@ -1270,7 +1270,7 @@ exports.light_onoff_brightness = {
@@ -11,3 +11,33 @@ index f1e15f7..3880c03 100644
                  if (targetState === "on") {
                      const payload = { level: Number(brightness), transtime: transition.time, ...optionalParams };
                      await entity.command("genLevelCtrl", "moveToLevel", payload, utils.getOptions(meta.mapped, entity));
+@@ -1293,6 +1293,9 @@ exports.light_onoff_brightness = {
+         if (state !== null && !moveToLevelWithOnOffDisable) {
+             result.state.state = brightness === 0 ? "OFF" : "ON";
+         }
++        else if (state !== null && typeof meta.state.state === "string") {
++            result.state.state = targetState === "off" ? "OFF" : "ON";
++        }
+         return result;
+     },
+     convertGet: async (entity, key, meta) => {
+diff --git a/node_modules/zigbee-herdsman-converters/dist/devices/tuya.js b/node_modules/zigbee-herdsman-converters/dist/devices/tuya.js
+index 75b96be..258d79c 100644
+--- a/node_modules/zigbee-herdsman-converters/dist/devices/tuya.js
++++ b/node_modules/zigbee-herdsman-converters/dist/devices/tuya.js
+@@ -5543,6 +5543,7 @@ exports.definitions = [
+         ],
+         // https://github.com/Koenkk/zigbee2mqtt/issues/30584
+         meta: {
++            timeout: 1000, // https://github.com/Koenkk/zigbee2mqtt/issues/32341
+             applyRedFix: true, // https://github.com/Koenkk/zigbee-herdsman-converters/issues/11467
+             moveToLevelWithOnOffDisable: (e) => e.getDevice().manufacturerName === "_TZB210_uoiqhjqe" ||
+                 e.getDevice().manufacturerName === "_TZB210_417ikxay" ||
+@@ -31823,6 +31824,7 @@ exports.definitions = [
+                 color: { modes: ["hs"] },
+             }),
+         ],
++        meta: { timeout: 1000 }, // https://github.com/Koenkk/zigbee2mqtt/issues/32341
+     },
+     {
+         fingerprint: tuya.fingerprint("TS0503B", ["_TZ3210_rbixajyp", "_TZ3210_w7ge4ldo"]),

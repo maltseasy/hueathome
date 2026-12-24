@@ -5,20 +5,34 @@ import { fail, hexToHs, hexToXy, hsToHex, kelvinToHex, xyToHex } from '../color.
 const BASE = 'zigbee2mqtt';
 /** A bulb that takes longer than this to answer has not heard the command. */
 const ANSWER_MS = 4000;
-/** One that is silent is asked what it shows at two fifths of that, and at four fifths. */
-const CHECK = 0.4;
-/** What a command can change, in the order a silent bulb is asked for it. A fade longer than a second is
- *  still on its way when the bulb is asked, so only its power says anything then. */
+/** A bulb asked what it shows has answered within this of the last thing said of it. */
+const SETTLE_MS = 300;
+/** What a command can change, in the order a bulb is asked for it. A fade longer than a second is still on its
+ *  way when the bulb is asked, so only its power says anything then. */
 const PROOFS = ['state', 'brightness', 'color_temp', 'color'];
 const FADED_MS = 1000;
-/** A bulb says what it was told a little off: it rounds. */
+/** What Zigbee2MQTT sends a bulb as one command each, one after the other: power and brightness, and a white
+ *  or a colour. A part the bulb never answers it logs, by the first key of it, as it gives up; what the
+ *  others made of the bulb it says once all are sent. */
+const PARTS = [
+  ['state', 'brightness'],
+  ['color_temp', 'color'],
+];
+const partOf = (key) => PARTS.find((part) => part.includes(key)) ?? [];
+/** A bulb says what it was told a little off: it rounds, and a hue of 360 comes back as 0. */
 const NEAR = { brightness: 2, color_temp: 5, x: 0.02, y: 0.02, hue: 4, saturation: 4 };
-const same = (key, says, told) =>
-  typeof told === 'object'
-    ? Object.keys(told).every((part) => same(part, says?.[part], told[part]))
-    : typeof told === 'number'
-      ? Math.abs(says - told) <= NEAR[key]
-      : says === told;
+function near(key, says, told) {
+  if (typeof told === 'object')
+    return Object.keys(told).every((part) => near(part, says?.[part], told[part]));
+  if (typeof told !== 'number') return says === told;
+  const off = Math.abs(says - told);
+  return (key === 'hue' ? Math.min(off, 360 - off) : off) <= NEAR[key];
+}
+/** Whether what is said of a bulb shows this of what it was told. A white and a colour count only in their own
+ *  mode: Zigbee2MQTT works each out from the other, and says both. */
+const shows = (says, key, told) =>
+  (!['color_temp', 'color'].includes(key) || says.color_mode === told.color_mode) &&
+  near(key, says[key], told[key]);
 /** Zigbee2MQTT itself waits ten seconds for a device it asks to leave. */
 const REQUEST_MS = 15_000;
 const JOIN_SECONDS = 120;
@@ -51,7 +65,13 @@ const JOINING =
  * This only reads its topics on the MQTT broker and publishes to them: its list of devices, what each
  * says, whether each answers. A device's name there is its topic.
  */
-export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSWER_MS }) {
+export function zigbeeDriver({
+  log,
+  url,
+  connect = mqtt.connect,
+  answerMs = ANSWER_MS,
+  settleMs = SETTLE_MS,
+}) {
   const devices = new Map(); // IEEE address -> { topic, name, kind, capabilities, colour, values, away, waiting, quietUntil, fading }
   const requests = new Map(); // transaction -> { resolve, reject }
   let client, report, changed;
@@ -217,19 +237,10 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     if (Date.now() < device.quietUntil) for (const key of device.fading) held.add(key);
     for (const [key, value] of Object.entries(body)) if (!held.has(key)) device.values[key] = value;
     for (const sent of device.waiting.splice(0)) {
-      // A command is done when something it changes shows as told: in what Zigbee2MQTT says once the bulb has
-      // taken it, or in what the bulb says when asked. Anything else is of something earlier. A bulb that
-      // was asked and shows otherwise did not hear the command, and is told once more.
-      const { proofs, target } = sent;
-      if (proofs.length > 0 && !proofs.some((key) => same(key, body[key], target[key]))) {
+      if (!sent.heard(body)) {
         device.waiting.push(sent);
-        if (sent.asked && !sent.heard) sent.tell();
-        sent.heard ||= sent.asked;
         continue;
       }
-      // Zigbee2MQTT knows of the bulb what it was told, or was just asked: the rest it is asked now.
-      const rest = PROOFS.filter((key) => key in target && key !== proofs[0]);
-      if (sent.asked && rest.length > 0) ask(device, rest);
       Object.assign(device.values, sent.target);
       device.quietUntil = Date.now() + sent.quietMs;
       device.fading = Object.keys(sent.target);
@@ -246,14 +257,17 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     } else if (topic === 'event' && body.type === 'device_interview') {
       log.info({ model: body.data.definition?.model, status: body.data.status }, 'Zigbee device joining');
     } else if (topic === 'logging' && body.level === 'error') {
-      // A command the device did not take is only ever told here. That it never answered one is told when
-      // Zigbee2MQTT gives up waiting, ten seconds on: of a command from then, not of one sent since.
-      const [, name] = /^Publish 'set' .* to '(.+)' failed/.exec(body.message) ?? [];
-      const [, waited = 0] = /timed out after (\d+)ms/.exec(body.message) ?? [];
+      // A command the device did not take is only ever told here, a part at a time. A part it never answered
+      // may still have been done (Tuya's TS0505B bulbs do as told and often never say so): the command sees.
+      // Told so late that nothing waits for it any more, the bulb is asked what it shows of that part.
+      const [, key, name] = /^Publish 'set' '(.+?)' to '(.+)' failed/.exec(body.message) ?? [];
       const device = named(name)[1];
-      const failed = device?.waiting.filter((sent) => Date.now() - sent.at >= waited - 500) ?? [];
-      if (device) device.waiting = device.waiting.filter((sent) => !failed.includes(sent));
-      for (const sent of failed) sent.reject(new Error(body.message));
+      const waiting = device?.waiting ?? [];
+      const known = partOf(key).filter((each) => each in (device?.values ?? {}));
+      if (!/timed out after/.test(body.message))
+        for (const sent of waiting.splice(0)) sent.reject(new Error(body.message));
+      else if (waiting.length > 0) for (const sent of waiting) sent.unanswered(key);
+      else if (known.length > 0) ask(device, known);
     } else if (topic.startsWith('response/')) {
       const waiting = requests.get(body.transaction);
       if (body.status === 'ok') waiting?.resolve();
@@ -327,32 +341,69 @@ export function zigbeeDriver({ log, url, connect = mqtt.connect, answerMs = ANSW
     if (target.state === null) delete target.state;
     if (target.color_temp) target.color_mode = 'color_temp';
     else if (target.color) target.color_mode = device.colour === 'color_hs' ? 'hs' : 'xy';
-    const tell = () => publish(`${device.topic}/set`, message);
-    const sent = { target, quietMs: transitionMs + 1000, at: Date.now(), tell };
+    // The proof that the command was taken is all it changes, or, where it changes nothing, the first thing
+    // it sets. It is done when all of that shows as told: in Zigbee2MQTT's word of the parts the bulb
+    // answered, and in the bulb's own, when asked, of a part it never answered.
+    const checked = PROOFS.filter((key) => key in target && (key === 'state' || transitionMs <= FADED_MS));
+    const changes = checked.filter((key) => !shows(device.values, key, target));
+    let proofs = changes.length > 0 ? changes : checked.slice(0, 1);
+    const sent = { target, quietMs: transitionMs + 1000 };
+    const silent = new Set(); // the parts the bulb never answered
+    const again = new Set(); // and those it was told once more
+    let asked; // what it is being asked for
+    let settle; // while its answer may still be on its way
+    // The bulb is asked a thing at a time, and only once Zigbee2MQTT has given up on every part whose word
+    // could show what is left: the parts that is of, or, where the command changes nothing, all it has.
+    // Asked sooner, its answer would come after that word, and pass for the answer to the next command.
+    const told = PARTS.filter((part) => part.some((key) => key in message));
+    const next = () => {
+      const due = changes.length > 0 ? proofs.map(partOf) : told;
+      asked = due.every((part) => silent.has(part)) ? proofs[0] : undefined;
+      if (asked) ask(device, [asked]);
+    };
+    // It did not hear a part: that part is told again, alone (the whole command might end up after the next
+    // one) and once. No long fade is: it would begin anew.
+    const retell = () => {
+      const part = partOf(asked);
+      asked = undefined;
+      if (again.has(part) || transitionMs > FADED_MS) return;
+      again.add(part);
+      const keys = [...part, 'transition'];
+      const alone = Object.entries(message).filter(([key]) => keys.includes(key));
+      publish(`${device.topic}/set`, Object.fromEntries(alone));
+    };
+    sent.unanswered = (key) => {
+      silent.add(partOf(key));
+      if (!asked) next();
+    };
+    sent.heard = (body) => {
+      proofs = proofs.filter((key) => !shows(body, key, target));
+      sent.says = body;
+      clearTimeout(settle);
+      if (proofs.length === 0) return true;
+      if (!asked || !proofs.includes(asked)) next();
+      // What shows it otherwise may not be the bulb's answer: Zigbee2MQTT says the parts the bulb answered
+      // once all are sent, and asks some bulbs for their power itself after a fade. The answer is then still
+      // on its way; with nothing more said for a moment, this was it.
+      else settle = setTimeout(retell, settleMs);
+      return false;
+    };
     // Zigbee2MQTT says the device's state again once it has taken a command, and logs an error if it has not.
     const answer = new Promise((resolve, reject) => Object.assign(sent, { resolve, reject }));
     device.waiting.push(sent);
-    tell();
-    // Some bulbs do as told and never say so (Tuya's TS0505B: Zigbee2MQTT then waits ten seconds and calls it
-    // failed), and some miss a command. The proof that this one was taken is what it changes, or, where it
-    // changes nothing, the first thing it sets; a silent bulb is asked for the first of it, and `said` judges.
-    const checked = PROOFS.filter((key) => key in target && (key === 'state' || transitionMs <= FADED_MS));
-    const changes = checked.filter((key) => !same(key, device.values[key], target[key]));
-    sent.proofs = changes.length > 0 ? changes : checked.slice(0, 1);
-    const check = () => {
-      sent.asked = true;
-      ask(device, sent.proofs.slice(0, 1));
-    };
-    const checks = sent.proofs.length > 0 && setInterval(check, answerMs * CHECK);
+    publish(`${device.topic}/set`, message);
     try {
-      await pTimeout(answer, { milliseconds: answerMs });
+      await pTimeout(answer, { milliseconds: answerMs }).finally(() => clearTimeout(settle));
     } catch (err) {
       device.waiting = device.waiting.filter((each) => each !== sent);
       log.debug({ device: device.name, error: err.message }, 'Zigbee request failed');
-      const why = sent.heard ? 'answers, but did not take this change. Try again.' : NO_ANSWER;
+      // What was said of the bulb meanwhile was held back for the command: now it is what the bulb shows.
+      if (sent.says) {
+        said(device, sent.says);
+        tell(id);
+      }
+      const why = sent.says ? 'answers, but did not confirm this change. Try again.' : NO_ANSWER;
       throw fail(504, 'device_unreachable', `${device.name} ${why}`);
-    } finally {
-      clearInterval(checks);
     }
   }
 

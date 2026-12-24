@@ -44,49 +44,119 @@ async function listed(modelID = '3RCB01057Z', manufacturerName = 'Third Reality,
   return JSON.parse(JSON.stringify({ ...entry, model_id: modelID, definition }));
 }
 
-/** The MQTT client the driver is given. It keeps what is published and answers as Zigbee2MQTT would. */
+/** What Zigbee2MQTT sends a bulb as one command each: power and brightness, and a white or a colour. */
+const PARTS = { state: 'power', brightness: 'power', color_temp: 'colour', color: 'colour' };
+
+/** The MQTT client the driver is given. It keeps what is published and plays Zigbee2MQTT with one bulb, which
+ *  is sent one thing at a time: the parts of a command one after another, then whatever was asked meanwhile.
+ *  A part the bulb never answers is logged as it is given up on, and what the other parts made of the bulb is
+ *  said once all are sent. */
 class Client extends EventEmitter {
   published = [];
-  // 'answers'; 'refuses' (Zigbee2MQTT logs that the command failed); 'silent'; 'mute' (it does as told and
-  // never says so); 'deaf' (it misses this command and hears the next)
-  bulb = 'answers';
-  shows = null; // what the bulb says of itself when asked; nothing, and it is not asked
+  bulb = 'answers'; // or 'refuses' (Zigbee2MQTT logs that the command failed), 'silent' (nothing comes back)
+  mute = []; // the parts ('power', 'colour') the bulb does as told and never answers
+  misses = []; // the parts it does not hear at all, each once
+  deaf = []; // what it never answers when asked for it
+  rereads = false; // Zigbee2MQTT itself asks the bulb for its power after a brightness, as for Tuya's TS0505B
+  shows = null; // what the bulb itself would say when asked; nothing, and asking is not answered
+  knows = {}; // what Zigbee2MQTT last heard of it: it says all of that each time
+  radio = Promise.resolve();
   refuses = () => false; // a request to Zigbee2MQTT itself
   subscribe() {}
   unsubscribe() {}
   endAsync = async () => {};
-  say(topic, body, packet) {
+  hand(topic, body, packet) {
     const payload = typeof body === 'string' ? body : JSON.stringify(body);
     this.emit('message', `zigbee2mqtt/${topic}`, Buffer.from(payload), packet);
+  }
+  /** What the test has Zigbee2MQTT say, at once. */
+  say(topic, body, packet) {
+    if (topic === BULB) Object.assign(this.knows, body);
+    this.hand(topic, body, packet);
+  }
+  /** What Zigbee2MQTT says by itself reaches the driver a moment later, in order: of the bulb, all it knows. */
+  later(topic, body) {
+    const said = topic === BULB ? { ...Object.assign(this.knows, body) } : body;
+    setImmediate(() => this.hand(topic, said));
+  }
+  /** The bulb's turn on the radio: after all that was sent before, and taking a moment. */
+  air(turn) {
+    const done = this.radio.then(() => new Promise(setImmediate)).then(turn);
+    this.radio = done;
+    return done;
+  }
+  /** The bulb's own word for what was asked. Without one, Zigbee2MQTT waits (ten seconds; here a tenth of
+   *  one, longer than the driver waits in these tests) and logs that. */
+  read(key) {
+    const mode = PARTS[key] === 'power' ? {} : { color_mode: this.shows.color_mode };
+    const message = `Publish 'get' '${key}' to '${BULB}' failed: 'Error: timed out after 10000ms'`;
+    const given = (up) => setTimeout(up, 100);
+    this.air(async () => {
+      if (!this.deaf.includes(key)) return this.later(BULB, { [key]: this.shows[key], ...mode });
+      await new Promise(given);
+      this.later('bridge/logging', { level: 'error', message });
+    });
+  }
+  async set(body) {
+    // The order Zigbee2MQTT's `publish` takes the keys in: power and brightness first, unless the bulb goes off.
+    const off = typeof body.state === 'string' && body.state.toLowerCase() === 'off' ? 1 : -1;
+    const keys = Object.keys(body).sort((a) => (PARTS[a] === 'power' ? off : -off));
+    const said = {};
+    const used = new Set(); // one command for a part, whichever of its keys comes first
+    for (const key of keys) {
+      const part = PARTS[key];
+      if (!part || used.has(part)) continue;
+      used.add(part);
+      const mine = ([name, value]) => PARTS[name] === part && value !== null;
+      const taken = Object.fromEntries(Object.entries(body).filter(mine));
+      if (key === 'color_temp') taken.color_mode = 'color_temp';
+      if (key === 'color') taken.color_mode = body.color.hue === undefined ? 'xy' : 'hs';
+      const answered = await this.air(() => {
+        if (this.misses.includes(part)) return this.misses.splice(this.misses.indexOf(part), 1) && false;
+        if (this.shows) Object.assign(this.shows, taken);
+        return !this.mute.includes(part);
+      });
+      const error = `Error: ZCL command ${BULB}/1 failed ({"target":1} timed out after 1000ms)`;
+      const message = `Publish 'set' '${key}' to '${BULB}' failed: '${error}'`;
+      if (answered) Object.assign(said, taken);
+      else this.later('bridge/logging', { level: 'error', message });
+      if (answered && part === 'power' && this.rereads) setImmediate(() => this.read('state'));
+    }
+    if (Object.keys(said).length > 0) this.later(BULB, said);
   }
   publish(topic, payload) {
     const [name, body] = [topic.replace('zigbee2mqtt/', ''), JSON.parse(payload)];
     this.published.push([name, body]);
-    const taken = Object.entries(body).filter(([key, value]) => key !== 'transition' && value !== null);
-    if (name === SET && this.bulb === 'deaf') {
-      this.bulb = 'answers';
-    } else if (name === SET && ['answers', 'mute'].includes(this.bulb)) {
-      if (this.shows) Object.assign(this.shows, Object.fromEntries(taken));
-      if (this.bulb === 'answers') setImmediate(() => this.say(BULB, Object.fromEntries(taken)));
-    } else if (name === `${BULB}/get` && this.shows) {
-      setImmediate(() => this.say(BULB, this.shows));
-    } else if (name === SET && this.bulb === 'refuses') {
-      const message = `Publish 'set' 'state' to '${BULB}' failed: 'Error: no answer'`;
-      setImmediate(() => this.say('bridge/logging', { level: 'error', message }));
-    } else if (name.startsWith('bridge/request/')) {
+    if (name.startsWith('bridge/request/')) {
       const status = this.refuses(body) ? 'error' : 'ok';
       const answer = { status, error: 'no answer', data: {}, transaction: body.transaction };
-      setImmediate(() => this.say(name.replace('request', 'response'), answer));
-    }
+      this.later(name.replace('request', 'response'), answer);
+    } else if (name === SET && this.bulb === 'refuses') {
+      const message = `Publish 'set' 'state' to '${BULB}' failed: 'Error: no answer'`;
+      this.later('bridge/logging', { level: 'error', message });
+    } else if (name === SET && this.bulb === 'answers') this.set(body);
+    else if (name === `${BULB}/get` && this.bulb === 'answers' && this.shows)
+      for (const key of Object.keys(body)) this.read(key);
   }
 }
+
+/** Sends a change once the bulb has had all that was sent before. What was published for it: each command's
+ *  message, and each thing the bulb was asked for. */
+const told = (client, driver) => async (change) => {
+  await client.radio;
+  await new Promise(setImmediate);
+  client.published.length = 0;
+  await driver.set(BULB, change);
+  return client.published.map(([name, body]) => (name === SET ? body : `${Object.keys(body)}?`));
+};
 
 /** The driver on a broker where Zigbee2MQTT lists one device; `seen` is that device's latest report. */
 async function started(t, modelID, maker) {
   const client = new Client();
   const logged = [];
   const log = { info() {}, debug() {}, warn: (...args) => logged.push(args), error() {} };
-  const driver = zigbeeDriver({ log, url: 'mqtt://broker.invalid', connect: () => client, answerMs: 50 });
+  const wait = { answerMs: 50, settleMs: 10 };
+  const driver = zigbeeDriver({ log, url: 'mqtt://broker.invalid', connect: () => client, ...wait });
   const seen = {};
   await driver.start(
     (sightings) => {
@@ -168,6 +238,27 @@ test('a brightness alone reaches a bulb that Zigbee2MQTT never switches on by it
   }
   const level = ['genLevelCtrl', 'moveToLevel', 127];
   assert.deepEqual(sent, [level, level]); // and no `on` for the one that is off
+  // Switched on with a brightness, Zigbee2MQTT said only the brightness: `patches/` has it say the power too,
+  // which is what proves here that the bulb took the command.
+  const meta = {
+    message: { state: 'ON', brightness: 254 },
+    mapped,
+    device,
+    options: {},
+    state: { state: 'OFF' },
+  };
+  const converter = mapped.toZigbee.find(({ key }) => key.includes('state'));
+  const says = await converter.convertSet(endpoint, 'state', 'ON', meta);
+  assert.deepEqual(says.state, { brightness: 254, state: 'ON' });
+});
+
+test('Zigbee2MQTT waits a second, not ten, for the bulbs that often never answer', async () => {
+  // It sends a bulb one thing at a time: while it waits for an answer that will not come, the bulb can be
+  // told and asked nothing else. `patches/` cuts that wait for Tuya's TS0505B bulbs.
+  for (const maker of ['_TZ3210_dkul5xix', '_TZ3210_ffuna0nr']) {
+    const { meta } = await converters.findByDevice(hardware('TS0505B', maker));
+    assert.equal(meta.timeout, 1000, maker);
+  }
 });
 
 test('a long fade holds back only what it changes: a bulb switched off meanwhile is off', async (t) => {
@@ -209,56 +300,136 @@ test('a bulb that does not take a command fails the change and shows what it was
 
 test('a bulb that does as told and never says so is asked what it shows, and one that did not hear is told again', async (t) => {
   const { client, driver, seen } = await started(t);
-  const sent = async (change) => {
-    client.published.length = 0;
-    await driver.set(BULB, change);
-    return client.published;
-  };
-  client.shows = { state: 'OFF', brightness: 254 };
+  const sent = told(client, driver);
+  client.shows = { state: 'OFF', brightness: 254, color_mode: 'color_temp', color_temp: 250 };
   client.say(BULB, client.shows);
-  // Tuya's TS0505B: the light changes, and Zigbee2MQTT waits ten seconds for a word that never comes.
-  client.bulb = 'mute';
-  assert.deepEqual(await sent({ on: true }), [
-    [SET, { state: 'ON' }],
-    [`${BULB}/get`, { state: '' }],
-  ]);
+  // Tuya's TS0505B: the light changes and no word of it comes. Once Zigbee2MQTT has given up waiting, the
+  // bulb is asked for what the command changes.
+  client.mute = ['power', 'colour'];
+  assert.deepEqual(await sent({ on: true }), [{ state: 'ON' }, 'state?']);
   assert.equal(seen.state.on, true);
-  // It is asked for what the command changes: already on, only its brightness says this one was heard. The
-  // rest is asked after, for Zigbee2MQTT to know it too.
-  const [, asked, rest] = await sent({ on: true, brightness: 50 });
-  assert.deepEqual(
-    [asked, rest],
-    [
-      [`${BULB}/get`, { brightness: '' }],
-      [`${BULB}/get`, { state: '' }],
-    ],
-  );
-  assert.equal(seen.state.brightness, 50);
-  // One that answers and shows something else did not hear: it is told once more.
-  client.bulb = 'deaf';
-  assert.deepEqual(
-    (await sent({ on: false })).map(([name]) => name),
-    [SET, `${BULB}/get`, SET],
-  );
+  assert.deepEqual(await sent({ on: true }), [{ state: 'ON' }, 'state?']); // and when it changes nothing
+  // A thing at a time, and only once all of the command is sent: Zigbee2MQTT sends a bulb one thing at a
+  // time. Already on, its power is not asked for.
+  const preset = { on: true, brightness: 50, kelvin: 2700 };
+  assert.deepEqual((await sent(preset)).slice(1), ['brightness?', 'color_temp?']);
+  assert.deepEqual([seen.state.on, seen.state.brightness, seen.state.kelvin], [true, 50, 2703]);
+  // One that shows something else did not hear the command: it is told once more.
+  [client.mute, client.misses] = [[], ['power']];
+  assert.deepEqual(await sent({ on: false }), [{ state: 'OFF' }, 'state?', { state: 'OFF' }]);
   assert.equal(seen.state.on, false);
   // And no more than that: one that goes on showing something else has not taken the change.
-  client.bulb = 'silent';
-  client.published.length = 0;
-  const stuck = { code: 'device_unreachable', message: /answers, but did not take this change/ };
-  await assert.rejects(driver.set(BULB, { on: true }), stuck);
+  client.misses = ['power', 'power', 'power'];
+  const unsure = { code: 'device_unreachable', message: /answers, but did not confirm this change/ };
+  await assert.rejects(sent({ on: true }), unsure);
   assert.equal(client.published.filter(([name]) => name === SET).length, 2);
   assert.equal(seen.state.on, false);
+  // A long fade is never told again: it would begin anew.
+  await assert.rejects(sent({ on: true, transitionMs: 3000 }), unsure);
+  assert.equal(client.published.filter(([name]) => name === SET).length, 1);
 });
 
-test('a failure Zigbee2MQTT tells ten seconds late is of an earlier command, not of the one on its way', async (t) => {
+test('a bulb that took a command and then stops answering shows what it last said', async (t) => {
   const { client, driver, seen } = await started(t);
+  client.shows = { state: 'OFF', brightness: 254, color_mode: 'color_temp', color_temp: 250 };
+  client.say(BULB, client.shows);
+  // It came on, as it says when asked, and is not heard of again: the command failed, and the bulb is on.
+  // How bright is not known: what was held back while the command was on its way is all there is.
+  [client.mute, client.deaf] = [['power'], ['brightness']];
+  const unsure = { code: 'device_unreachable', message: /answers, but did not confirm this change/ };
+  await assert.rejects(told(client, driver)({ on: true, brightness: 20, kelvin: 4000 }), unsure);
+  assert.deepEqual([seen.state.on, seen.state.brightness], [true, 100]);
+  // Zigbee2MQTT's word of the white came before the bulb's answer for its power: that answer ended the
+  // wait for it, and the bulb, silent since, was told nothing again.
+  assert.equal(client.published.filter(([name]) => name === SET).length, 1);
+});
+
+test('a bulb that answers one part of a command is asked for the other alone, and told only that again', async (t) => {
+  const { client, driver, seen } = await started(t);
+  const sent = told(client, driver);
+  client.shows = { state: 'OFF', brightness: 254, color_mode: 'color_temp', color_temp: 250 };
+  client.say(BULB, client.shows);
+  // Its power and brightness answered, its white not: Zigbee2MQTT says the first two once it has given up
+  // on the white. That is no answer of the bulb's, and nothing to ask it for.
+  client.mute = ['colour'];
+  const preset = { state: 'ON', brightness: 127, color_temp: 370 };
+  assert.deepEqual(await sent({ on: true, brightness: 50, kelvin: 2700 }), [preset, 'color_temp?']);
+  // Zigbee2MQTT itself asks a TS0505B for its power after a brightness. That answer comes first, with the
+  // white as it was: the bulb's own is still on its way, and nothing is told again.
+  client.rereads = true;
+  const dimmed = { transition: 0.2, state: null, brightness: 51, color_temp: 250 };
+  assert.deepEqual(await sent({ brightness: 20, kelvin: 4000 }), [dimmed, 'color_temp?']);
+  // The other way round, with a white it already had: Zigbee2MQTT's word of that white comes before the
+  // bulb's answer and says nothing of the brightness. No reason to tell the bulb again either.
+  [client.rereads, client.mute] = [false, ['power']];
+  assert.deepEqual((await sent({ on: true, brightness: 80, kelvin: 4000 })).slice(1), ['brightness?']);
+  // Told the same again, nothing is left to show but that it answers at all, and Zigbee2MQTT's word of the
+  // white does: the bulb is not asked. Its answer would come after, and pass for one to the next command.
+  assert.deepEqual((await sent({ on: true, brightness: 80, kelvin: 4000 })).slice(1), []);
+  // What it did not hear is told again a part at a time: the whole command once more could still be on
+  // its way when the next one is sent, and end up after it.
+  [client.mute, client.misses] = [
+    ['power', 'colour'],
+    ['power', 'colour'],
+  ];
+  const level = { transition: 0.2, state: null, brightness: 102 };
+  const white = { transition: 0.2, color_temp: 370 };
+  const again = ['brightness?', level, 'brightness?', 'color_temp?', white, 'color_temp?'];
+  assert.deepEqual((await sent({ brightness: 40, kelvin: 2700 })).slice(1), again);
+  assert.deepEqual([seen.state.on, seen.state.brightness, seen.state.kelvin], [true, 40, 2703]);
+});
+
+test('a command is done when all it changes shows as told, not at the next word of the bulb', async (t) => {
+  const { client, driver, seen } = await started(t, 'TS0505B', '_TZ3210_ffuna0nr');
   client.bulb = 'silent';
-  const going = driver.set(BULB, { on: true });
+  const pending = async (change) => {
+    const going = { done: false };
+    going.promise = driver.set(BULB, change).then(() => (going.done = true));
+    await new Promise(setImmediate);
+    return going;
+  };
+  const said = async (going, body) => {
+    client.say(BULB, body);
+    await new Promise(setImmediate);
+    return going.done;
+  };
+  client.say(BULB, { state: 'OFF', brightness: 254 });
+  const dim = await pending({ on: true, brightness: 20 });
+  // A failure Zigbee2MQTT tells ten seconds late is of an earlier command and does not end this one: the
+  // bulb is asked, and not again while that is on its way.
   const late = `Publish 'set' 'state' to '${BULB}' failed: 'Error: ZCL command ${BULB}/1 genOnOff.off({}, {"timeout":10000}) failed ({"target":1} timed out after 10000ms)'`;
+  for (let times = 0; times < 2; times++) client.say('bridge/logging', { level: 'error', message: late });
+  const [[first], [, second]] = client.published.slice(-2);
+  assert.deepEqual([first, second], [SET, { state: '' }]);
+  // Zigbee2MQTT's word of the brightness is not the bulb's answer for its power: nothing is done yet, and
+  // nothing more is asked or told.
+  const { length } = client.published;
+  assert.equal(await said(dim, { state: 'OFF', brightness: 51 }), false);
+  assert.equal(client.published.length, length);
+  assert.equal(await said(dim, { state: 'ON', brightness: 51 }), true);
+  // Zigbee2MQTT says the brightness the bulb answered and logs the white it never answered at the same
+  // moment: the bulb is asked for the white whichever of the two comes first.
+  const both = await pending({ brightness: 80, kelvin: 2700 });
+  assert.equal(await said(both, { state: 'ON', brightness: 203 }), false);
+  assert.equal(client.published.at(-1)[0], SET);
+  client.say('bridge/logging', { level: 'error', message: late.replace("'state'", "'color_temp'") });
+  assert.deepEqual(client.published.at(-1)[1], { color_temp: '' });
+  assert.equal(await said(both, { color_mode: 'color_temp', color_temp: 370 }), true);
+  // Zigbee2MQTT works a white out of a colour and says both: the same white, while the bulb is still red.
+  client.say(BULB, { color_mode: 'hs', color: { hue: 0, saturation: 100 }, color_temp: 160 });
+  const white = await pending({ kelvin: 6250 });
+  assert.equal(await said(white, { color_mode: 'hs', color_temp: 160 }), false);
+  assert.equal(client.published.at(-1)[0], SET); // and a bulb that has left nothing unanswered is not asked
+  assert.equal(await said(white, { color_mode: 'color_temp', color_temp: 160 }), true);
+  assert.equal(seen.state.kelvin, 6250);
+  // A red whose hue is 360 comes back from Zigbee2MQTT as 0.
+  const red = await pending({ color: '#ff0002', transitionMs: 0 });
+  assert.equal(client.published.at(-1)[1].color.hue, 360);
+  assert.equal(await said(red, { color_mode: 'hs', color: { hue: 0, saturation: 100 } }), true);
+  // A failure told when nothing waits for it any more (ten seconds on, the command long failed): the bulb
+  // may have done it all the same, and is asked what it shows.
   client.say('bridge/logging', { level: 'error', message: late });
-  client.say(BULB, { state: 'ON' });
-  await going;
-  assert.equal(seen.state.on, true);
+  assert.deepEqual(client.published.at(-1), [`${BULB}/get`, { state: '', brightness: '' }]);
 });
 
 test('a bulb reads unreachable while Zigbee2MQTT says it is offline, and all do without Zigbee2MQTT or the broker', async (t) => {

@@ -29,7 +29,9 @@ A change that adds a lot of code needs a reason; say what it is.
 Node 24 only (`PATH=/opt/homebrew/opt/node@24/bin:$PATH`): Zigbee2MQTT needs it. With a stick,
 `service:install` runs two services: the server, and Zigbee2MQTT (`com.hueathome.zigbee2mqtt`, data in
 `data/zigbee2mqtt/`, its own page on http://127.0.0.1:8088, log in `data/zigbee2mqtt/log/`), which an install
-leaves running. They meet on Mosquitto (`brew services start mosquitto`, on 127.0.0.1:1883 only).
+leaves running: a change to its converters in `patches/` reaches it only once it is started again
+(`launchctl kickstart -k gui/$(id -u)/com.hueathome.zigbee2mqtt`), and `zigbee.js` counts on those.
+They meet on Mosquitto (`brew services start mosquitto`, on 127.0.0.1:1883 only).
 
 ## Layout
 
@@ -49,7 +51,8 @@ src/drivers/aranet.js Aranet4 air sensors by what they broadcast over the Mac's 
 src/drivers/dreo.js  Dreo humidifiers through Dreo's cloud (@mehrwiedu/dreo-api): a sign-in, one WebSocket
 src/drivers/claude.js the scene writer: one request to Claude (@anthropic-ai/sdk) for a look per light; no devices
 patches/             patch-package fixes: dreo-api's WebSocket keeps reconnecting instead of crashing the server
-                     and Zigbee2MQTT sends a brightness alone (`state: null`) to a bulb told level and power apart
+                     and Zigbee2MQTT's converters: a brightness alone (`state: null`) for a bulb told level and
+                     power apart, the power it then says, and a one-second wait for Tuya's TS0505B bulbs
 web/                 the page: React + IBM Carbon, built by Vite. Home, Tile, LightSheet, Scenes, Sensor, Humidifier, Automations, Settings
 scripts/service.js   the launchd login services: the server, and Zigbee2MQTT with its first settings
 scripts/demo.js      the server on test/fakes.js with a few rooms: what the iPhone app's UI tests run against
@@ -89,10 +92,14 @@ Siri and Shortcuts are App Intents in `ios/HueAtHome/Intents` (in the app, no ex
   any other number a device only measures, as a reading with Zigbee2MQTT's name and label, and the presses
   (`action`) of what is only pressed) into capabilities, and a device stays known by its hardware address. One that is no light or switch and measures
   something (a thermometer) is a sensor. A device that needs something of its own gets it in Zigbee2MQTT,
-  never in this code. A command is done when the first thing it changes shows as told (`same` in `zigbee.js`):
-  in Zigbee2MQTT's word once the bulb has taken it, or, from a bulb that stays silent, in the bulb's own when
-  it is asked; one that then shows something else is told once more. Tuya's TS0505B bulbs do as told and
-  often never say so, which Zigbee2MQTT calls a failure ten seconds on, and now and then miss a command.
+  never in this code. A command is done when all it changes shows as told (`shows` in `zigbee.js`). Zigbee2MQTT
+  sends a bulb one thing at a time: a command's parts one after the other (power and brightness; a white or a
+  colour), each waited on for ten seconds. A part the bulb never answers it logs as it gives up, and what the
+  others made of the bulb it says once all are sent. Only then is the bulb asked, a thing at a time, for what
+  is still not shown. What shows it otherwise may not be its answer (Zigbee2MQTT's word of another part, an
+  answer to something asked before): with nothing more said for a moment (`SETTLE_MS`) it was, and that part
+  alone is told again, once. Tuya's TS0505B bulbs do as told and often never answer, and now and then miss a
+  command: for them Zigbee2MQTT waits one second (`patches/`).
 - **A humidifier** (`kind: 'humidifier'`, from `dreo.js`) sits in a room but is no light: a room's power, "All
   lights" and presence never switch it. It takes `mode`, `targetHumidity` (the target of the mode it is in)
   and `mist` (Manual only), and reports `humidity` and `tankEmpty`.
