@@ -44,15 +44,22 @@ const target = (key, more) =>
       const alone = !dim && !toggle && !(saved && keep) && Object.keys(set).length === 0;
       return !(saved || keep) || alone;
     }, 'A step that shows a saved scene, or keeps the lights in one, does nothing else.');
-const steps = (more) =>
+const steps = (more, keys = ['device', 'group']) =>
   z
-    .array(z.union([target('device', more), target('group', more)]))
+    .array(z.union(keys.map((key) => target(key, more))))
     .min(1)
     .max(20);
 const Actions = steps();
 /** An automation's steps: one may also dress what it switches on in a random scene (`random`), new each
- *  time, show a saved scene (its id), or keep the lights of a saved scene's room as they are in it. */
-const Steps = steps({ scene: z.string().optional(), keep: z.string().optional() });
+ *  time, show a saved scene (its id), or keep the lights of a saved scene's room as they are in it. One may
+ *  be for a scene collection (its id, or `picked`: the one its button has picked): it switches, dims and
+ *  dresses its lights as a room's, goes one scene on or back (`scene`: `next`, `previous`), keeps the lights
+ *  as a new scene at its end (`keep: 'new'`), or, asking for nothing, only picks it, and its lights blink. */
+const Steps = steps({ scene: z.string().optional(), keep: z.string().optional() }, [
+  'device',
+  'group',
+  'collection',
+]);
 const History = z.strictObject({
   device: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
@@ -112,6 +119,16 @@ const Wish = z.strictObject({
 });
 const Written = z.strictObject({ colors: Scene.colors, lights: Looks });
 const Trial = z.strictObject({ lights: Looks, brightness: Scene.brightness.optional() });
+/** A scene collection: the rooms whose lights it switches (or `all`), those whose lights only follow along,
+ *  and its scenes in order: a saved scene, or a look for all its lights under a name (a white). */
+const Collection = z.strictObject({
+  name,
+  groups: z.array(z.string()).min(1).max(20),
+  along: z.array(z.string()).max(20),
+  scenes: z
+    .array(z.union([z.strictObject({ scene: z.string() }), z.strictObject({ name, set: Change })]))
+    .max(40),
+});
 /** What a client may write to each collection; a POST may leave out what the second list names. */
 const WRITES = {
   devices: [z.strictObject({ name })],
@@ -126,19 +143,21 @@ const WRITES = {
   ],
   automations: [z.strictObject({ name, enabled: z.boolean(), when: When, actions: Steps }), ['enabled']],
   scenes: [z.strictObject({ name, ...Scene }), ['about', 'colors', 'brightness', 'dynamic']],
+  collections: [Collection, ['along', 'scenes']],
 };
 
 /** The /api/v1 routes, the event stream and the page, on a Fastify app. */
-export function registerApi(app, { home, automations, scenes, webDir, hostname }) {
+export function registerApi(app, { home, automations, scenes, collections, webDir, hostname }) {
   const snapshot = () => ({
     ...home.snapshot(),
     automations: home.data.automations.map(automations.serve),
     scenes: home.data.scenes.map(scenes.serve),
+    collections: home.data.collections,
   });
   const save = { devices: home.renameDevice, groups: home.saveGroup, automations: automations.save };
   const remove = { devices: home.removeDevice, groups: home.removeGroup, automations: automations.remove };
-  Object.assign(save, { scenes: scenes.save });
-  Object.assign(remove, { scenes: scenes.remove });
+  Object.assign(save, { scenes: scenes.save, collections: collections.save });
+  Object.assign(remove, { scenes: scenes.remove, collections: collections.remove });
   const collection = (req, writers) => {
     if (!(writers ?? snapshot())[req.params.collection])
       throw fail(404, 'not_found', 'There is no such thing here');

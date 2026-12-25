@@ -142,7 +142,7 @@ test('the event stream sends everything first, then each light as the bridge rep
     return name === event ? JSON.parse(data) : next(event);
   };
   const snapshot = await next('state');
-  const kinds = ['home', 'integrations', 'devices', 'groups', 'automations', 'scenes'];
+  const kinds = ['home', 'integrations', 'devices', 'groups', 'automations', 'scenes', 'collections'];
   assert.deepEqual(Object.keys(snapshot), kinds);
   bridge.push({ id: 'light-1', type: 'light', on: { on: false } });
   const change = await next('change');

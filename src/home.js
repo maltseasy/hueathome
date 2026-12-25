@@ -32,6 +32,7 @@ export function createHome({ db, drivers, log, version, history }) {
     groups: [],
     automations: [],
     scenes: [],
+    collections: [],
     location: null,
     ...db.data,
   });
@@ -292,8 +293,12 @@ export function createHome({ db, drivers, log, version, history }) {
           data.devices.filter((d) => d.id === id && switchedWithRoom(d)),
         );
 
-  /** What a step reaches: its device, or the lights of its room or of all. */
-  const reached = (step) => (step.device ? [find('devices', step.device)] : members(step.group));
+  /** What a step reaches: its device, or the lights of its room or of all; a scene collection's step names
+   *  its lights one by one (`devices`), which are then reached as a room's are. */
+  const reached = (step) =>
+    step.device
+      ? [find('devices', step.device)]
+      : (step.devices?.map((id) => find('devices', id)) ?? members(step.group));
 
   /** A step as it runs now. With `toggle`, where any of what it reaches answers and is on, it switches that off
    *  instead: a button's "on and off". */
@@ -444,6 +449,7 @@ export function createHome({ db, drivers, log, version, history }) {
     drop,
     snapshot,
     countsDown,
+    reached,
     settled,
     act,
     past,

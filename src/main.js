@@ -5,6 +5,7 @@ import Fastify, { LogController } from 'fastify';
 import { JSONFilePreset } from 'lowdb/node';
 import { registerApi } from './api.js';
 import { createAutomations } from './automations.js';
+import { createCollections } from './collections.js';
 import { aranetDriver } from './drivers/aranet.js';
 import { claudeDriver } from './drivers/claude.js';
 import { dreoDriver } from './drivers/dreo.js';
@@ -20,11 +21,11 @@ const { version } = JSON.parse(fs.readFileSync(new URL('../package.json', import
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 
 /**
- * The whole server on a data folder: `home.json` (devices, rooms, automations) and `config.json`
- * (the bridge's key, the lamps, the scene writer's key). Zigbee is there with the address of the MQTT broker that Zigbee2MQTT
- * talks to. Tests pass their own drivers.
+ * The whole server on a data folder: `home.json` (devices, rooms, automations, scenes, scene collections)
+ * and `config.json` (the bridge's key, the lamps, the scene writer's key). Zigbee is there with the address of
+ * the MQTT broker that Zigbee2MQTT talks to. Tests pass their own drivers.
  */
-export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers, pace, leftMs }) {
+export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers, pace, leftMs, blinkMs }) {
   fs.mkdirSync(dir, { recursive: true });
   fs.chmodSync(dir, 0o700); // config.json holds keys
   // Open event streams must not hold up a restart.
@@ -52,8 +53,9 @@ export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers, pace
   // The scene writer is the connection that can write one: Claude, or what a test puts in its place.
   const writer = drivers.find((driver) => driver.write);
   const scenes = createScenes({ home, writer, pace });
-  const automations = createAutomations({ home, scenes, log: app.log, leftMs });
-  const parts = { home, automations, scenes };
+  const collections = createCollections({ home, scenes, log: app.log, blinkMs });
+  const automations = createAutomations({ home, scenes, collections, log: app.log, leftMs });
+  const parts = { home, automations, scenes, collections };
   registerApi(app, { ...parts, webDir: here('../dist'), hostname: config.data.hostname });
   app.addHook('onClose', async () => {
     automations.stop();
@@ -63,6 +65,7 @@ export async function buildApp({ dir, level = 'info', mqttUrl, makeDrivers, pace
   });
   automations.start();
   scenes.start();
+  collections.start();
   home.start();
   return app;
 }

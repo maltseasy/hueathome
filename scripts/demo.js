@@ -2,7 +2,8 @@
 // presence sensor that sees someone (EMPTY=1: no one, so its room counts down to switching off), a Zigbee
 // button whose one press switches its room, a Zigbee knob whose turns dim the whole home, a contact on the
 // hall's door, which opens a moment after the start and switches nothing, and a Dreo
-// humidifier (DRY=1: its tank is empty). What the iPhone app's UI tests run against, and a way to look at
+// humidifier (DRY=1: its tank is empty), and a pad whose second key picks a scene collection and steps
+// through it. What the iPhone app's UI tests run against, and a way to look at
 // the page without touching a real light.
 import { fail, hexToXy } from '../src/color.js';
 import { CAPABILITIES as HUMIDIFIER } from '../src/drivers/dreo.js';
@@ -283,6 +284,30 @@ for (const [name, group, about, dynamic] of [
         actions: [{ group, set: {}, ...step }],
       });
 }
+// A scene collection the pad's second key picks: the Office and the Kitchen, with the Bedroom following
+// along. Pressed twice the key goes a scene on where the pad has picked, three times one back; held, it
+// switches the collection's lights.
+const sunset = (await state()).scenes.find((each) => each.name === 'Sunset').id;
+const white = (name, kelvin, brightness) => ({ name, set: { kelvin, brightness } });
+const collection = (
+  await api('POST', '/collections', {
+    name: 'Office and Kitchen',
+    groups: [ids.Office, ids.Kitchen],
+    along: [ids.Bedroom],
+    scenes: [{ scene: sunset }, white('Bright', 2700, 100), white('Relax', 2200, 56)],
+  })
+).body.id;
+for (const [name, press, step] of [
+  ['Picks Office and Kitchen', 'single_button_2', { collection }],
+  ['Where picked next scene', 'double_button_2', { collection: 'picked', scene: 'next' }],
+  ['Where picked previous scene', 'triple_button_2', { collection: 'picked', scene: 'previous' }],
+  ['Office and Kitchen on and off', 'long_button_2', { collection, set: { on: true }, toggle: true }],
+])
+  await api('POST', '/automations', {
+    name,
+    when: { button: devices.find((each) => each.name === 'Office pad').id, press },
+    actions: [{ set: {}, ...step }],
+  });
 await app.listen({ port: Number(process.env.PORT ?? 8788), host: '127.0.0.1' });
 setTimeout(() => {
   sensor.state.occupied = !process.env.EMPTY;

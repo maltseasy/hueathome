@@ -36,7 +36,7 @@ const within = (from, to, at = clock()) =>
  * comes back (their phone says so), or when a button is pressed, and rooms that follow the presence sensor in
  * them.
  */
-export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
+export function createAutomations({ home, scenes, collections, log, leftMs = LEFT_MS }) {
   const { data } = home;
   const jobs = new Map(); // automation id -> its croner job
   const waiting = new Map(); // room id -> {timer, from, due}: the countdown to switching it off
@@ -209,11 +209,11 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
    *  none of its sensors has seen anyone for its wait: two in a room cover it together. */
   function sensed({ type, id, value }) {
     if (telling) return;
-    // A room, light or scene that was removed takes the automations that used it along, and a button its
-    // presses'.
+    // A room, light, scene or scene collection that was removed takes the automations that used it along,
+    // and a button its presses'.
+    const names = (action) => [action.device ?? action.group ?? action.collection, action.scene, action.keep];
     const uses = ({ when, actions }) =>
-      when.button === id ||
-      actions.some((action) => [action.device ?? action.group, action.scene, action.keep].includes(id));
+      when.button === id || actions.some((action) => names(action).includes(id));
     if (id && value === null && type !== 'automations')
       for (const automation of data.automations.filter(uses)) remove(automation.id);
     if (type === 'groups') {
@@ -274,8 +274,10 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
   async function run(automation, times = 1) {
     log.info({ automation: automation.name }, 'Running automation');
     const by = `automation "${automation.name}"`;
-    // Its steps in order; one that asks for a scene, or keeps the lights in one, is the scenes' to do.
+    // Its steps in order; one for a scene collection is the collections' to do, and one that asks for a
+    // scene, or keeps the lights in one, the scenes'.
     const one = (step) => {
+      if (step.collection) return collections.run(step, automation.when.button, by, times);
       if (step.keep) return scenes.keep(step.keep, by);
       if (step.scene) return step.scene === 'random' ? scenes.surprise(step, by) : scenes.play(step.scene);
       return home.act([step.dim ? { ...step, dim: step.dim * times } : step], by);
@@ -383,8 +385,12 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
     const presses = when?.button && home.find('devices', when.button).capabilities.press?.values;
     if (when?.button && !presses?.includes(when.press))
       throw fail(400, 'bad_request', 'That button has no such press.');
-    for (const { scene, keep } of patch.actions ?? [])
-      for (const saved of [scene, keep]) if (saved && saved !== 'random') home.find('scenes', saved);
+    for (const step of patch.actions ?? []) {
+      if (step.collection) collections.check(step, then.button);
+      else
+        for (const saved of [step.scene, step.keep])
+          if (saved && saved !== 'random') home.find('scenes', saved);
+    }
     // One whose time has passed would never ring: switching it off is all there is still to do with it.
     if (then.at && Date.parse(then.at) <= Date.now() && patch.enabled !== false)
       throw fail(409, 'conflict', 'That timer’s time has passed. Set a new time.');

@@ -25,11 +25,11 @@ export function createScenes({ home, writer, pace = paced }) {
   const serve = (scene) => ({ ...scene, playing: moving.has(scene.id) });
   const tell = (scene) => home.emit('scenes', scene.id, serve(scene));
   const lampOf = (id) => data.devices.find((each) => each.id === id)?.parent ?? id;
-  /** The lights a scene of this room (or of all) may set, each lamp before its parts. */
-  function within(group) {
-    const tops = home.members(group);
-    return tops.flatMap((top) => [top, ...data.devices.filter((each) => each.parent === top.id)]);
-  }
+  /** Lights with their parts, each lamp before its own. */
+  const parted = (tops) =>
+    tops.flatMap((top) => [top, ...data.devices.filter((each) => each.parent === top.id)]);
+  /** The lights a scene of this room (or of all) may set. */
+  const within = (group) => parted(home.members(group));
 
   /** Sends each light its action, the lights side by side, but a lamp and then its parts one after another:
    *  a lamp takes one command at a time. A step of a scene that moves (`quiet`) is no news, even when it fails.
@@ -77,8 +77,7 @@ export function createScenes({ home, writer, pace = paced }) {
       if (writable(can.segments)) return { segments: Array.from({ length: count }, ring) };
       return writable(can.color) ? { color: colors[dealt++ % colors.length] } : {};
     };
-    const tops = step.device ? [home.find('devices', step.device)] : home.members(step.group);
-    const lights = tops.flatMap((top) => {
+    const lights = home.reached(step).flatMap((top) => {
       const parts = data.devices.filter((each) => each.parent === top.id && coloured(each));
       const own = { device: top.id, set: { ...now.set, ...(parts.length === 0 && look(top)) } };
       return [own, ...parts.map((part) => ({ device: part.id, set: look(part) }))];
@@ -149,14 +148,15 @@ export function createScenes({ home, writer, pace = paced }) {
     tell(scene);
   }
 
-  /** Shows a scene, and starts it moving if it is one that moves. */
-  async function play(id) {
+  /** Shows a scene, and starts it moving if it is one that moves. `suit`: what is made of its looks before
+   *  they are sent, where a scene collection shows it. */
+  async function play(id, suit = (lights) => lights) {
     const scene = home.find('scenes', id);
     stop(id);
     const mine = turns.get(id);
     // A light that has left the room since is no longer the scene's to set.
     const here = within(scene.group).map((each) => each.id);
-    const lights = scene.lights.filter(({ device }) => here.includes(device));
+    const lights = suit(scene.lights.filter(({ device }) => here.includes(device)));
     const by = `scene "${scene.name}"`;
     for (const { device } of lights) release(device); // the lights are this scene's now
     starting.set(id, by);
@@ -200,13 +200,12 @@ export function createScenes({ home, writer, pace = paced }) {
     home.drop('scenes', id);
   }
 
-  /** The lights of a room as they are now, as a scene's looks. A lamp with parts is its parts' looks, or the
-   *  effect it runs; a light that is not answering is left out. */
-  function capture(group) {
-    if (group !== 'all') home.find('groups', group);
+  /** The lights of a room (or `tops`, those of a scene collection) as they are now, as a scene's looks. A lamp
+   *  with parts is its parts' looks, or the effect it runs; a light that is not answering is left out. */
+  function capture(group, tops = home.members(group)) {
     const now = new Map(home.snapshot().devices.map((each) => [each.id, each]));
     const runs = (device) => Boolean(device?.state.effect) && device.state.effect !== 'none';
-    const lights = within(group).flatMap((known) => {
+    const lights = parted(tops).flatMap((known) => {
       const device = now.get(known.id);
       const lamp = now.get(device.parent);
       if (!device.reachable || (lamp && (!lamp.state.on || runs(lamp)))) return [];
@@ -235,9 +234,14 @@ export function createScenes({ home, writer, pace = paced }) {
     const { lights } = capture(scene.group);
     if (lights.length === 0) throw fail(409, 'conflict', `None of the lights of ${scene.name} answers.`);
     save(id, { lights, brightness: 100, colors: [], about: '' });
-    await home.act([{ group: scene.group, set: { transitionMs: WINK_MS }, dim: -50 }], by);
+    return wink({ group: scene.group }, scene.lights, by);
+  }
+
+  /** The lights `where` reaches dip for a moment and come back in their looks: how they say they were kept. */
+  async function wink(where, lights, by) {
+    await home.act([{ ...where, set: { transitionMs: WINK_MS }, dim: -50 }], by);
     await new Promise((done) => setTimeout(done, 2 * WINK_MS));
-    return show(scene.lights, 100, by);
+    return show(lights, 100, by);
   }
 
   /** Has the scene writer write a scene for a room from a few words and colours: a look per light, each fitted
@@ -324,6 +328,7 @@ export function createScenes({ home, writer, pace = paced }) {
     show,
     surprise,
     keep,
+    wink,
     draft,
     capture,
     start,

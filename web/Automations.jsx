@@ -28,6 +28,7 @@ import {
   presses,
 } from './api.js';
 import './automations.scss';
+import { Collections } from './Collections.jsx';
 import { Choice, Confirm, Level, Live, PresetRow, Sheet, useHeld } from './controls.jsx';
 import { MODES, ModeLevel, ModeSwitch } from './Humidifier.jsx';
 import { when as past } from './LightSheet.jsx';
@@ -55,7 +56,19 @@ const SIMPLE = ['on', 'brightness', 'kelvin', 'transitionMs', 'mode', 'targetHum
  *  "Brighter" and "Dimmer" are a knob's turns, a button's too: the lights that are on, moved from where each is. */
 const TURNS = 'On and off';
 const MOVES = { Brighter: 1, Dimmer: -1 };
+/** What only a step for a scene collection does: pick it (its lights blink), go a scene on or back in it, or
+ *  keep its lights as a new scene at its end. `PICKED`: the collection a press's button has picked. */
+const PICK = 'Pick it';
+const STEPS = { 'Next scene': 'next', 'Previous scene': 'previous' };
+const KEEP = 'Keep as a scene';
+const OWN = [PICK, ...Object.keys(STEPS), KEEP];
+const PICKED = 'collection:picked';
+const bare = ({ set, toggle, dim, scene, keep }) =>
+  !toggle && !dim && !scene && !keep && Object.keys(set).length === 0;
 const HOW = {
+  'Next scene': 'next scene',
+  'Previous scene': 'previous scene',
+  [KEEP]: 'kept as a scene',
   'Switch on': 'on',
   'Switch off': 'off',
   [TURNS]: 'on and off',
@@ -112,14 +125,25 @@ function whenNext(iso) {
 }
 
 /** What one step does: "Office on · 60% · fades over 15 min", "Shows Evening". */
-function doesText(snap, { group, device, set, toggle, scene, dim, keep }) {
+function doesText(snap, step) {
+  const { group, device, collection, set, toggle, scene, dim, keep } = step;
   const saved = (id) => snap.scenes.find((each) => each.id === id)?.name ?? 'a deleted scene';
-  if (keep) return `Keeps the lights in ${saved(keep)}`;
-  if (scene && scene !== 'random') return `Shows ${saved(scene)}`;
+  const kind = collection ? 'collections' : group ? 'groups' : 'devices';
   const it =
-    group === 'all'
-      ? { name: 'Whole home' }
-      : snap[group ? 'groups' : 'devices'].find((each) => each.id === (group ?? device));
+    collection === 'picked'
+      ? { name: 'Where picked' }
+      : group === 'all'
+        ? { name: 'Whole home' }
+        : snap[kind].find((each) => each.id === (collection ?? group ?? device));
+  if (collection) {
+    const name = it?.name ?? 'A deleted collection';
+    if (bare(step)) return `Picks ${name}`;
+    if (keep) return `${name} ${HOW[KEEP]}`;
+    if (scene !== 'random' && scene) return `${name} ${scene} scene`;
+  } else {
+    if (keep) return `Keeps the lights in ${saved(keep)}`;
+    if (scene && scene !== 'random') return `Shows ${saved(scene)}`;
+  }
   const moves = dim && `${dim > 0 ? 'brighter' : 'dimmer'} by ${Math.abs(dim)}%`;
   const how = moves || (toggle ? HOW[TURNS] : set.on === false ? 'off' : 'on');
   const words = [`${it?.name ?? 'A removed light'} ${how}`];
@@ -148,19 +172,21 @@ function nameFor(does, time) {
 function formOf(automation, fresh = NEW) {
   if (!automation) return fresh;
   const { name, when, actions } = automation;
-  const [{ group, device, set, toggle, scene, dim }] = actions;
+  const [{ group, device, collection, set, toggle, scene, dim, keep }] = actions;
   const moves = dim && (dim > 0 ? 'Brighter' : 'Dimmer');
+  const stepped = Object.keys(STEPS).find((each) => STEPS[each] === scene);
+  const own = collection && (keep ? KEEP : (stepped ?? (bare(actions[0]) && PICK)));
   return {
     name,
     kind: kindOf(when),
     time: when.time ?? '07:00',
     days: when.days ?? DAYS,
     minutes: when.at ? '' : '30',
-    target: group ? `group:${group}` : `device:${device}`,
-    what: moves || (toggle ? TURNS : set.on === false ? 'Switch off' : 'Switch on'),
+    target: collection ? `collection:${collection}` : group ? `group:${group}` : `device:${device}`,
+    what: own || moves || (toggle ? TURNS : set.on === false ? 'Switch off' : 'Switch on'),
     brightness: set.brightness ?? null, // none: each light comes on as bright as it was
     by: Math.abs(dim ?? NEW.by),
-    scene: Boolean(scene),
+    scene: scene === 'random',
     kelvin: set.kelvin ?? null,
     fadeMin: String((set.transitionMs ?? 0) / 60000),
     mode: set.mode ?? NEW.mode,
@@ -171,15 +197,16 @@ function formOf(automation, fresh = NEW) {
 
 /** Whether the form can show an automation whole, so that saving it unchanged changes nothing: one step that
  *  switches, dims and fades, with a white only where it switches on and is no random scene; or one that moves
- *  the brightness and sets nothing. One that shows a saved scene, or keeps the lights in one, it cannot. */
+ *  the brightness and sets nothing; or one of a scene collection's own. One that shows a saved scene, or keeps
+ *  the lights in one, it cannot. */
 const simple = ({ when, actions }) => {
-  const [{ set, scene, dim, keep }] = actions;
+  const [{ set, scene, dim, keep, collection }] = actions;
   const keys = Object.keys(set);
   return (
     Boolean(when.time || when.at || when.location || when.button) &&
     actions.length === 1 &&
-    !keep &&
-    (!scene || scene === 'random') &&
+    (!keep || Boolean(collection)) &&
+    (!scene || scene === 'random' || Boolean(collection)) &&
     keys.every((key) => SIMPLE.includes(key)) &&
     (!dim || keys.length === 0) &&
     (!set.kelvin || (set.on === true && !scene))
@@ -217,10 +244,16 @@ function Form({ snap, automation, press, opened, onClose, from }) {
   const pick = (list) => list.map((device) => ({ value: `device:${device.id}`, label: device.name }));
   const lights = pick(tops.filter(isLight));
   const humidifiers = pick(tops.filter((device) => device.kind === 'humidifier'));
+  // The scene collections; a press may also be for the one its button has picked.
+  const collections = [
+    ...(trigger && snap.collections.length > 0 ? [{ value: PICKED, label: 'Where picked' }] : []),
+    ...snap.collections.map(({ id, name }) => ({ value: `collection:${id}`, label: name })),
+  ];
   const labelOf = (value) =>
-    [...places, ...lights, ...humidifiers].find((each) => each.value === value)?.label;
+    [...places, ...collections, ...lights, ...humidifiers].find((each) => each.value === value)?.label;
   // One that dresses its lights in a random scene, or sets a white, is named for that.
   const does = ({ target, what, scene, kelvin, brightness }) => {
+    if (what === PICK) return `Picks ${labelOf(target)}`;
     const white = kelvin && (presetOf({ kelvin, brightness })?.[0].toLowerCase() ?? 'white');
     const look = scene ? 'random scene' : white;
     return `${labelOf(target)} ${look ? (what === TURNS ? `${look} or off` : look) : HOW[what]}`;
@@ -248,7 +281,8 @@ function Form({ snap, automation, press, opened, onClose, from }) {
   const timer = form.kind === 'Timer';
   const crossing = CROSSING[form.kind]; // 'leave' or 'arrive': it runs as the phone says so
   const moves = MOVES[form.what]; // 1 or -1: it moves the brightness, and switches nothing
-  const on = !moves && form.what !== 'Switch off';
+  const own = OWN.includes(form.what); // a scene collection's own: it sets nothing
+  const on = !moves && !own && form.what !== 'Switch off';
   const target = labelOf(form.target); // none: removed meanwhile
   const timed = /^\d\d:\d\d$/.test(form.time); // a whole time: the field is empty until it is one
   const kept = timer && !form.minutes && Date.parse(automation?.when.at) > Date.now(); // its time stays
@@ -258,7 +292,14 @@ function Form({ snap, automation, press, opened, onClose, from }) {
   const named = nameFor(does({ ...form, scene: dressed, kelvin: white }), atTime && clock(form.time));
   // Every way there is for a press; at a time, on and off only, and whatever else a saved one does.
   const all = [TURNS, 'Switch on', 'Switch off', ...Object.keys(MOVES)];
-  const ways = trigger ? all : all.filter((each) => ['Switch on', 'Switch off', form.what].includes(each));
+  const plain = trigger ? all : all.filter((each) => ['Switch on', 'Switch off', form.what].includes(each));
+  // And for a scene collection, what only it does; the one a button has picked is not picked again.
+  const fits = (what, target) =>
+    !OWN.includes(what) || (target.startsWith('collection:') && !(what === PICK && target === PICKED));
+  const ways = [...plain, ...OWN].filter((each) => fits(each, form.target));
+  // What is aimed elsewhere keeps what it does where that can be done there.
+  const aim = (target) =>
+    setForm((old) => ({ ...old, target, ...(!fits(old.what, target) && { what: plain[0] }) }));
   // A humidifier has no brightness to move: what was aimed at one is aimed at the whole home.
   const choose = (what) =>
     setForm((old) => {
@@ -302,7 +343,9 @@ function Form({ snap, automation, press, opened, onClose, from }) {
         : timer
           ? form.minutes && { inMs: form.minutes * 60000 }
           : { time: form.time, ...(days.length < 7 && { days }) };
-    const step = { [type]: id, set, ...(form.what === TURNS && { toggle: true }) };
+    const step = { [type]: id, set: own ? {} : set, ...(form.what === TURNS && { toggle: true }) };
+    if (STEPS[form.what]) step.scene = STEPS[form.what];
+    if (form.what === KEEP) step.keep = 'new';
     if (moves) step.dim = moves * form.by;
     if (dressed) step.scene = 'random';
     const body = { name: form.name.trim() || named, actions: [step] };
@@ -405,16 +448,22 @@ function Form({ snap, automation, press, opened, onClose, from }) {
               onSend={put('by')}
             />
           )}
-          <Choice label="Rooms" data={places} value={form.target} onChange={put('target')} />
-          <Choice wide label="Or one light" data={lights} value={form.target} onChange={put('target')} />
+          {own && (
+            <p className="helper">
+              {form.what === PICK
+                ? 'Its lights that are on dip and come back, twice. What this button’s other presses do “where picked” is then done there.'
+                : form.what === KEEP
+                  ? 'The lights it switches, as they are now, become a new scene at its end. They dip to say so.'
+                  : 'One scene on or back in the collection. The first step starts from the lights as they are: back from the first scene is that look again, and back from it is off.'}
+            </p>
+          )}
+          <Choice label="Rooms" data={places} value={form.target} onChange={aim} />
+          {collections.length > 0 && (
+            <Choice label="Or a scene collection" data={collections} value={form.target} onChange={aim} />
+          )}
+          <Choice wide label="Or one light" data={lights} value={form.target} onChange={aim} />
           {humidifiers.length > 0 && !moves && (
-            <Choice
-              wide
-              label="Or a humidifier"
-              data={humidifiers}
-              value={form.target}
-              onChange={put('target')}
-            />
+            <Choice wide label="Or a humidifier" data={humidifiers} value={form.target} onChange={aim} />
           )}
           {on && humid && (
             <>
@@ -458,7 +507,7 @@ function Form({ snap, automation, press, opened, onClose, from }) {
             <p className="helper">New colours each time it runs, on the lights that take colour.</p>
           )}
           {white && <PresetRow chosen={presetOf(form)?.[0]} onChoose={preset} />}
-          {!humid && !moves && (
+          {!humid && !moves && !own && (
             <Choice
               label="Fade"
               data={choices([0, 1, 5, 15, 30], 'At once')}
@@ -610,9 +659,17 @@ export function Presses({ snap, button, label }) {
   const runs = (press) => own.filter(({ when }) => when.press === press);
   // The presses it has words for, and any other one of its automations waits for: none is left without a row.
   const rows = [...new Set([...presses(button), ...own.map(({ when }) => when.press)])];
+  // The scene collection it has picked: where its presses for "where picked" are done now.
+  const picked = snap.collections.find(({ pickedBy }) => pickedBy.includes(button.id));
+  const now = picked && `Picked: ${picked.name}`;
   return (
     <>
-      <ContainedList className="timed-list" kind="on-page" label={label}>
+      {now && !label && <p className="helper">{now}</p>}
+      <ContainedList
+        className="timed-list"
+        kind="on-page"
+        label={label && [label, now].filter(Boolean).join(' · ')}
+      >
         {rows.flatMap((press) => {
           const set = runs(press);
           const [verb, how] = pressedParts(press, button);
@@ -736,6 +793,7 @@ export function Automations({ snap }) {
             </div>
           </>
         )}
+        {(buttons.length > 0 || snap.collections.length > 0) && <Collections snap={snap} />}
         {buttons.length > 0 && (
           <>
             <div className="section-head">

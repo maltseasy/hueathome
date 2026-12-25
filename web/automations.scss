@@ -52,6 +52,15 @@
   @include type.type-style('label-01');
   color: $text-secondary;
 }
+// A heading over a list in the form reads as a field's label too.
+.editor h3.label {
+  margin-block-end: $spacing-03;
+  @include type.type-style('label-01');
+  color: $text-secondary;
+}
+.editor .collection-scenes + h3.label {
+  margin-block-start: $spacing-06;
+}
 // The slider takes the panel's width.
 .editor .level .cds--slider-container {
   inline-size: 100%;

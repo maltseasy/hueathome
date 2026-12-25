@@ -86,10 +86,10 @@ export function count(lights) {
 export const average = (lit) =>
   Math.round(lit.reduce((sum, light) => sum + (light.state.brightness ?? 100), 0) / lit.length);
 
-/** What deleting a room or a scene, or removing a device and its parts, takes along: what the armed button
+/** What deleting a room, a scene or a scene collection, or removing a device and its parts, takes along: what the armed button
  *  says. */
 export function alsoDeletes(automations, ids) {
-  const names = (action) => [action.device ?? action.group, action.scene, action.keep];
+  const names = (action) => [action.device ?? action.group ?? action.collection, action.scene, action.keep];
   const uses = automations.filter(
     ({ when, actions }) =>
       ids.includes(when.button) || actions.some((action) => names(action).some((each) => ids.includes(each))),

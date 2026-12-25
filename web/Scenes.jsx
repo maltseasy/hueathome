@@ -22,7 +22,7 @@ const titled = (word) => word[0].toUpperCase() + word.slice(1).replaceAll('_', '
 const showing = ({ color, kelvin, segments }) =>
   (segments ?? [color]).map((hex) => ({ reachable: true, state: { on: true, kelvin, color: hex } }));
 /** What a scene looks like: its palette, or without one what its lights show. */
-const looks = ({ colors, lights }) =>
+export const looks = ({ colors, lights }) =>
   colors.length > 0
     ? colors.flatMap((color) => showing({ color }))
     : lights.filter(({ set }) => set.on !== false).flatMap(({ set }) => showing(set));

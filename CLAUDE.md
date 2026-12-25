@@ -5,13 +5,14 @@ bulbs (through Zigbee2MQTT, which owns the USB stick) and a Dreo humidifier (thr
 Aranet4 air sensors over Bluetooth, and serves a React page to the tailnet and the home network. `ios/` is an
 iPhone app over the same `/api/v1`. Hobby project.
 
-**Keep it small, and use libraries.** The whole source (`src`, `web`, `scripts`) is about 7,800 lines. Never hand-write what a
+**Keep it small, and use libraries.** The whole source (`src`, `web`, `scripts`) is about 8,800 lines. Never hand-write what a
 library already does (HTTP, validation, storage, scheduling, colour, queues, UI components), and where a
 maintained program does a whole job (Zigbee2MQTT for Zigbee), build on it, not on the libraries under it:
 the first Zigbee driver was written on zigbee-herdsman and a new bulb then had no colour. Scenes, colour
 loops, zones and sunrise/sunset automations were removed on 2026-12-10 because nothing had ever used them:
 do not bring a feature back, or add one, before someone needs it. (Scenes came back on 2026-12-16, built
-anew, when the owner asked for them: a builder, colours that move, and a writer.)
+anew, when the owner asked for them: a builder, colours that move, and a writer; scene collections on
+2026-12-25, for a pad that picks rooms and steps through their scenes.)
 A change that adds a lot of code needs a reason; say what it is.
 
 ## Commands
@@ -40,6 +41,7 @@ src/main.js          buildApp: Fastify, the two lowdb files, the drivers; run di
 src/home.js          everything the server owns: devices (ids, names), rooms, actions
 src/automations.js   automations: a time (croner), a timer, the phone leaving home or coming back, or a button's press; rooms that follow their sensor
 src/scenes.js        scenes: a look per light of a room, shown with one tap; colours that move; written or taken
+src/collections.js   scene collections: some rooms and the scenes a pad goes through there; picked, blinked, stepped
 src/history.js       what happened to each device, in data/history.db (node:sqlite), kept for good: commands, by whom
 src/api.js           /api/v1: zod schemas, the routes, the event stream, the Host/Origin guard
 src/color.js         colour maths (chroma-js) and `fail`, the error a request answers with
@@ -53,7 +55,7 @@ src/drivers/claude.js the scene writer: one request to Claude (@anthropic-ai/sdk
 patches/             patch-package fixes: dreo-api's WebSocket keeps reconnecting instead of crashing the server
                      and Zigbee2MQTT's converters: a brightness alone (`state: null`) for a bulb told level and
                      power apart, the power it then says, and a one-second wait for Tuya's TS0505B bulbs
-web/                 the page: React + IBM Carbon, built by Vite. Home, Tile, LightSheet, Scenes, Sensor, Humidifier, Automations, Settings
+web/                 the page: React + IBM Carbon, built by Vite. Home, Tile, LightSheet, Scenes, Collections, Sensor, Humidifier, Automations, Settings
 scripts/service.js   the launchd login services: the server, and Zigbee2MQTT with its first settings
 scripts/demo.js      the server on test/fakes.js with a few rooms: what the iPhone app's UI tests run against
 test/                the server against fakes (test/fakes.js): bridge, lamp, ESPHome board; Zigbee2MQTT is played
@@ -118,6 +120,23 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   picked anew each time, neighbours on the colour wheel, a colour for each light that takes one and all of them
   for a ring; what takes none is only switched on, and nothing of it is saved. A room that goes takes its scenes
   along.
+- **A scene collection** (`data.collections`, `collections.js`, `/collections`) is `{id, name, groups, along,
+scenes, pickedBy}`: the rooms whose lights it switches (`groups`: ids, or `all`), rooms whose lights only
+  follow along (`along`: they blink, and take a white or a dimming while they are on, and nothing of a
+  collection ever switches one on or off: the Bathroom, which its sensor alone switches), and its scenes in the
+  order they are gone through, each a saved scene (`{scene}`) or a look for all its lights (`{name, set}`: a
+  white). An automation's step may be for one (`collection`: its id, or `picked`, the one the pressing button
+  picked last; never in `POST /actions`). A step that names one by its id makes it the button's (`pickedBy`,
+  saved); one that asks for nothing else only picks it, and its lights that are on dip and come back, twice,
+  together, switched by none of it and in no history. With `scene: 'next'` or `'previous'` it goes a scene on or
+  back: the first step takes the lights as they are for where it began (place 0), back from there is off, on
+  from the last scene is that look again; a hand on one of its lights (the page, a switch, presence, another
+  automation) ends that, and the next step starts anew. With `keep: 'new'` the lights it switches become a new
+  scene at its end (of its one room, else of the whole home). Anything else (`set`, `toggle`, `dim`, a random
+  scene) it does as a room would. What collections do is done one thing after another. A room, scene or button
+  that goes leaves its collections, and a collection with no room left goes too, with the automations for it.
+  The page lists them under Automations ("Scene collections"); a tap opens one to change its rooms and to order,
+  add and take out its scenes, and a press's editor offers them, and "Where picked", beside the rooms.
 - **The scene writer** (`drivers/claude.js`) is a connection without devices that gives `write`: one request
   with structured output, no agent loop, since writing a scene is one mapping. It is told the room's name,
   each light's name, model, `note` and what it can show, under keys made for the request, and nothing else: no
