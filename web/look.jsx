@@ -1,8 +1,6 @@
 import chroma from 'chroma-js';
 import { isLit } from './api.js';
 
-const WARM = '#ffc37a'; // a light that says nothing of its colour: a plain warm bulb
-const COOL = '#cbdcff'; // a cold white, which as it is would not show on a pale page
 const MIST = '#9fd9f5'; // a humidifier that is on
 const NEAR = 0.07; // colours nearer than this (a distance in OKLab) are one colour: whites that hardly differ
 const MOST = 5; // colours shown for one tile, at most
@@ -10,14 +8,25 @@ const LEAST = 0.12; // the least share of the bar a colour is given, however few
 const DARK = '#161616';
 export const cx = (...names) => names.filter(Boolean).join(' ');
 
-/** A white of this temperature as a colour: what the server says of it, a cold one as a pale blue. */
-const white = (kelvin) => (kelvin > 5000 ? chroma(COOL) : chroma.temperature(kelvin));
-/** The colour a light shows: its own, a white by its temperature, else a plain warm white. */
-const shown = ({ kind, state }) => {
+const NEUTRAL = chroma.temperature(5000).rgb(); // the white an eye in a lit room takes for white
+const USED = 0.5; // how far it gets used to a light: none, and a warm bulb is orange; wholly, and all are white
+
+/** A white of this temperature as it looks in the room it lights: a warm bulb cream, a cold one faintly blue.
+ *  Not the colour of its glow beside daylight (`chroma.temperature`, what the server says of it: 2700 K as a
+ *  strong orange), which no one sees: an eye gets used to the light it is in, here by half (von Kries). */
+function white(kelvin) {
+  const seen = chroma
+    .temperature(kelvin)
+    .rgb()
+    .map((part, n) => (Math.max(part, 1) / NEUTRAL[n]) ** USED);
+  return chroma.rgb(...seen.map((part) => (255 * part) / Math.max(...seen)));
+}
+/** The colour a light shows: a white by its temperature (one that says nothing of its colour is a plain warm
+ *  bulb), else its own. */
+const shown = ({ kind, state, capabilities }) => {
   if (kind === 'humidifier') return chroma(MIST);
-  if (state.kelvin > 5000) return chroma(COOL);
-  if (state.color) return chroma(state.color);
-  return state.kelvin ? white(state.kelvin) : chroma(WARM);
+  if (state.kelvin) return white(state.kelvin);
+  return state.color && capabilities?.color?.access !== 'r' ? chroma(state.color) : white(2700);
 };
 /** The darkest grey or white, whichever reads better on a colour. */
 const inkOn = (colour) =>

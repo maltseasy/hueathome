@@ -112,7 +112,7 @@
   .warmth {
     .cds--slider__track {
       block-size: $spacing-03;
-      background: linear-gradient(90deg, #ff9f46, #ffe2c2, #dbe8ff);
+      background: linear-gradient(90deg, #ffc750, #fff6ea, #e5f0ff); // `white` in look.jsx
       box-shadow: inset 0 0 0 1px $border-subtle-01;
     }
     .cds--slider__track::before {
