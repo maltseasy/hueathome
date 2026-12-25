@@ -2,8 +2,9 @@ import { DatabaseSync } from 'node:sqlite';
 
 /** Steps closer together than this, from the same place, are one entry: a drag is one change. */
 const MERGE_MS = 3000;
-/** A step of a drag switches nothing off and starts no effect: a switch-off and the switch-on after it are two. */
-const step = (set) => set?.on !== false && set?.effect === undefined;
+/** A step of a drag switches nothing off and starts no effect: a switch-off and the switch-on after it are two.
+ *  Nor is it what a sensor saw: a door opened and closed at once did both. */
+const step = (set) => set?.on !== false && set?.effect === undefined && set?.occupied === undefined;
 
 /**
  * What happened to each device, kept for good in `history.db` (about 90 bytes an entry): each command and where it came from

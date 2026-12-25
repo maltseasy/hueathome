@@ -1,7 +1,18 @@
 import { Humidity, Pedestrian, RadioButtonChecked, Sensor } from '@carbon/icons-react';
 import { useDrag, useMergedRef, useThrottledCallback } from '@mantine/hooks';
 import { useRef } from 'react';
-import { act, average, byName, clock, isButton, isLight, isLit, isPresence, offTimers } from './api.js';
+import {
+  act,
+  average,
+  byName,
+  clock,
+  isButton,
+  isDoor,
+  isLight,
+  isLit,
+  isPresence,
+  offTimers,
+} from './api.js';
 import { Power, useHeld } from './controls.jsx';
 import { doing } from './Humidifier.jsx';
 import { cx, glow } from './look.jsx';
@@ -104,7 +115,9 @@ export function Tile({ name, about, lights, set, onOpen, dims = true, big, picke
 export function SensorTile({ sensor, offAfterMs, off, onOpen, picked }) {
   const { name, model, reachable, state, since } = sensor;
   const someone = reachable && state.occupied === true;
-  const Icon = isPresence(sensor) ? Pedestrian : isButton(sensor) ? RadioButtonChecked : Sensor;
+  // A door is no walking person: Carbon has no door, so it has the sensor's sign.
+  const seesPeople = isPresence(sensor) && !isDoor(sensor);
+  const Icon = seesPeople ? Pedestrian : isButton(sensor) ? RadioButtonChecked : Sensor;
   const more = reachable ? listed(sensor) : [];
   // The name leads: the countdown, which changes each second, is left out.
   const spoken = [
@@ -166,7 +179,7 @@ const about = (device) => {
  *  is doing. A tap opens the room, where each has a tile of its own. */
 export function News({ device, offAfterMs, off, onOpen }) {
   const sensor = device.kind === 'sensor';
-  const Icon = !sensor ? Humidity : isPresence(device) ? Pedestrian : Sensor;
+  const Icon = !sensor ? Humidity : isPresence(device) && !isDoor(device) ? Pedestrian : Sensor;
   const more = sensor && device.reachable ? listed(device) : [];
   return (
     <button

@@ -103,7 +103,9 @@ export const listed = (sensor) =>
  *  `off`: its rule, given only while the room is off (`says`). */
 export function Seen({ sensor, offAfterMs, off }) {
   const { reachable, state, offAt } = sensor;
-  const at = reachable && state.occupied === false && offAt && offAfterMs ? Date.parse(offAt) : null;
+  // A wait of none is a wait too: one changed to it while the room counts down lets that count run out.
+  const counts = typeof offAfterMs === 'number' && reachable && state.occupied === false && offAt;
+  const at = counts ? Date.parse(offAt) : null;
   const left = at - useNow(at !== null);
   return (
     <>
@@ -284,10 +286,11 @@ export function presenceText({ on, from, to, offAfterMs, darkBelowLx } = {}, doo
   const hours = from && to ? ` between ${clock(from)} and ${clock(to)}` : '';
   const dark = darkBelowLx ? ` and it is under ${darkBelowLx} lx` : '';
   const wait = offAfterMs ? duration(offAfterMs) : null;
+  const it = on ? 'it' : 'the door';
   const after = door
     ? wait
-      ? `${wait} after it closes`
-      : 'as it closes'
+      ? `${wait} after ${it} closes`
+      : `as ${it} closes`
     : wait
       ? `after ${wait} with no one`
       : 'once no one is there';

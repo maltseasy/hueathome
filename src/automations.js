@@ -4,6 +4,8 @@ import { switchedWithRoom } from './home.js';
 
 /** Someone seen again sooner than this, or than the room's wait, never left: the room is not switched on again. */
 const VISIT_MS = 5 * 60_000;
+/** How long a room found lit and empty is left, at least, while one of its sensors has yet to say what it sees. */
+const UNHEARD_MS = 3000;
 /** A light level not sent anew since a light in the room went off may still be that light's, for this long. */
 const STALE_MS = 5 * 60_000;
 /** A light gone quiet while on may still be on for this long; after that it most likely has no power. */
@@ -128,11 +130,20 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
       if (remaining > 0) {
         const timer = setTimeout(() => countdown(id, from), remaining);
         waiting.set(id, { timer, from, due: from + after });
-      } else if (someone(room) === false && room.deviceIds.some((each) => shining.has(each)))
+        // A door's room that was lit as it opened is put out as it closes, also where its light never said
+        // that it came on.
+      } else if (
+        someone(room) === false &&
+        (room.deviceIds.some((each) => shining.has(each)) || (byDoor(room) && lit.get(room.id)))
+      )
         turn(room, false);
     }
     tell();
   }
+
+  /** Whether only doors watch a room: one that closes ends the visit there, where a person lost to a motion
+   *  sensor may still be in the room. */
+  const byDoor = (room) => sensorsIn(room).every((sensor) => sensor.capabilities.occupied.door);
 
   /** Someone is in the room: nothing counts down there. */
   function stay(room) {
@@ -143,13 +154,17 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
   }
 
   /** A light on in a room whose sensors see no one, and nothing counting down: switched on by hand, or on
-   *  since before a start. The room goes off after its wait all the same, counted from now. */
+   *  since before a start. The room goes off after its wait all the same, counted from now; but no sooner
+   *  than a moment from now while one of its sensors has yet to speak, as after a start, when each says what
+   *  it sees one after another: the one still to come may see someone. */
   function unwatched(room) {
     if (!room?.presence || someone(room) !== false || waiting.has(room.id)) return;
     const on = home
       .snapshot()
       .devices.some((d) => room.deviceIds.includes(d.id) && switchedWithRoom(d) && d.reachable && d.state.on);
-    if (on) countdown(room.id, Date.now());
+    const unheard = watching(room).some(({ id }) => !occupied.has(id));
+    const least = unheard ? Math.max(0, UNHEARD_MS - (room.presence.offAfterMs ?? 0)) : 0;
+    if (on) countdown(room.id, Date.now() + least);
   }
 
   /** A light has been switched off, or is back and off after it went away on. A timer that was to switch it
@@ -228,15 +243,16 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
     if (first || before === now) return unwatched(room); // also one that answers again, or no longer does
     if (!now) {
       left.set(room.id, Date.now());
-      // A door that closes ends the visit, where one who is lost to a motion sensor may still be there: its
-      // next opening switches the room on again, also one a hand had put out or that never came on.
-      if (sensorsIn(room).every((sensor) => sensor.capabilities.occupied.door)) lit.delete(room.id);
       return countdown(room.id, Date.now());
     }
     const { on, from, to, darkBelowLx, offAfterMs } = room.presence ?? {};
     // Sensors lose and find a person within one visit, and a light switched off by hand stays off for it.
+    // A door that closed ended the visit: its next opening switches the room on again, also one a hand had put
+    // out or that never came on.
     const sameVisit =
-      lit.get(room.id) && Date.now() - (left.get(room.id) ?? 0) < Math.max(VISIT_MS, offAfterMs ?? 0);
+      !byDoor(room) &&
+      lit.get(room.id) &&
+      Date.now() - (left.get(room.id) ?? 0) < Math.max(VISIT_MS, offAfterMs ?? 0);
     if (!on || !within(from, to) || sameVisit) return;
     // A room that waits for the dark is left alone while the sensor that saw them says it is light enough;
     // where that one reads no light (a motion sensor), the brightest another of the room's reads counts. One

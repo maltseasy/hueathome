@@ -177,10 +177,13 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   room lit until that sensor next reports: known, and left so.
   A **door** is a presence sensor whose `occupied` is its contact (`{..., door: true}`): open, someone is there,
   so the room's rule runs on it as on any other, and a wait of none (`offAfterMs: 0`, "At once") puts the room
-  out as the door closes. The page and the app say a door's own words ("Open", "Closed", "Opened", "When the
-  door opens"; `isDoor`, `byDoor` in `web/api.js`), the rule's too where only doors watch the room. A door that
-  closes ends the visit (a person lost to a motion sensor may still be there): the next opening switches the
-  room on again, also one a hand had put out. A window left open keeps its room lit: known.
+  out as the door closes. The page and the app say a door's own words ("Door open", "Door closed", "Opened",
+  "When the door opens"; `isDoor`, `byDoor` in `web/api.js`), the rule's too where only doors watch the room.
+  Where only doors watch a room, a door that closes ends the visit (a person lost to a motion sensor may still
+  be there): the next opening switches the room on again, also one a hand had put out, and a room lit as its
+  door opened is put out as it closes even where its light never said it came on. A window left open keeps its
+  room lit: known. A room found lit and empty while one of its sensors has yet to speak (after a start) is left
+  a moment (`UNHEARD_MS`): that sensor may see someone.
   A sensor that only measures (an Aranet4, a Zigbee thermometer) leads with its main reading (light, else CO₂,
   else temperature, else humidity) and holds no rule.
 - **The page suits a phone and a laptop alike**, and is one thing on both: Home has a tile for the whole home

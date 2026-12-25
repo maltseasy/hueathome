@@ -151,7 +151,8 @@ parts, it gives its parts' entries too (each says which), less their `away` and 
 A room may carry `presence: {on, from, to, offAfterMs, darkBelowLx}`: `on` switches the room on when its presence
 sensor (a device of `kind: "sensor"` with `occupied`, among its `deviceIds`) sees someone, between `from` and `to`
 (`"HH:MM"`, or both `null` for always); `offAfterMs` switches it off after that long without anyone (`null` for
-never). `darkBelowLx` may be left out; with it, the room is not switched on while the sensor's `illuminance` is that
+never; `0` for at once). A contact on a door or window is such a sensor too: its `occupied` capability carries
+`door: true`, and it is `occupied` while it is open. `darkBelowLx` may be left out; with it, the room is not switched on while the sensor's `illuminance` is that
 much or more (a sensor that gives none holds nothing back, and nor does a level it has not sent anew in the five
 minutes since a light in the room went off). Switching off does not look at the light. A `PATCH` writes the rule
 whole, but one without `darkBelowLx` keeps the room's: `null` takes it away.

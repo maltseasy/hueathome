@@ -236,11 +236,11 @@ export const PRESETS = [
   ['Nightlight', 2000, 1],
 ];
 
-/** What a presence sensor sees, in words; a door, whether it is open. */
+/** What a presence sensor sees, in words; a door, whether it is open (on Home its line has no name beside it). */
 export function sees({ reachable, state, capabilities }) {
   if (!reachable) return 'Sensor unreachable';
   if (typeof state.occupied !== 'boolean') return 'No reading yet';
-  if (capabilities?.occupied?.door) return state.occupied ? 'Open' : 'Closed';
+  if (capabilities?.occupied?.door) return state.occupied ? 'Door open' : 'Door closed';
   return state.occupied ? 'Someone there' : 'No one there';
 }
 

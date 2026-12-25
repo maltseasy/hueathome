@@ -18,6 +18,7 @@ import {
   count,
   duration,
   isButton,
+  isDoor,
   isLight,
   isLit,
   isPresence,
@@ -656,9 +657,12 @@ export function Presses({ snap, button, label }) {
 }
 
 /** A room that follows its sensors: what they see now, and the rule, changed right here. Of several, the
- *  one that sees someone speaks for the room, else one that says no one, else the first. */
+ *  one that sees someone speaks for the room, else one that says no one, else the first; one that sees
+ *  people before a door, whose words are a door's. */
 function Watched({ snap, room }) {
-  const sensors = snap.devices.filter((device) => isPresence(device) && room.deviceIds.includes(device.id));
+  const sensors = snap.devices
+    .filter((device) => isPresence(device) && room.deviceIds.includes(device.id))
+    .toSorted((one, other) => isDoor(one) - isDoor(other));
   const sees = (each) => each.reachable && each.state.occupied === true;
   const says = (each) => each.reachable && typeof each.state.occupied === 'boolean';
   const sensor = sensors.find(sees) ?? sensors.find(says) ?? sensors[0];

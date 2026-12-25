@@ -505,19 +505,75 @@ test('a room follows its door: on as it opens, off as it closes, and each openin
   door(true);
   await lampIs(true);
   assert.deepEqual(sent(), [true, false, true, false, true]);
-  // Closed before the light has answered that it is on: it goes off once it has.
+  // Swung open and shut again before the light has answered: it ends dark.
   await act({ group: room.id, set: { on: false } });
   await lampIs(false);
   door(false);
   door(true);
   door(false);
-  await until(() => bridge.puts.length === 8);
-  assert.deepEqual(sent().slice(5), [false, true, false]);
+  await wait(400);
+  assert.deepEqual([(await device('Ceiling')).state.on, sent().at(-1)], [false, false]);
   // Switched on behind a closed door, it goes off again.
-  await lampIs(false);
+  const before = bridge.puts.length;
   await act({ group: room.id, set: { on: true } });
-  await until(() => bridge.puts.length === 10);
-  assert.deepEqual(sent().slice(8), [true, false]);
+  await until(() => bridge.puts.length === before + 2);
+  assert.deepEqual(sent().slice(before), [true, false]);
+});
+
+/** A contact on a door, as the stub reports it: open, closed, or not yet said (after a start). */
+const contact = (stick, nativeId, name) => (open) =>
+  stick.report([
+    {
+      ...{ nativeId, name, kind: 'sensor', parent: null, reachable: true },
+      capabilities: { occupied: { type: 'boolean', access: 'r', door: true } },
+      state: open === undefined ? {} : { occupied: open },
+    },
+  ]);
+
+test('a door that closes puts out the light it lit, also one that never said it came on', async (t) => {
+  const stick = stubDriver();
+  const { api, device } = await startApp(t, { extraDrivers: [stick] });
+  // A strip that does as told and answers nothing: the command to it fails, and it is still shown off.
+  stick.set = async (nativeId, change) => {
+    stick.sets.push(change);
+    throw new Error('Strip did not answer');
+  };
+  const strip = { nativeId: 'l1', name: 'Strip', kind: 'light', parent: null, reachable: true };
+  stick.report([{ ...strip, capabilities: { on: { type: 'boolean' } }, state: { on: false } }]);
+  const door = contact(stick, 'd1', 'Closet door');
+  door(false);
+  const deviceIds = [(await device('Closet door')).id, (await device('Strip')).id];
+  const presence = { on: true, from: null, to: null, offAfterMs: 0 };
+  await api('POST', '/groups', { name: 'Closet', deviceIds, presence });
+  door(true);
+  await until(() => stick.sets.length === 1);
+  assert.equal((await device('Strip')).state.on, false);
+  door(false);
+  await until(() => stick.sets.length === 2);
+  assert.deepEqual(stick.sets, [{ on: true }, { on: false }]);
+});
+
+test('after a start a lit room waits for the sensor that has yet to speak before it goes dark', async (t) => {
+  const stick = stubDriver();
+  const { api, device, bridge, act } = await startApp(t, { extraDrivers: [stick] });
+  const [front, back] = [contact(stick, 'd1', 'Front door'), contact(stick, 'd2', 'Back door')];
+  front(); // listed, as after a start, and not yet heard
+  back(false);
+  const lamp = (await device('Ceiling')).id;
+  await act({ device: lamp, set: { on: true } });
+  const deviceIds = [(await device('Front door')).id, (await device('Back door')).id, lamp];
+  const presence = { on: true, from: null, to: null, offAfterMs: 0 };
+  await api('POST', '/groups', { name: 'Hall', deviceIds, presence });
+  await wait(100);
+  front(true); // what it says a moment later: it stood open all along
+  await wait(300);
+  assert.equal((await device('Ceiling')).state.on, true, 'one closed door did not put out the room');
+  front(false);
+  await until(async () => (await device('Ceiling')).state.on === false);
+  assert.deepEqual(
+    bridge.puts.map((put) => put.body.on?.on),
+    [true, false],
+  );
 });
 
 test('a room switched off by hand stays off while its sensor loses and finds the one still in it', async (t) => {
