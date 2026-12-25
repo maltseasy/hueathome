@@ -80,9 +80,11 @@ export function createAutomations({ home, scenes, collections, log, leftMs = LEF
     return said.length ? said.includes(true) : undefined;
   };
 
-  /** What a step switches, as `home.act` takes it: a device, or the lights of a room or of all. */
-  const targets = ({ device, group }) => {
+  /** What a step switches, as `home.act` takes it: a device, or the lights of a room, of all or of a scene
+   *  collection. */
+  const targets = ({ device, group, collection }) => {
     if (device) return [device];
+    if (collection) return collections.reach(collection);
     const known = group === 'all' || data.groups.some((each) => each.id === group);
     return known ? home.members(group).map((each) => each.id) : [];
   };
@@ -385,7 +387,7 @@ export function createAutomations({ home, scenes, collections, log, leftMs = LEF
     const presses = when?.button && home.find('devices', when.button).capabilities.press?.values;
     if (when?.button && !presses?.includes(when.press))
       throw fail(400, 'bad_request', 'That button has no such press.');
-    for (const step of patch.actions ?? []) {
+    for (const step of patch.actions ?? automation.actions ?? []) {
       if (step.collection) collections.check(step, then.button);
       else
         for (const saved of [step.scene, step.keep])

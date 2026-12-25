@@ -124,14 +124,15 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
 scenes, pickedBy}`: the rooms whose lights it switches (`groups`: ids, or `all`), rooms whose lights only
   follow along (`along`: they blink, and take a white or a dimming while they are on, and nothing of a
   collection ever switches one on or off: the Bathroom, which its sensor alone switches), and its scenes in the
-  order they are gone through, each a saved scene (`{scene}`) or a look for all its lights (`{name, set}`: a
-  white). An automation's step may be for one (`collection`: its id, or `picked`, the one the pressing button
+  order they are gone through, each a saved scene (`{scene}`) or a white for all its lights (`{name, set: {kelvin,
+brightness?}}`, never an `on`). An automation's step may be for one (`collection`: its id, or `picked`, the one the pressing button
   picked last; never in `POST /actions`). A step that names one by its id makes it the button's (`pickedBy`,
   saved); one that asks for nothing else only picks it, and its lights that are on dip and come back, twice,
   together, switched by none of it and in no history. With `scene: 'next'` or `'previous'` it goes a scene on or
   back: the first step takes the lights as they are for where it began (place 0), back from there is off, on
-  from the last scene is that look again; a hand on one of its lights (the page, a switch, presence, another
-  automation) ends that, and the next step starts anew. With `keep: 'new'` the lights it switches become a new
+  from the last scene is that look again. A light it switches that is switched or given another look by anything
+  but those steps (the page, a switch, presence, another collection, its own on and off) ends that, and the next
+  step starts anew; a brightness alone does not. With `keep: 'new'` the lights it switches become a new
   scene at its end (of its one room, else of the whole home). Anything else (`set`, `toggle`, `dim`, a random
   scene) it does as a room would. What collections do is done one thing after another. A room, scene or button
   that goes leaves its collections, and a collection with no room left goes too, with the automations for it.

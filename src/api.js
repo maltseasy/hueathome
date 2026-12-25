@@ -120,13 +120,15 @@ const Wish = z.strictObject({
 const Written = z.strictObject({ colors: Scene.colors, lights: Looks });
 const Trial = z.strictObject({ lights: Looks, brightness: Scene.brightness.optional() });
 /** A scene collection: the rooms whose lights it switches (or `all`), those whose lights only follow along,
- *  and its scenes in order: a saved scene, or a look for all its lights under a name (a white). */
+ *  and its scenes in order: a saved scene, or a white for all its lights under a name. A white never says
+ *  `on`: what follows along takes it too. */
+const White = z.strictObject({ kelvin: Change.shape.kelvin.unwrap(), brightness: Change.shape.brightness });
 const Collection = z.strictObject({
   name,
   groups: z.array(z.string()).min(1).max(20),
   along: z.array(z.string()).max(20),
   scenes: z
-    .array(z.union([z.strictObject({ scene: z.string() }), z.strictObject({ name, set: Change })]))
+    .array(z.union([z.strictObject({ scene: z.string() }), z.strictObject({ name, set: White })]))
     .max(40),
 });
 /** What a client may write to each collection; a POST may leave out what the second list names. */

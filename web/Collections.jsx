@@ -39,8 +39,9 @@ function Editor({ snap, collection, opened, onClose, from }) {
   const within = (groups) => {
     const next = groups.includes(ALL.id) && !whole ? [ALL.id] : groups.filter((id) => id !== ALL.id);
     const along = form.along.filter((id) => !next.includes(id));
-    const fits = ({ scene }) =>
-      !scene || next.includes(ALL.id) || next.includes(snap.scenes.find(({ id }) => id === scene)?.group);
+    // A scene of the whole home that it holds is one it kept itself: it stays whatever its rooms are.
+    const roomOf = (scene) => snap.scenes.find(({ id }) => id === scene)?.group;
+    const fits = ({ scene }) => !scene || [ALL.id, ...next].includes(roomOf(scene)) || next.includes(ALL.id);
     setForm((old) => ({ ...old, groups: next, along, scenes: old.scenes.filter(fits) }));
   };
   const saved = snap.scenes

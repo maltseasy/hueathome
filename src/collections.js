@@ -6,6 +6,8 @@ const BLINK_MS = 400;
 const SLOW_MS = 1500;
 /** How far they dip: to this share of the brightness each has. */
 const DIP = 0.3;
+/** How many scenes a collection holds at most, as the API takes them. */
+const MOST = 40;
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const ids = (lights) => lights.map((each) => each.id);
 
@@ -23,7 +25,7 @@ export function createCollections({ home, scenes, log, blinkMs = BLINK_MS }) {
   // off, else the scene of that place) and that look (`start`). Not kept: a hand on its lights ends it.
   const rings = new Map();
   let busy = Promise.resolve(); // what was asked of collections, one thing after another
-  let own = false; // what is sent now is a collection's own: no hand on its lights
+  let stepping = null; // the collection going through its scenes now: what is sent is no hand on its lights
   const tell = (collection) => home.emit('collections', collection.id, collection);
   const live = () => new Map(home.snapshot().devices.map((each) => [each.id, each]));
   const shining = (now) => (light) => now.get(light.id).reachable && now.get(light.id).state.on === true;
@@ -35,14 +37,16 @@ export function createCollections({ home, scenes, log, blinkMs = BLINK_MS }) {
     return { main: main.filter((each) => !follow.includes(each)), follow };
   }
 
-  /** A scene's looks as a collection sends them: a light that only follows along takes its look while it is
-   *  on, and is never switched. */
+  /** A scene's looks as a collection sends them: to its own lights only (one may have left its rooms since),
+   *  and a light that only follows along takes its look while it is on, and is never switched. */
   function gentle(collection, lights) {
     const now = live();
     const lamp = (id) => now.get(id)?.parent ?? id;
-    const follow = ids(lightsOf(collection).follow);
+    const { main, follow: along } = lightsOf(collection);
+    const follow = ids(along);
     return lights.flatMap(({ device, set }) => {
-      if (!follow.includes(lamp(device))) return [{ device, set }];
+      if (ids(main).includes(lamp(device))) return [{ device, set }];
+      if (!follow.includes(lamp(device))) return [];
       const on = now.get(device)?.reachable && now.get(device).state.on === true && set.on !== false;
       return on ? [{ device, set: { ...set, on: undefined } }] : [];
     });
@@ -62,26 +66,27 @@ export function createCollections({ home, scenes, log, blinkMs = BLINK_MS }) {
   }
 
   /** Its lights that are on dip and come back, twice and together: how a collection says it was picked. No
-   *  light is switched, and none of it is history. */
+   *  light is switched, and none of it is history. One that a hand dims or switches meanwhile is left to the
+   *  hand, and one that is slow to answer is not waited for. */
   async function blink(collection) {
     const { main, follow } = lightsOf(collection);
     const now = live();
     const dims = ({ capabilities: can, state }) => can.brightness?.access !== 'r' && state.brightness > 1;
     const lit = [...main, ...follow].filter(shining(now)).map(({ id }) => now.get(id));
-    const sent = [];
-    for (const share of [DIP, 1, DIP, 1]) {
+    const dip = (state) => Math.max(1, Math.round(state.brightness * DIP));
+    for (const down of [true, false, true, false]) {
+      const here = live();
+      // Still on, and as bright as it was or as this dipped it: else a hand has it now.
+      const ours = ({ id, state }) =>
+        shining(here)({ id }) && [state.brightness, dip(state)].includes(here.get(id).state.brightness);
       const to = ({ id, state }) => {
-        const set = {
-          brightness: Math.max(1, Math.round(state.brightness * share)),
-          transitionMs: blinkMs / 2,
-        };
+        const set = { brightness: down ? dip(state) : state.brightness, transitionMs: blinkMs / 2 };
         return home.act([{ device: id, set }], 'collection', { quiet: true }).catch(() => []);
       };
-      const half = Promise.all(lit.filter(dims).map(to));
-      sent.push(half);
+      const half = Promise.all(lit.filter(dims).filter(ours).map(to));
       await Promise.all([wait(blinkMs), Promise.race([half, wait(SLOW_MS)])]);
     }
-    return (await Promise.all(sent)).flat(2);
+    return [];
   }
 
   /** Shows what is at a place of a collection's scenes. */
@@ -126,6 +131,7 @@ export function createCollections({ home, scenes, log, blinkMs = BLINK_MS }) {
     const { lights } = scenes.capture(null, main);
     if (!lights.some(({ set }) => set.on !== false))
       throw fail(409, 'conflict', `No light of ${collection.name} is on.`);
+    if (collection.scenes.length >= MOST) throw fail(409, 'conflict', `${collection.name} is full.`);
     const group = collection.groups.length === 1 ? collection.groups[0] : 'all';
     const name = `${collection.name.slice(0, 28)} ${collection.scenes.length + 1}`;
     const scene = scenes.save(null, { name, group, lights });
@@ -136,15 +142,27 @@ export function createCollections({ home, scenes, log, blinkMs = BLINK_MS }) {
   }
 
   /** A step that switches, dims or dresses a collection's lights, as a room's would. What follows along is
-   *  dimmed with them, and takes a white, while it is on. */
+   *  dimmed with them, and takes a white, while it is on: each as a step without `on`, which leaves a light
+   *  that has gone off meanwhile alone. */
   function plain(collection, { set, toggle, dim, scene }, by) {
     const { main, follow } = lightsOf(collection);
     const mine = { devices: ids(main), set, ...(toggle && { toggle }), ...(dim && { dim }) };
     if (scene) return scenes.surprise(mine, by);
-    const { on, transitionMs: _transitionMs, ...look } = home.settled(mine).set;
-    const lit = ids(follow.filter(shining(live())));
-    const too = on !== false && lit.length > 0 && (dim || Object.keys(look).length > 0);
-    return home.act([mine, ...(too ? [{ devices: lit, set: look, ...(dim && { dim }) }] : [])], by);
+    const { on, ...look } = home.settled(mine).set;
+    const now = live();
+    const moved = ({ id }) => Math.min(100, Math.max(1, now.get(id).state.brightness + dim));
+    const dims = ({ id }) => !dim || typeof now.get(id).state.brightness === 'number';
+    const along = follow
+      .filter(shining(now))
+      .filter(dims)
+      .map((light) => ({ devices: [light.id], set: dim ? { ...look, brightness: moved(light) } : look }));
+    return home.act([mine, ...(on === false ? [] : along)], by);
+  }
+
+  /** The lights a step for a collection switches, as a timer that switches them off needs them. */
+  function reach(id) {
+    const collection = data.collections.find((each) => each.id === id);
+    return collection ? ids(lightsOf(collection).main) : [];
   }
 
   /** Whether an automation's step for a collection can be run: the collection is there, or is the one its
@@ -172,15 +190,14 @@ export function createCollections({ home, scenes, log, blinkMs = BLINK_MS }) {
       if (!collection) throw fail(409, 'conflict', 'That button has picked no collection yet.');
       if (button && action.collection !== 'picked') pick(collection, button);
       const { set, toggle, dim, scene, keep: kept } = action;
-      own = true;
+      const steps = kept || scene === 'next' || scene === 'previous';
+      if (!steps && !toggle && !dim && !scene && Object.keys(set).length === 0) return blink(collection);
+      if (!steps) return plain(collection, { ...action, ...(dim && { dim: dim * times }) }, by);
+      stepping = collection.id;
       try {
-        if (kept) return await keep(collection, by);
-        if (scene === 'next' || scene === 'previous')
-          return await step(collection, scene === 'next' ? 1 : -1, by);
-        if (!toggle && !dim && !scene && Object.keys(set).length === 0) return await blink(collection);
-        return await plain(collection, { ...action, ...(dim && { dim: dim * times }) }, by);
+        return await (kept ? keep(collection, by) : step(collection, scene === 'next' ? 1 : -1, by));
       } finally {
-        own = false;
+        stepping = null;
       }
     };
     busy = busy.catch(() => {}).then(work);
@@ -209,17 +226,20 @@ export function createCollections({ home, scenes, log, blinkMs = BLINK_MS }) {
     home.drop('collections', id);
   }
 
-  /** A hand on one of its lights (the page, a switch, another automation) ends where a collection was in its
-   *  scenes: the next step starts from the lights as they are then. A room, scene or button that is removed
-   *  leaves the collections it was in, and a collection that has no room left goes too. */
+  /** A light it switches that is switched or given another look by anything but its own steps through its
+   *  scenes (the page, a switch, presence, another collection, its own on and off) ends where a collection was
+   *  in them: the next step starts from the lights as they are then. A brightness alone does not, and, as for
+   *  a scene that moves, nor does a colour a light says by itself: that may be a step of the scene shown,
+   *  said late. A room, scene or button that is removed leaves the collections it was in, and a collection
+   *  that has no room left goes too. */
   function start() {
-    home.events.on('command', ({ device }) => {
-      if (own) return;
+    home.events.on('command', ({ device, set, by }) => {
+      const looked =
+        Boolean(set.kelvin) || 'effect' in set || (by !== null && ('color' in set || 'segments' in set));
+      if (!('on' in set) && !looked) return;
       const lamp = data.devices.find((each) => each.id === device)?.parent ?? device;
-      for (const id of [...rings.keys()]) {
-        const { main, follow } = lightsOf(data.collections.find((each) => each.id === id));
-        if (ids([...main, ...follow]).includes(lamp)) rings.delete(id);
-      }
+      for (const id of [...rings.keys()].filter((each) => each !== stepping))
+        if (reach(id).includes(lamp)) rings.delete(id);
     });
     home.events.on('change', ({ type, value }) => {
       if (value !== null || !['groups', 'scenes', 'devices'].includes(type)) return;
@@ -239,5 +259,5 @@ export function createCollections({ home, scenes, log, blinkMs = BLINK_MS }) {
     });
   }
 
-  return { save, remove, run, check, start };
+  return { save, remove, run, check, reach, start };
 }

@@ -95,6 +95,17 @@ test('a pad picks a scene collection, steps through its scenes and never switche
   assert.equal((await device('Shelf')).state.on, true);
   await press('long_button_1');
   assert.equal((await device('Ceiling')).state.on, true);
+  // Its own on and off is a hand on its lights too: back to off, on again by the key, and back is off again.
+  await press('double_button_1');
+  assert.equal((await device('Desk lamp')).state.on, false);
+  await press('long_button_1');
+  await press('double_button_1');
+  assert.equal((await device('Desk lamp')).state.on, false);
+  assert.equal((await device('Shelf')).state.on, true);
+  await press('long_button_1');
+  // A white is a white only: one that would switch what follows along is refused.
+  const switching = [{ name: 'On', set: { on: true, kelvin: 2700 } }];
+  assert.equal((await api('PATCH', `/collections/${id}`, { scenes: switching })).status, 400);
   // Three times: the lights it switches as they are now are a new scene of its room, at its end.
   await press('triple_button_1');
   const { collections, scenes: saved } = await state();
