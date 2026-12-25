@@ -8,7 +8,6 @@ import {
   TextInput,
   Toggle,
 } from '@carbon/react';
-import { useMediaQuery } from '@mantine/hooks';
 import { lazy, Suspense, useEffect, useId, useState } from 'react';
 import { byDoor, call, clock, duration, isButton, isDoor, isKnob, isPresence, sees } from './api.js';
 import { Choice, useHeld } from './controls.jsx';
@@ -134,7 +133,6 @@ function useHistory({ id, reachable, state }) {
 /** The last hour: who was there (or when a door stood open) as a band, and the sensor's main reading as a
  *  line on its own axis. */
 function Hour({ sensor, list, now }) {
-  const dark = useMediaQuery('(prefers-color-scheme: dark)');
   const start = now - HOUR;
   const key = mainKey(sensor);
   const { label, unit } = sensor.capabilities[key] ?? {};
@@ -156,7 +154,7 @@ function Hour({ sensor, list, now }) {
   const band = { mapsTo: 'someone', main: true, domain: [0, 1], visible: false };
   const line = { mapsTo: 'reading', ticks: { number: 3 } };
   const options = {
-    theme: dark ? 'g100' : 'g10',
+    theme: 'g100',
     height: '160px',
     animations: false,
     toolbar: { enabled: false },

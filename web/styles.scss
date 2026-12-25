@@ -1,4 +1,5 @@
-// The page's look is IBM's Carbon as it comes: its g10 theme by day and g100 by night, IBM Plex Sans, its
+// The page's look is IBM's Carbon as it comes: its dark g100 theme at every hour (the owner's: a light's
+// colour, a pale white too, stands out on it), IBM Plex Sans, its
 // spacing and type. Two things are the owner's: every corner is square, and a tile that is on is filled flat with its lights' colour.
 @use '@carbon/react/scss/config' with (
   $font-path: '@ibm/plex',
@@ -19,14 +20,8 @@
 @use '@carbon/react/scss/breakpoint' as *;
 
 :root {
-  @include theme(themes.$g10);
-  color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    @include theme(themes.$g100);
-    color-scheme: dark;
-  }
+  @include theme(themes.$g100);
+  color-scheme: dark;
 }
 
 // Square, everywhere: Carbon's toggle, tags, slider thumb and the rest included. The owner hates round corners.

@@ -244,6 +244,17 @@ export function sees({ reachable, state, capabilities }) {
   return state.occupied ? 'Someone there' : 'No one there';
 }
 
+/** A page left open through an install is an older build than the one the server now serves: it says old
+ *  words, and what it loads late (a sensor's chart) is no longer there for it. It takes the new one, once. */
+async function renew() {
+  const served = await fetch('/', { cache: 'no-store' }).then((answer) => answer.text());
+  const [, script] = /<script[^>]+src="([^"]+)"/.exec(served) ?? [];
+  if (!script?.startsWith('/assets/') || import.meta.url.endsWith(script)) return;
+  if (sessionStorage.getItem('renewed') === script) return;
+  sessionStorage.setItem('renewed', script);
+  location.reload();
+}
+
 /**
  * Everything the server knows, kept current from its event stream, and whether that stream is lost. The
  * server sends it all anew on each connection, so what is shown after a loss is fresh.
@@ -264,6 +275,7 @@ export function useLive() {
       stream.addEventListener('state', (event) => {
         mark(false);
         setSnap(JSON.parse(event.data));
+        renew().catch(() => {}); // the server may be going away again: the next connection asks anew
       });
       stream.addEventListener('change', (event) => {
         const { type, id, value } = JSON.parse(event.data);

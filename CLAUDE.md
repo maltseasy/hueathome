@@ -230,7 +230,7 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   the request for it has returned (`useHeld`). While the server is lost the page says so and nothing on it
   can be tapped.
 - **The look is IBM Carbon**, a vetted design system, as it comes: its components, icons, type (IBM Plex Sans),
-  spacing and themes (g10 by day, g100 by night); the page's own styles use its tokens. On top, the owner's:
+  spacing and its dark theme (g100) at every hour; the page's own styles use its tokens. On top, the owner's:
   no rounded corners anywhere (`styles.scss` makes every corner square; never add one back), and a tile that is
   on is filled with its lights' colour, flat: never a gradient, a glow or a blend. Whatever can be tapped shows it: a hover marks it, a press answers, and a
   keyboard focus is outlined.
@@ -244,7 +244,7 @@ Tests exist for reliability, not for a count: each one guards a way the lights c
 command to a device, a lost id, a merge that sends the wrong last value, a key in the log). A behaviour
 change that could break the lights comes with one; a bug fix starts with one that fails. Tests never
 contact real devices or bind the real Govee port. For a visual change, look at the page in a browser at
-phone and desktop widths, light and dark. The iPhone app's tests are not in `npm run check`; with
+phone and desktop widths. The iPhone app's tests are not in `npm run check`; with
 `npm run demo` (the server on fakes, port 8788) running, whose UI tests leave it as they found it:
 `xcodebuild test -project ios/HueAtHome.xcodeproj -scheme HueAtHome -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ios/build`.
 
