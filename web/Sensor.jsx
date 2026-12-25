@@ -10,7 +10,7 @@ import {
 } from '@carbon/react';
 import { useMediaQuery } from '@mantine/hooks';
 import { lazy, Suspense, useEffect, useId, useState } from 'react';
-import { call, clock, duration, isButton, isKnob, isPresence, sees } from './api.js';
+import { byDoor, call, clock, duration, isButton, isDoor, isKnob, isPresence, sees } from './api.js';
 import { Choice, useHeld } from './controls.jsx';
 import './sheet.scss';
 
@@ -131,9 +131,8 @@ function useHistory({ id, reachable, state }) {
   return list;
 }
 
-const SOMEONE = 'Someone there';
-
-/** The last hour: who was there as a band, and the sensor's main reading as a line on its own axis. */
+/** The last hour: who was there (or when a door stood open) as a band, and the sensor's main reading as a
+ *  line on its own axis. */
 function Hour({ sensor, list, now }) {
   const dark = useMediaQuery('(prefers-color-scheme: dark)');
   const start = now - HOUR;
@@ -141,6 +140,7 @@ function Hour({ sensor, list, now }) {
   const { label, unit } = sensor.capabilities[key] ?? {};
   const reading = key && named(key, label, unit);
   const presence = isPresence(sensor);
+  const SOMEONE = isDoor(sensor) ? 'Open' : 'Someone there';
   const points = list.map(({ at, reachable, state }) => ({
     t: Math.max(Date.parse(at), start),
     someone: reachable && state.occupied ? 1 : 0,
@@ -201,7 +201,7 @@ function Feed({ sensor, list }) {
     const big = was.occupied !== state.occupied;
     if (isPresence(sensor) && !big) return false;
     const old = written(was);
-    const words = big ? [sees({ reachable, state })] : [];
+    const words = big ? [sees({ reachable, state, capabilities: sensor.capabilities })] : [];
     for (const [key, now] of written(state)) if (old.get(key) !== now) words.push(now);
     return words.length > 0 && { at, words: words.join(' · '), big };
   };
@@ -268,9 +268,9 @@ export function SensorLive({ sensor, offAfterMs, off, children }) {
   );
 }
 
-const AFTER = [null, 10, 30, 60, 120, 300, 600, 900, 1800, 3600].map((seconds) => ({
+const AFTER = [null, 0, 10, 30, 60, 120, 300, 600, 900, 1800, 3600].map((seconds) => ({
   value: String(seconds && seconds * 1000),
-  label: seconds ? duration(seconds * 1000) : 'Never',
+  label: seconds ? duration(seconds * 1000) : seconds === 0 ? 'At once' : 'Never',
 }));
 
 /** How dark the room must be to switch it on: the sensor's light under so many lux, or whatever it is. */
@@ -280,22 +280,33 @@ const DARK = [
   { value: '10', label: 'Dark (under 10 lx)' },
 ];
 
-/** What a room does when its sensor sees someone come, and no one for a while, in a line. */
-export function presenceText({ on, from, to, offAfterMs, darkBelowLx } = {}) {
+/** What a room does when its sensor sees someone come, and no one for a while, in a line; with `door`, one
+ *  that only doors watch, when its door opens and closes. */
+export function presenceText({ on, from, to, offAfterMs, darkBelowLx } = {}, door) {
   const hours = from && to ? ` between ${clock(from)} and ${clock(to)}` : '';
   const dark = darkBelowLx ? ` and it is under ${darkBelowLx} lx` : '';
+  const wait = offAfterMs ? duration(offAfterMs) : null;
+  const after = door
+    ? wait
+      ? `${wait} after it closes`
+      : 'as it closes'
+    : wait
+      ? `after ${wait} with no one`
+      : 'once no one is there';
   const does = [
-    on && `On when someone comes in${hours}${dark}`,
-    offAfterMs && `${on ? 'off' : 'Off'} after ${duration(offAfterMs)} with no one`,
+    on && `On when ${door ? 'the door opens' : 'someone comes in'}${hours}${dark}`,
+    typeof offAfterMs === 'number' && `${on ? 'off' : 'Off'} ${after}`,
   ].filter(Boolean);
-  return does.join(', ') || 'Does nothing when someone comes or goes';
+  if (does.length > 0) return does.join(', ');
+  return door ? 'Does nothing when the door opens or closes' : 'Does nothing when someone comes or goes';
 }
 
 /** A room's presence rule, every choice in view: on when someone comes (at any hour or between two times,
  *  and, where its sensor in `devices` says how light it is, only in the dark), and off after no one for a
- *  while. */
+ *  while. Where only doors watch the room, the same in a door's words. */
 export function Presence({ room, devices }) {
   const id = useId();
+  const door = byDoor(room, devices);
   const lux = devices.some(
     (each) => room.deviceIds.includes(each.id) && isPresence(each) && each.capabilities.illuminance,
   );
@@ -333,7 +344,7 @@ export function Presence({ room, devices }) {
       <Toggle
         id={id}
         size="md"
-        labelText="Switch on when someone comes in"
+        labelText={door ? 'Switch on when the door opens' : 'Switch on when someone comes in'}
         labelA="Off"
         labelB="On"
         toggled={rule.on}
@@ -369,7 +380,7 @@ export function Presence({ room, devices }) {
         />
       )}
       <Choice
-        label="Switch off after no one for"
+        label={door ? 'Switch off after the door closes' : 'Switch off after no one for'}
         data={AFTER}
         value={String(rule.offAfterMs)}
         onChange={(value) => save({ offAfterMs: value === 'null' ? null : Number(value) })}

@@ -473,6 +473,53 @@ const seer =
       },
     ]);
 
+test('a room follows its door: on as it opens, off as it closes, and each opening is a new visit', async (t) => {
+  const stick = stubDriver();
+  const { api, device, bridge, act } = await startApp(t, { extraDrivers: [stick] });
+  const capabilities = { occupied: { type: 'boolean', access: 'r', door: true } };
+  const door = (open) =>
+    stick.report([
+      {
+        ...{ nativeId: 'd1', name: 'Closet door', kind: 'sensor', parent: null, reachable: true },
+        capabilities,
+        state: { occupied: open },
+      },
+    ]);
+  door(false);
+  const [sensor, lamp] = [(await device('Closet door')).id, (await device('Ceiling')).id];
+  const presence = { on: true, from: null, to: null, offAfterMs: 0 };
+  const room = (await api('POST', '/groups', { name: 'Closet', deviceIds: [sensor, lamp], presence })).body;
+  const sent = () => bridge.puts.map((put) => put.body.on?.on);
+  const lampIs = (on) => until(async () => (await device('Ceiling')).state.on === on);
+  door(true);
+  await lampIs(true);
+  door(false); // no wait: off as it closes
+  await lampIs(false);
+  assert.deepEqual(sent(), [true, false]);
+  // Put out by hand while the door stood open: closed and opened again, it is a new visit, at once.
+  door(true);
+  await lampIs(true);
+  await act({ group: room.id, set: { on: false } });
+  await lampIs(false);
+  door(false);
+  door(true);
+  await lampIs(true);
+  assert.deepEqual(sent(), [true, false, true, false, true]);
+  // Closed before the light has answered that it is on: it goes off once it has.
+  await act({ group: room.id, set: { on: false } });
+  await lampIs(false);
+  door(false);
+  door(true);
+  door(false);
+  await until(() => bridge.puts.length === 8);
+  assert.deepEqual(sent().slice(5), [false, true, false]);
+  // Switched on behind a closed door, it goes off again.
+  await lampIs(false);
+  await act({ group: room.id, set: { on: true } });
+  await until(() => bridge.puts.length === 10);
+  assert.deepEqual(sent().slice(8), [true, false]);
+});
+
 test('a room switched off by hand stays off while its sensor loses and finds the one still in it', async (t) => {
   const stick = stubDriver();
   const { api, device, bridge, act } = await startApp(t, { extraDrivers: [stick] });

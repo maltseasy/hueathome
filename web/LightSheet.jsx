@@ -24,6 +24,7 @@ import {
   act,
   alsoDeletes,
   average,
+  byDoor,
   byName,
   call,
   clock,
@@ -413,7 +414,7 @@ function Where({ snap, device }) {
 const WHO = { page: 'from the page', 'iPhone app': 'from the iPhone app', API: 'by the API' };
 
 /** What a step in the history set, in a few words. */
-function said(set = {}) {
+function said(set = {}, door) {
   const words = [];
   if (set.on !== undefined) words.push(set.on ? 'On' : 'Off');
   if (set.brightness !== undefined) words.push(`${set.brightness}%`);
@@ -422,7 +423,8 @@ function said(set = {}) {
   if (set.effect) words.push(set.effect === 'none' ? 'no effect' : titled(set.effect));
   if (set.segments) words.push('segment colours');
   if (set.speed !== undefined) words.push(`speed ${set.speed}`);
-  if (set.occupied !== undefined) words.push(set.occupied ? 'Someone there' : 'No one there');
+  const seen = door ? ['Opened', 'Closed'] : ['Someone there', 'No one there'];
+  if (set.occupied !== undefined) words.push(seen[set.occupied ? 0 : 1]);
   if (set.mode) words.push(MODES.find((mode) => mode.value === set.mode)?.label ?? set.mode);
   if (set.targetHumidity !== undefined) words.push(`to ${set.targetHumidity}%`);
   if (set.mist !== undefined) words.push(`mist ${set.mist}`);
@@ -440,7 +442,8 @@ export function told({ what, by, set, error }, capabilities) {
   if (what !== 'changed') return sentence(`${said(set)} ${WHO[by] ?? `by ${by}`}${error ? ': failed' : ''}`);
   // What only the device itself can say (someone there, an empty tank) nobody changed elsewhere.
   const own = Object.keys(set ?? {}).every((key) => capabilities[key]?.access === 'r');
-  return sentence(own ? said(set) : `${said(set)}, changed elsewhere`);
+  const words = said(set, capabilities.occupied?.door);
+  return sentence(own ? words : `${words}, changed elsewhere`);
 }
 
 /** When that was: the time, after "Yesterday" or the date for an earlier day. */
@@ -631,7 +634,7 @@ function Body({ snap, target, it, open }) {
     controls(it, sensor ? 'Night light' : undefined, !sensor);
   const presence = (isPresence(it) || target.group) && inside.some(isPresence) && (
     <section>
-      <h3 className="label">When someone comes in</h3>
+      <h3 className="label">{byDoor(room, inside) ? 'When the door opens' : 'When someone comes in'}</h3>
       <Presence key={room.id} room={room} devices={inside} />
     </section>
   );

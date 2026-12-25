@@ -88,9 +88,9 @@ Siri and Shortcuts are App Intents in `ios/HueAtHome/Intents` (in the app, no ex
   (each names its `device`), less their `away` and `back`: a part stops answering only with its lamp.
 - **The saved files are a contract too**: `data/home.json` and `data/config.json` must keep loading.
 - **Zigbee is Zigbee2MQTT's**: the stick, the network and its key, pairing and what every model can do.
-  `zigbee.js` only turns the general things it lists (`exposes`: a light, a switch, occupancy, illuminance,
-  any other number a device only measures, as a reading with Zigbee2MQTT's name and label, and the presses
-  (`action`) of what is only pressed) into capabilities, and a device stays known by its hardware address. One that is no light or switch and measures
+  `zigbee.js` only turns the general things it lists (`exposes`: a light, a switch, occupancy, a door's or
+  window's contact, illuminance, any other number a device only measures, as a reading with Zigbee2MQTT's name
+  and label, and the presses (`action`) of what is only pressed) into capabilities, and a device stays known by its hardware address. One that is no light or switch and measures
   something (a thermometer) is a sensor. A device that needs something of its own gets it in Zigbee2MQTT,
   never in this code. A command is done when all it changes shows as told (`shows` in `zigbee.js`). Zigbee2MQTT
   sends a bulb one thing at a time: a command's parts one after the other (power and brightness; a white or a
@@ -175,6 +175,12 @@ about, dynamic}`: a look for each light of a room (`group`: its id, or `all`), e
   (`offAt`), and where the one that saw them reads no light, another's reading is the room's. Where one speaks
   for the room (Automations), it is the one that sees someone. A "someone" whose end never arrives keeps the
   room lit until that sensor next reports: known, and left so.
+  A **door** is a presence sensor whose `occupied` is its contact (`{..., door: true}`): open, someone is there,
+  so the room's rule runs on it as on any other, and a wait of none (`offAfterMs: 0`, "At once") puts the room
+  out as the door closes. The page and the app say a door's own words ("Open", "Closed", "Opened", "When the
+  door opens"; `isDoor`, `byDoor` in `web/api.js`), the rule's too where only doors watch the room. A door that
+  closes ends the visit (a person lost to a motion sensor may still be there): the next opening switches the
+  room on again, also one a hand had put out. A window left open keeps its room lit: known.
   A sensor that only measures (an Aranet4, a Zigbee thermometer) leads with its main reading (light, else CO₂,
   else temperature, else humidity) and holds no rule.
 - **The page suits a phone and a laptop alike**, and is one thing on both: Home has a tile for the whole home

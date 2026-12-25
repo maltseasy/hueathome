@@ -475,6 +475,19 @@ test('the presence sensor reports whether someone is there, beside its night lig
   assert.equal(seen.capabilities.linkquality, undefined);
 });
 
+test("a door's contact says someone is there while the door is open, and is never asked for", async (t) => {
+  const { client, seen } = await started(t, 'TS0203');
+  const door = { type: 'boolean', access: 'r', door: true };
+  assert.deepEqual([seen.kind, seen.capabilities.occupied, seen.state], ['sensor', door, {}]);
+  assert.deepEqual(client.published, [], 'a contact cannot be read, only heard');
+  client.say(BULB, { contact: false, battery: 100, tamper: false });
+  assert.equal(seen.state.occupied, true);
+  client.say(BULB, { contact: true, battery: 100, tamper: false });
+  assert.equal(seen.state.occupied, false);
+  client.say(BULB, { battery: 90 }); // says its battery alone: the door is as it was
+  assert.deepEqual([seen.state.occupied, seen.state.battery], [false, 90]);
+});
+
 test('what only measures is a sensor too: a thermometer is no light, and a room never switches it', async (t) => {
   const { client, seen } = await started(t, '3RTHS24BZ');
   assert.deepEqual([seen.kind, seen.capabilities.on], ['sensor', undefined]);

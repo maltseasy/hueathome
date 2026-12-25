@@ -228,6 +228,9 @@ export function createAutomations({ home, scenes, log, leftMs = LEFT_MS }) {
     if (first || before === now) return unwatched(room); // also one that answers again, or no longer does
     if (!now) {
       left.set(room.id, Date.now());
+      // A door that closes ends the visit, where one who is lost to a motion sensor may still be there: its
+      // next opening switches the room on again, also one a hand had put out or that never came on.
+      if (sensorsIn(room).every((sensor) => sensor.capabilities.occupied.door)) lit.delete(room.id);
       return countdown(room.id, Date.now());
     }
     const { on, from, to, darkBelowLx, offAfterMs } = room.presence ?? {};

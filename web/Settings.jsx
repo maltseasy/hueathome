@@ -9,7 +9,7 @@ import {
   TextInput,
 } from '@carbon/react';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
-import { alsoDeletes, call, count, isLight, isLit, isPresence } from './api.js';
+import { alsoDeletes, byDoor, call, count, isLight, isLit, isPresence } from './api.js';
 import { Confirm, Offline } from './controls.jsx';
 import { doing as humidifierDoing } from './Humidifier.jsx';
 import { told, when } from './LightSheet.jsx';
@@ -211,7 +211,9 @@ function RoomItem({ snap, room, open }) {
         <span className="what">
           <span className="name">{room.name}</span>
           <span className="about">{lights.map((light) => light.name).join(', ') || count(lights)}</span>
-          {watched && <span className="about">Sensor: {presenceText(room.presence)}</span>}
+          {watched && (
+            <span className="about">Sensor: {presenceText(room.presence, byDoor(room, inside))}</span>
+          )}
         </span>
         {lights.length > 0 && (
           <Doing

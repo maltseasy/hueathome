@@ -143,8 +143,18 @@ export function duration(ms) {
   return hours === 1 ? '1 hour' : `${hours} hours`;
 }
 
-/** A presence sensor: one that sees people, where another sensor only measures (the air, say). */
+/** A presence sensor: one that sees people, where another sensor only measures (the air, say). A contact on
+ *  a door is one too: while the door is open, someone is there. */
 export const isPresence = (device) => Boolean(device.capabilities.occupied);
+
+/** A door (or a window) with a contact on it: what it sees is said as a door's, "Open" and "Closed". */
+export const isDoor = (device) => Boolean(device.capabilities.occupied?.door);
+
+/** Whether doors alone watch a room: its rule is then worded for a door. */
+export function byDoor(room, devices) {
+  const watching = devices.filter((each) => room.deviceIds.includes(each.id) && isPresence(each));
+  return watching.length > 0 && watching.every(isDoor);
+}
 
 /** A button: what is only pressed. Each of its presses runs the automations that wait for it. */
 export const isButton = (device) => Boolean(device.capabilities.press);
@@ -226,10 +236,11 @@ export const PRESETS = [
   ['Nightlight', 2000, 1],
 ];
 
-/** What a presence sensor sees, in words. */
-export function sees({ reachable, state }) {
+/** What a presence sensor sees, in words; a door, whether it is open. */
+export function sees({ reachable, state, capabilities }) {
   if (!reachable) return 'Sensor unreachable';
   if (typeof state.occupied !== 'boolean') return 'No reading yet';
+  if (capabilities?.occupied?.door) return state.occupied ? 'Open' : 'Closed';
   return state.occupied ? 'Someone there' : 'No one there';
 }
 

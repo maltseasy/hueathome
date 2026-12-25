@@ -1,6 +1,7 @@
 // The server on fakes, with rooms, on port 8788 (PORT): a Hue bridge, the Govee floor lamp, a Zigbee
 // presence sensor that sees someone (EMPTY=1: no one, so its room counts down to switching off), a Zigbee
-// button whose one press switches its room, a Zigbee knob whose turns dim the whole home, and a Dreo
+// button whose one press switches its room, a Zigbee knob whose turns dim the whole home, a contact on the
+// hall's door, which opens a moment after the start and switches nothing, and a Dreo
 // humidifier (DRY=1: its tank is empty). What the iPhone app's UI tests run against, and a way to look at
 // the page without touching a real light.
 import { fail, hexToXy } from '../src/color.js';
@@ -39,7 +40,7 @@ const rooms = {
     'Bedside button',
   ],
   Kitchen: ['Pendant'],
-  Hallway: ['Hallway', 'Landing', 'Hallway knob'],
+  Hallway: ['Hallway', 'Landing', 'Hallway knob', 'Hall door'],
   Garage: [],
 };
 
@@ -124,12 +125,26 @@ const pad = {
     },
   },
 };
+// A contact on a door, as zigbee.js reports one: the door open is someone there, said as a door's.
+const door = {
+  ...button,
+  nativeId: '0x00000000000000c1',
+  address: 'zigbee:00000000000000c1',
+  name: 'Hall door',
+  model: 'Door sensor',
+  capabilities: {
+    battery: button.capabilities.battery,
+    occupied: { type: 'boolean', access: 'r', door: true },
+  },
+  state: { battery: 100, occupied: false },
+};
 const zigbee = stubDriver();
 zigbee.name = 'Zigbee';
 zigbee.actions = { join() {} };
 zigbee.status = () => ({ status: 'ok', message: null, actions: [{ name: 'join', label: 'Add a device' }] });
 // What it says is a copy: the server keeps what it was told, and a change must differ from the last thing said.
-const say = () => zigbee.report([{ ...sensor, state: { ...sensor.state } }, button, knob, pad]);
+const copy = (device) => ({ ...device, state: { ...device.state } });
+const say = () => zigbee.report([copy(sensor), button, knob, pad, copy(door)]);
 zigbee.set = async (nativeId, change) => {
   Object.assign(sensor.state, change);
   say();
@@ -271,6 +286,7 @@ for (const [name, group, about, dynamic] of [
 await app.listen({ port: Number(process.env.PORT ?? 8788), host: '127.0.0.1' });
 setTimeout(() => {
   sensor.state.occupied = !process.env.EMPTY;
+  door.state.occupied = true;
   say();
 }, 1000);
 // The light changes now and then, as it does by a window: the sensor's last hour has something to draw.

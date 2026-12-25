@@ -122,7 +122,10 @@ export function zigbeeDriver({
       capabilities.color = colour ? { type: 'color' } : { type: 'color', access: 'r' };
     // What a sensor reports can only be read.
     const senses = (name) => exposes.some((each) => each.name === name);
-    if (senses('occupancy')) capabilities.occupied = { type: 'boolean', access: 'r' };
+    // A door's or window's contact says someone is there too, while it is open: `door` is for the words.
+    const door = !senses('occupancy') && senses('contact');
+    if (senses('occupancy') || door)
+      capabilities.occupied = { type: 'boolean', access: 'r', ...(door && { door }) };
     if (senses('illuminance')) capabilities.illuminance = { type: 'number', unit: 'lx', access: 'r' };
     // What Zigbee2MQTT says along with a press (`action_step_size`: by how much) is of that press, no reading.
     const ofPress = (name) => name?.startsWith('action_');
@@ -172,7 +175,7 @@ export function zigbeeDriver({
     if (capabilities.brightness) asks.push('brightness');
     if (capabilities.kelvin) asks.push('color_temp');
     if (colour) asks.push('color');
-    if (capabilities.occupied) asks.push('occupancy');
+    if (capabilities.occupied && !door) asks.push('occupancy'); // a contact is only ever told
     if (power !== 'Battery' && asks.length > 0) ask(device, asks); // a battery device sleeps
   }
 
@@ -217,7 +220,10 @@ export function zigbeeDriver({
         if (device.colour === 'color_hs') state.color = hue === undefined ? null : hsToHex(hue, saturation);
         else state.color = x === undefined ? null : xyToHex(x, y);
       }
-      if (capabilities.occupied) state.occupied = values.occupancy ?? null;
+      // A contact is true while it is closed.
+      const open = typeof values.contact === 'boolean' ? !values.contact : null;
+      if (capabilities.occupied)
+        state.occupied = capabilities.occupied.door ? open : (values.occupancy ?? null);
       if (capabilities.illuminance) state.illuminance = values.illuminance ?? null;
       for (const [key, { label }] of Object.entries(capabilities))
         if (label) state[key] = values[key] ?? null;
