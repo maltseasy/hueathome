@@ -2,7 +2,7 @@ import SwiftUI
 
 /// What a room does when its sensor sees someone come, and when it has seen no one for a while
 /// (`Presence` in web/Sensor.jsx). The server runs it; this only sets it. In a room's panel, a sensor's,
-/// and in Automations.
+/// and in Automations. Where only doors watch the room, the same in a door's words.
 struct PresenceBlock: View {
     let store: LiveStore
     var room: LightGroup
@@ -14,14 +14,17 @@ struct PresenceBlock: View {
     private var rule: Presence { held.value ?? room.presence ?? Presence() }
     private var hasHours: Bool { rule.hasHours }
     private var measuresLight: Bool { store.snapshot.map { AutomationsLayout.measuresLight(room, in: $0) } ?? false }
+    private var door: Bool { store.snapshot.map { AutomationsLayout.byDoor(room, in: $0) } ?? false }
 
     private static let anyHour = "At any hour"
     private static let between = "Between two times"
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.s06) {
-            CarbonToggle(label: "Switch on when someone comes in", isOn: rule.on) { on in save { $0.on = on } }
-                .accessibilityIdentifier("presence-on-\(room.name)")
+            CarbonToggle(
+                label: door ? "Switch on when the door opens" : "Switch on when someone comes in", isOn: rule.on
+            ) { on in save { $0.on = on } }
+            .accessibilityIdentifier("presence-on-\(room.name)")
             if rule.on {
                 ContentSwitcher(
                     options: [Self.anyHour, Self.between].map { ChoiceOption(value: $0, label: $0) },
@@ -44,17 +47,20 @@ struct PresenceBlock: View {
                 }
             }
             Choice(
-                label: "Switch off after no one for",
-                options: AutomationsLayout.waits.map { ChoiceOption(value: String($0 ?? 0), label: AutomationsLayout.waitLabel($0)) },
-                value: String(rule.offAfterMs ?? 0)
+                label: door ? "Switch off after the door closes" : "Switch off after no one for",
+                options: AutomationsLayout.waits.map { ChoiceOption(value: Self.wait($0), label: AutomationsLayout.waitLabel($0)) },
+                value: Self.wait(rule.offAfterMs)
             ) { value in
-                // The waits are in milliseconds, as the rule keeps them; Never is 0 here and null on the server.
-                save { $0.offAfterMs = (Int(value) ?? 0) == 0 ? nil : Int(value) }
+                // The waits are in milliseconds, as the rule keeps them; Never is no number, and null on the server.
+                save { $0.offAfterMs = Int(value) }
             }
         }
         // None while nothing can be sent: it would move and move back.
         .allowsHitTesting(store.canSend)
     }
+
+    /// A wait as its choice's value: 0 is at once, so Never is a word.
+    private static func wait(_ ms: Int?) -> String { ms.map(String.init) ?? "never" }
 
     private func hours(_ value: String) {
         save {

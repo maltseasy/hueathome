@@ -65,13 +65,17 @@ enum Words {
         return (String(words[0]), words.dropFirst().joined(separator: " "))
     }
 
-    /// What a presence sensor sees (`sees` in web/api.js).
-    static func sees(_ sensor: Device) -> String { sees(reachable: sensor.reachable, state: sensor.state) }
+    /// What a presence sensor sees; a door, whether it is open: on Home its line has no name beside it
+    /// (`sees` in web/api.js).
+    static func sees(_ sensor: Device) -> String {
+        sees(reachable: sensor.reachable, state: sensor.state, door: sensor.isDoor)
+    }
 
     /// The same from what it last said: a sensor, or one point of its last hour.
-    static func sees(reachable: Bool, state: Values) -> String {
+    static func sees(reachable: Bool, state: Values, door: Bool = false) -> String {
         if !reachable { return "Sensor unreachable" }
         guard let occupied = state.occupied else { return "No reading yet" }
+        if door { return occupied ? "Door open" : "Door closed" }
         return occupied ? "Someone there" : "No one there"
     }
 
@@ -121,20 +125,30 @@ enum Words {
         return Int(exactly: number).map(String.init) ?? String(number)
     }
 
-    /// What a room does when its sensor sees someone come, and no one for a while, in a line
-    /// (`presenceText` in web/Sensor.jsx).
-    static func presenceText(_ rule: Presence?, locale: Locale = .current, calendar: Calendar = .current) -> String {
+    /// What a room does when its sensor sees someone come, and no one for a while, in a line; with `door`, one
+    /// that only doors watch, when its door opens and closes (`presenceText` in web/Sensor.jsx).
+    static func presenceText(
+        _ rule: Presence?, door: Bool = false, locale: Locale = .current, calendar: Calendar = .current
+    ) -> String {
         let rule = rule ?? Presence()
         var does: [String] = []
         if rule.on {
             func time(_ clock: String?) -> String { AutomationsLayout.time(clock ?? "", locale: locale, calendar: calendar) }
             let hours = rule.hasHours ? " between \(time(rule.from)) and \(time(rule.to))" : ""
             let dark = rule.darkBelowLx.map { " and it is under \(plain(.number($0))) lx" } ?? ""
-            does.append("On when someone comes in" + hours + dark)
+            does.append("On when \(door ? "the door opens" : "someone comes in")" + hours + dark)
         }
-        if let wait = rule.offAfterMs, wait > 0 {
-            does.append("\(rule.on ? "off" : "Off") after \(duration(ms: wait)) with no one")
+        // A wait of none is one too: off at once.
+        if let wait = rule.offAfterMs {
+            // A rule that only switches off has named no door yet.
+            let it = rule.on ? "it" : "the door"
+            let after =
+                wait > 0
+                ? (door ? "\(duration(ms: wait)) after \(it) closes" : "after \(duration(ms: wait)) with no one")
+                : (door ? "as \(it) closes" : "once no one is there")
+            does.append("\(rule.on ? "off" : "Off") \(after)")
         }
-        return does.isEmpty ? "Does nothing when someone comes or goes" : does.joined(separator: ", ")
+        if !does.isEmpty { return does.joined(separator: ", ") }
+        return door ? "Does nothing when the door opens or closes" : "Does nothing when someone comes or goes"
     }
 }

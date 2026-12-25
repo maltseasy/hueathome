@@ -3,7 +3,7 @@ import Testing
 @testable import HueAtHome
 
 /// How the lights that are on fill a tile, against what the page's own code gives for the same lights
-/// (web/look.jsx at 227d710, run in Node with chroma-js 3.3.0 on made-up homes: Fixtures/glow.json). The page
+/// (web/look.jsx at d1e36ed, run in Node with chroma-js 3.3.0 on made-up homes: Fixtures/glow.json). The page
 /// is the rule; these tests keep this one the same.
 struct GlowRuleTests {
     private struct Light: Decodable {
@@ -13,6 +13,8 @@ struct GlowRuleTests {
         var tankEmpty: Bool?
         var kelvin: Int?
         var color: String?
+        /// The `access` of its colour, where it says one: "r" for a colour it only reports.
+        var colorAccess: String?
         var brightness: Int?
 
         func device(_ n: Int) -> Device {
@@ -21,7 +23,10 @@ struct GlowRuleTests {
             if let color { state["color"] = .string(color) }
             if let brightness { state["brightness"] = .number(Double(brightness)) }
             if let tankEmpty { state["tankEmpty"] = .bool(tankEmpty) }
-            return Device(id: "d\(n)", name: "d\(n)", kind: kind ?? "light", reachable: reachable ?? true, state: state)
+            let capabilities = colorAccess.map { ["color": Capability(type: "color", access: $0)] } ?? [:]
+            return Device(
+                id: "d\(n)", name: "d\(n)", kind: kind ?? "light", reachable: reachable ?? true, capabilities: capabilities,
+                state: state)
         }
     }
 
@@ -89,7 +94,7 @@ struct GlowRuleTests {
     // ---- the page's own answers ----
 
     @Test func theColoursTheirOrderAndTheirSharesAreThePages() {
-        #expect(Self.fixture.cases.count > 80)
+        #expect(Self.fixture.cases.count > 90)
         for expected in Self.fixture.cases {
             let glow = Glow(expected.lights.enumerated().map { $1.device($0) })
             let name = expected.name
@@ -112,13 +117,32 @@ struct GlowRuleTests {
         }
     }
 
-    @Test func aWhiteIsChromaJsOwnForItsTemperatureAndAColdOneIsPaleBlue() {
+    @Test func aWhiteIsAsThePageHasItForItsTemperature() {
+        #expect(Self.fixture.whites.count > 20)
         for white in Self.fixture.whites {
             let glow = Glow(sources: [.init(kelvin: white.kelvin)])
             #expect(close(glow.parts[0].lab, white.lab), "\(white.kelvin) K")
-            #expect(apart(glow.parts[0].hex, white.hex) <= 1, "\(white.kelvin) K: \(glow.parts[0].hex) against \(white.hex)")
+            #expect(glow.parts[0].hex == white.hex, "\(white.kelvin) K: \(glow.parts[0].hex) against \(white.hex)")
         }
-        #expect(Glow(sources: [.init(kelvin: 5001)]).colors == [Glow.cool] && Glow(sources: [.init(kelvin: 9000)]).colors == [Glow.cool])
+    }
+
+    /// What an eye half used to the light sees: a warm bulb cream, 5,000 K white, a cold one faintly blue. Not an
+    /// orange, and no one fixed blue for every cold white.
+    @Test func aWhiteIsAsItLooksInTheRoomItLights() {
+        func white(_ kelvin: Int) -> String { Glow.white(Double(kelvin)).hex }
+        #expect(
+            [2000, 2200, 2700, 2900, 4000, 4300, 5000, 6500].map(white)
+                == ["#ffc750", "#ffce75", "#ffdca6", "#ffe1b4", "#fff4e4", "#fff7ed", "#ffffff", "#e5f0ff"])
+        // Colder is bluer, all the way.
+        #expect(white(5700) == "#f1f6ff" && white(9000) == "#d1e3ff" && white(12000) == "#c6dcff")
+        #expect(Glow(sources: [.init(kelvin: 6500)]).colors == ["#e5f0ff"])
+    }
+
+    @Test func thePresetsAreInTheColoursThePageGivesThem() {
+        let tints = SheetLayout.presets.map { Glow.tint(kelvin: $0.kelvin, brightness: $0.brightness) }
+        #expect(SheetLayout.presets.map(\.name) == ["Daylight", "Cool bright", "Bright", "Concentrate", "Read", "Relax", "Dimmed", "Nightlight"])
+        #expect(tints.map(\.solid) == ["#e5f0ff", "#fff4e4", "#ffdca6", "#fff7ed", "#ffe1b4", "#d7af66", "#b8a07b", "#776135"])
+        #expect(tints.map(\.ink) == Array(repeating: Glow.darkInk, count: 7) + [Glow.lightInk])
     }
 
     @Test func aPresetsTintIsTheWhitesColourDarkerTheDimmerItIsAsThePageDrawsIt() {
@@ -160,20 +184,32 @@ struct GlowRuleTests {
             Device.light("a", kelvin: 2700), Device.light("b", kelvin: 2650), Device.light("c", kelvin: 2750),
             Device.light("d", color: "#ffe0b5"),
         ])
-        // The page's own answer: the three 2,700 K-ish whites are one, the paler #ffe0b5 stays a second stretch.
-        #expect(warm.parts.count == 2)
+        // The page's own answer: the three 2,700 K-ish whites are one, and the cream #ffe0b5, which a warm white
+        // now is itself, one with them. A cold white beside a warm one stays a second stretch.
+        #expect(warm.parts.count == 1)
+        #expect(Glow([Device.light("a", kelvin: 2700), Device.light("b", kelvin: 6500)]).parts.count == 2)
         let many = ["#ff2020", "#ff9020", "#20d040", "#20e0e0", "#2050ff", "#c020ff", "#ff20a0"]
         #expect(Glow(palette: many).parts.count == Glow.most)
         #expect(Glow(palette: many).parts.reduce(0) { $0 + $1.weight } == 700)
     }
 
     @Test func aLightWithNothingToSayOfItsColourIsAPlainWarmWhite() {
-        #expect(Glow([Device.light("a")]).colors == [Glow.warm])
+        #expect(Glow([Device.light("a")]).colors == ["#ffdca6"])
+        #expect(Glow([Device.light("a")]).colors == [Glow.white(2700).hex])
     }
 
-    @Test func aColdWhiteWinsOverItsColourAndAWarmOneLosesToIt() {
-        #expect(Glow([Device.light("a", color: "#ff0000", kelvin: 6500)]).colors == [Glow.cool])
-        #expect(Glow([Device.light("a", color: "#ff0000", kelvin: 3000)]).colors == ["#ff0000"])
+    /// The server gives a light in a white the colour of that white's glow, an orange: the white is what shows.
+    @Test func aLightInAWhiteIsDrawnByItsTemperatureAndNotByTheColourTheServerGivesForIt() {
+        #expect(Glow([Device.light("a", color: "#ff0000", kelvin: 6500)]).colors == ["#e5f0ff"])
+        #expect(Glow([Device.light("a", color: "#ffaa57", kelvin: 2700)]).colors == ["#ffdca6"])
+        // Set to a colour it has no temperature, and shows the colour.
+        #expect(Glow([Device.light("a", color: "#ff0000")]).colors == ["#ff0000"])
+    }
+
+    /// A bulb that only reports a colour and cannot be given one is a plain warm bulb.
+    @Test func aColourThatIsOnlyReadIsNotShown() {
+        #expect(Glow([Device.light("a", color: "#ff0000", colorWritable: false)]).colors == ["#ffdca6"])
+        #expect(Glow([Device.light("a", color: "#ff0000", kelvin: 4000, colorWritable: false)]).colors == ["#fff4e4"])
     }
 
     @Test func aHumidifierThatIsOnIsMist() {
@@ -199,7 +235,7 @@ struct GlowRuleTests {
 
     @Test func inkIsChosenByContrastAsThePageChoosesIt() {
         func ink(_ color: String) -> String? { Glow([Device.light("a", color: color)]).ink }
-        for color in [Glow.warm, Glow.cool, Glow.mist, "#7b7b7b", "#ff0000", "#0a84ff"] {
+        for color in ["#ffdca6", "#e5f0ff", Glow.mist, "#7b7b7b", "#ff0000", "#0a84ff"] {
             #expect(ink(color) == Glow.darkInk, "\(color)")
         }
         for color in ["#5000ff", "#a437ff", "#777777", "#787878", "#7a7a7a"] {

@@ -80,9 +80,10 @@ enum SensorLayout {
     // ---- what it sees ----
 
     /// When the room will switch off, while it counts down to that: the sensor sees no one, a wait is set
-    /// and a light is on. The time is the server's own (`offAt`). Nil otherwise.
+    /// and a light is on. The time is the server's own (`offAt`). Nil otherwise. A wait of none is a wait too:
+    /// one changed to it while the room counts down lets that count run out (`Seen`).
     static func countdownEnd(_ sensor: Device, offAfterMs: Int?) -> Date? {
-        guard sensor.reachable, sensor.state.occupied == false, let wait = offAfterMs, wait > 0 else { return nil }
+        guard sensor.reachable, sensor.state.occupied == false, offAfterMs != nil else { return nil }
         return sensor.offAt.flatMap(Moments.parse)
     }
 
@@ -150,6 +151,9 @@ enum SensorLayout {
 
     // ---- its last hour ----
 
+    /// What the chart's band is called: who was there, or when a door stood open.
+    static func band(of sensor: Device) -> String { sensor.isDoor ? "Open" : "Someone there" }
+
     /// The list with what the sensor says now added, unless that is what its last point says already.
     static func adding(_ sensor: Device, to list: [HourPoint], at now: Date = .now) -> [HourPoint] {
         if let last = list.last, last.reachable == sensor.reachable, last.state == sensor.state { return list }
@@ -203,7 +207,7 @@ enum SensorLayout {
         let big = was["occupied"] != entry.state["occupied"]
         if sensor.isPresence && !big { return nil }
         let old = written(sensor, was)
-        var words = big ? [Words.sees(reachable: true, state: entry.state)] : []
+        var words = big ? [Words.sees(reachable: true, state: entry.state, door: sensor.isDoor)] : []
         for reading in readings(of: sensor, state: entry.state) where old[reading.key] != written(reading) {
             words.append(written(reading))
         }

@@ -109,7 +109,8 @@ enum SettingsLayout {
         return RoomLine(
             room: room,
             lights: lights.map(\.name).joined(separator: ", ").nonEmpty ?? "No lights yet",
-            sensor: inside.contains(where: \.isPresence) ? "Sensor: \(Words.presenceText(room.presence))" : nil,
+            sensor: inside.contains(where: \.isPresence)
+                ? "Sensor: \(Words.presenceText(room.presence, door: AutomationsLayout.byDoor(room, in: snapshot)))" : nil,
             state: lights.isEmpty ? "" : HomeLayout.said(lights),
             mark: on > 0 ? Glow(lights).solid.map(Mark.glow) ?? .plain : .quiet)
     }

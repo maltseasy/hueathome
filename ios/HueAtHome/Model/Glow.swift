@@ -57,10 +57,11 @@ struct RGBA: Equatable {
 /// with the one most of its light is, written in the ink that reads on it, and where the lights show several the
 /// bar under its name has each by its share. Nothing blends into anything.
 struct Glow: Equatable {
-    /// What one light, or one colour of a scene's palette, shows: a cold white, else its colour, else a white by
-    /// its temperature, else a plain warm white (`shown`). `brightness` weighs it against the others.
+    /// What one light, or one colour of a scene's palette, shows: a white by its temperature, else its colour, else
+    /// a plain warm white (`shown`). `brightness` weighs it against the others.
     struct Source: Equatable {
         var kelvin: Int?
+        /// Its own colour: none for a light that only says one and cannot be given one.
         var color: String?
         var brightness: Int?
         /// A humidifier that is on.
@@ -75,8 +76,9 @@ struct Glow: Equatable {
 
         init(_ device: Device) {
             self.init(
-                kelvin: device.state.kelvin, color: device.state.color, brightness: device.state.brightness,
-                mist: device.isHumidifier)
+                kelvin: device.state.kelvin,
+                color: device.capabilities["color"]?.isWritable == false ? nil : device.state.color,
+                brightness: device.state.brightness, mist: device.isHumidifier)
         }
     }
 
@@ -95,12 +97,12 @@ struct Glow: Equatable {
 
     /// A humidifier that is on.
     static let mist = "#9fd9f5"
-    /// A light that says nothing of its colour: a plain warm bulb.
-    static let warm = "#ffc37a"
-    /// A cold white, which as it is would not show on a pale page.
-    static let cool = "#cbdcff"
-    /// A white colder than this, in kelvin, is `cool`.
-    static let coldAbove = 5000
+    /// A light that says nothing of its colour is a plain warm bulb: a white of this temperature, in kelvin.
+    static let plain = 2700.0
+    /// The white an eye in a lit room takes for white, in kelvin (`NEUTRAL`).
+    static let neutral = 5000.0
+    /// How far the eye gets used to a light: none, and a warm bulb is orange; wholly, and all are white (`USED`).
+    static let used = 0.5
     /// The two inks a tile can be written in: Carbon's darkest grey, or white.
     static let darkInk = "#161616"
     static let lightInk = "#ffffff"
@@ -183,23 +185,33 @@ struct Glow: Equatable {
     /// the dimmer it is, and the ink that reads on it (`tint` in web/look.jsx).
     static func tint(kelvin: Int, brightness: Int = 100) -> (solid: String, ink: String) {
         let dark = OKLab(RGBA(0x161616))
-        let solid = dark.mixed(with: white(Double(kelvin)), by: 0.4 + 0.6 * (Double(brightness) / 100).squareRoot()).hex
+        let solid = dark.mixed(with: OKLab(white(Double(kelvin))), by: 0.4 + 0.6 * (Double(brightness) / 100).squareRoot()).hex
         return (solid, ink(on: solid))
     }
 
-    /// The colour a light shows: a cold white as a pale blue, else its colour, else a white by its temperature, else
-    /// a plain warm white.
+    /// The colour a light shows: a white by its temperature (one that says nothing of its colour is a plain warm
+    /// bulb), else its own (`shown`).
     private static func shown(_ source: Source) -> OKLab {
         if source.mist { return OKLab(RGBA(hex: mist) ?? RGBA(0xFFFFFF)) }
-        if let kelvin = source.kelvin, kelvin > coldAbove { return OKLab(RGBA(hex: cool) ?? RGBA(0xFFFFFF)) }
-        if let color = source.color.flatMap(RGBA.init(hex:)) { return OKLab(color) }
-        if let kelvin = source.kelvin, kelvin != 0 { return white(Double(kelvin)) }
-        return OKLab(RGBA(hex: warm) ?? RGBA(0xFFFFFF))
+        if let kelvin = source.kelvin, kelvin != 0 { return OKLab(white(Double(kelvin))) }
+        return OKLab(source.color.flatMap(RGBA.init(hex:)) ?? white(plain))
     }
 
-    /// A white of this temperature as a colour: a cold one as a pale blue, the rest as chroma.js has them.
-    private static func white(_ kelvin: Double) -> OKLab {
-        kelvin > Double(coldAbove) ? OKLab(RGBA(hex: cool) ?? RGBA(0xFFFFFF)) : OKLab(temperature(kelvin))
+    /// A white of this temperature as it looks in the room it lights: a warm bulb cream, a cold one faintly blue
+    /// (`white` in web/look.jsx). Not the colour of its glow beside daylight (`temperature`, what the server says
+    /// of it: 2,700 K as a strong orange), which no one sees: an eye gets used to the light it is in, here by half
+    /// (von Kries).
+    static func white(_ kelvin: Double) -> RGBA {
+        let seen = zip(bytes(kelvin), bytes(neutral)).map { pow(max($0, 1) / $1, used) }
+        let most = seen.max() ?? 1
+        return RGBA(red: seen[0] / most, green: seen[1] / most, blue: seen[2] / most)
+    }
+
+    /// A blackbody's colour as the page reads it for a white: each channel a whole number from 0 to 255
+    /// (`chroma.temperature(kelvin).rgb()`).
+    private static func bytes(_ kelvin: Double) -> [Double] {
+        let glow = temperature(kelvin)
+        return [glow.red, glow.green, glow.blue].map { ($0 * 255).rounded() }
     }
 
     /// `chroma.temperature`: a blackbody's colour (Neil Bartlett's fit), each channel held to its range.

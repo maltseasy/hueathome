@@ -7,8 +7,8 @@ import XCTest
 /// The demo's rooms, in the order the server has them: Office (Ceiling, Desk lamp, Shelf strip and the
 /// Floor lamp with its parts), Bedroom (Bedside left, Bedside right, Reading light, a sensor with a
 /// presence rule, and the Bedroom humidifier, on in Auto at 50 % with 3 mist), Kitchen (Pendant), Hallway
-/// (Hallway, and Landing, which does not answer) and an empty Garage; and one automation, "Bedroom off at
-/// night". Home shows each room as one tile; what is in it has its tile in the room's panel (`openRoom`). The
+/// (Hallway, Landing, which does not answer, and the Hall door, a contact that stands open and has no rule) and
+/// an empty Garage; and one automation, "Bedroom off at night". Home shows each room as one tile; what is in it has its tile in the room's panel (`openRoom`). The
 /// tests leave it as they found it.
 enum DemoHome {
     static let port = UInt16(ProcessInfo.processInfo.environment["DEMO_PORT"] ?? "") ?? 8788

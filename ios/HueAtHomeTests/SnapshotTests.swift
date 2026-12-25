@@ -127,6 +127,13 @@ struct SnapshotTests {
         #expect(button.isButton && button.presses == ["single", "double", "hold"] && !button.isPresence)
     }
 
+    @Test func aContactOnADoorIsAPresenceSensorSaidAsADoor() throws {
+        let door: Device = try decode(
+            #"{"id":"d","name":"Hall door","kind":"sensor","reachable":true,"capabilities":{"battery":{"type":"number","unit":"%","access":"r"},"occupied":{"type":"boolean","access":"r","door":true}},"state":{"battery":100,"occupied":true}}"#)
+        #expect(door.isDoor && door.isPresence && door.isSensor && !door.isButton)
+        #expect(Words.sees(door) == "Door open")
+    }
+
     @Test func aTimerAndAOneOffAreAutomationsToo() throws {
         let once: Automation = try decode(#"{"id":"a","name":"Once","enabled":true,"when":{"at":"2026-12-14T07:00:00.000Z"},"actions":[]}"#)
         let timer: Automation = try decode(#"{"id":"b","name":"Timer","enabled":false,"when":{"inMs":600000},"actions":[]}"#)

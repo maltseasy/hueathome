@@ -241,7 +241,8 @@ struct LightSheet: View {
 
     @ViewBuilder private func presence(_ model: SheetModel) -> some View {
         if let room = model.presence {
-            PanelSection(heading: "When someone comes in") {
+            let door = store.snapshot.map { AutomationsLayout.byDoor(room, in: $0) } ?? false
+            PanelSection(heading: door ? "When the door opens" : "When someone comes in") {
                 PresenceBlock(store: store, room: room).id(room.id)
             }
         }

@@ -15,6 +15,10 @@
 		<string>IBMPlexSans-Regular.ttf</string>
 		<string>IBMPlexSans-SemiBold.ttf</string>
 	</array>
+	<!-- Dark at every hour, as the page is, whatever the phone's appearance is set to: every window, sheet,
+	     keyboard and alert, from the launch screen on. -->
+	<key>UIUserInterfaceStyle</key>
+	<string>Dark</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

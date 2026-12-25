@@ -14,6 +14,15 @@ struct WordsTests {
         #expect(Words.sees(reachable: false, state: ["occupied": true]) == "Sensor unreachable")
     }
 
+    @Test func aDoorSaysWhetherItIsOpen() {
+        #expect(Words.sees(.door("d", open: true)) == "Door open")
+        #expect(Words.sees(.door("d")) == "Door closed")
+        #expect(Words.sees(reachable: true, state: ["occupied": true], door: true) == "Door open")
+        #expect(Words.sees(reachable: true, state: [:], door: true) == "No reading yet")
+        #expect(Words.sees(reachable: false, state: ["occupied": true], door: true) == "Sensor unreachable")
+        #expect(Device.door("d").isDoor && Device.door("d").isPresence && !Device.sensor("s").isDoor)
+    }
+
     @Test func aPressIsWhatAHandDoesAndAnotherKeepsItsOwnName() {
         #expect(
             ["rotate_left", "rotate_right", "single", "double", "hold", "long_press"].map { Words.pressed($0, by: nil) }
@@ -117,9 +126,10 @@ struct WordsTests {
         let nothing = "Does nothing when someone comes or goes"
         #expect(Words.presenceText(nil) == nothing)
         #expect(Words.presenceText(Presence()) == nothing)
-        #expect(Words.presenceText(Presence(offAfterMs: 0)) == nothing)
         #expect(Words.presenceText(Presence(on: true)) == "On when someone comes in")
-        #expect(Words.presenceText(Presence(on: true, offAfterMs: 0)) == "On when someone comes in")
+        // A wait of none is off at once.
+        #expect(Words.presenceText(Presence(offAfterMs: 0)) == "Off once no one is there")
+        #expect(Words.presenceText(Presence(on: true, offAfterMs: 0)) == "On when someone comes in, off once no one is there")
         // Hours only when both are set, and neither is empty.
         #expect(Words.presenceText(Presence(on: true, from: "22:00")) == "On when someone comes in")
         #expect(Words.presenceText(Presence(on: true, from: "22:00", to: "")) == "On when someone comes in")
@@ -139,6 +149,23 @@ struct WordsTests {
                 == "On when someone comes in between 22:00 and 06:00 and it is under 10 lx, off after 5 min with no one")
         // A limit says nothing while the rule switches nothing on.
         #expect(Words.presenceText(Presence(offAfterMs: 3_600_000, darkBelowLx: 10)) == "Off after 1 hour with no one")
+    }
+
+    @Test func aRoomOnlyDoorsWatchHasItsRuleInADoorsWords() {
+        #expect(Words.presenceText(nil, door: true) == "Does nothing when the door opens or closes")
+        #expect(Words.presenceText(Presence(on: true), door: true) == "On when the door opens")
+        #expect(Words.presenceText(Presence(on: true, offAfterMs: 0), door: true) == "On when the door opens, off as it closes")
+        #expect(
+            Words.presenceText(Presence(on: true, offAfterMs: 300_000), door: true)
+                == "On when the door opens, off 5 min after it closes")
+        // A rule that only switches off names the door: nothing before it has.
+        #expect(Words.presenceText(Presence(offAfterMs: 0), door: true) == "Off as the door closes")
+        #expect(Words.presenceText(Presence(offAfterMs: 10_000), door: true) == "Off 10 s after the door closes")
+        #expect(Words.presenceText(Presence(offAfterMs: 300_000), door: true) == "Off 5 min after the door closes")
+        let hours = Presence(on: true, from: "22:00", to: "06:00", offAfterMs: 0, darkBelowLx: 10)
+        #expect(
+            Words.presenceText(hours, door: true, locale: Locale(identifier: "en_GB"))
+                == "On when the door opens between 22:00 and 06:00 and it is under 10 lx, off as it closes")
     }
 
     @Test func aRuleHasHoursOnlyWhenBothTimesAreSetAndNotEmpty() {

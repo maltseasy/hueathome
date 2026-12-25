@@ -14,7 +14,10 @@ final class AutomationsUITests: DemoTestCase {
         XCTAssertTrue(presence.waitForExistence(timeout: DemoHome.patience))
         XCTAssertEqual(app.element(id: "presence-on-Bedroom").spokenValue, "1")
         XCTAssertTrue(app.buttons["Between two times"].exists)
-        XCTAssertTrue(app.buttons["5 min"].exists, "The wait it switches off after is in view")
+        // A row further down since "At once" came before it: under the fold until the page is moved.
+        let wait = app.buttons["5 min"].firstMatch
+        app.reveal(wait)
+        XCTAssertTrue(wait.exists, "The wait it switches off after is in view")
 
         // What runs at a time: its time, days, name, what it does and when next.
         let row = app.element(id: "automation-Bedroom off at night")

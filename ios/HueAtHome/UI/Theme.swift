@@ -1,12 +1,13 @@
 import SwiftUI
 import UIKit
 
-/// IBM Carbon as the page uses it (web/styles.css and the Carbon themes under it): its g10 theme by day and
-/// g100 by night, IBM Plex Sans, its spacing and type. Views take colours, type and spacing from here, never
-/// raw values. Two things are the owner's, as on the page: every corner is square, and a tile that is on is lit by
-/// the colours of its lights, as light on a neutral tile, never as a fill.
+/// IBM Carbon as the page uses it (web/styles.scss and the Carbon themes under it): its dark g100 theme at every
+/// hour, IBM Plex Sans, its spacing and type. Views take colours, type and spacing from here, never raw values.
+/// Three things are the owner's, as on the page: every corner is square, a tile that is on is filled flat with its
+/// lights' colour, and the app is dark whatever the phone's appearance is set to (a light's colour, a pale white
+/// too, stands out on it): `UIUserInterfaceStyle` in Info.plist says so for every window, sheet and keyboard.
 enum Theme {
-    // ---- colours: g10 by day, g100 by night (Carbon's token names) ----
+    // ---- colours: each token's g10 value, which nothing shows any more, then its g100 (Carbon's token names) ----
 
     /// Behind everything.
     static let background = Token(0xF4F4F4, 0x161616)
@@ -64,7 +65,7 @@ enum Theme {
     static let buttonDangerSecondary = Token(0xDA1E28, 0xFA4D56)
     static let buttonDangerActive = Token(0x750E13, 0x750E13)
     static let buttonDisabled = Token(light: RGBA(0xC6C6C6), dark: RGBA(0x8D8D8D, alpha: 0.3))
-    static let textOnColorDisabled = Token(0x8D8D8D, 0x8D8D8D)
+    static let textOnColorDisabled = Token(light: RGBA(0x8D8D8D), dark: RGBA(0xFFFFFF, alpha: 0.25))
 
     // The notifications' grounds: a quiet colour for what each kind says.
     static let notificationError = Token(0xFFF1F1, 0x262626)
@@ -74,8 +75,8 @@ enum Theme {
     // The same in both themes.
     /// Ink on a pale light colour (`--ink` on the page).
     static let darkInk = Color(red: 0x16 / 255, green: 0x16 / 255, blue: 0x16 / 255)
-    /// The warmth slider shows what it sets: warm on the left (`.warmth`).
-    static let warmthTrack = Gradient(colors: [RGBA(0xFF9F46).color, RGBA(0xFFE2C2).color, RGBA(0xDBE8FF).color])
+    /// The warmth slider shows what it sets: warm on the left (`.warmth`; the whites as `Glow.white` has them).
+    static let warmthTrack = Gradient(colors: [RGBA(0xFFC750).color, RGBA(0xFFF6EA).color, RGBA(0xE5F0FF).color])
 
     // ---- spacing: Carbon's scale ----
 
@@ -177,7 +178,8 @@ extension View {
     }
 }
 
-/// A colour with a light and a dark value.
+/// A colour with a light and a dark value. The app is dark throughout (`UIUserInterfaceStyle` in Info.plist), so
+/// the dark one is what shows.
 struct Token {
     let light: RGBA
     let dark: RGBA
@@ -194,7 +196,7 @@ struct Token {
 
     func rgba(_ scheme: ColorScheme) -> RGBA { scheme == .dark ? dark : light }
 
-    /// Follows the system appearance by itself.
+    /// Follows the appearance it is drawn in, which is the app's and never the phone's: dark.
     var color: Color { Color(uiColor) }
 
     /// The same, for a UIKit view. SwiftUI works a colour out on whichever thread draws the

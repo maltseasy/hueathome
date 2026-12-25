@@ -52,6 +52,13 @@ extension Device {
             state: ["occupied": .bool(occupied)])
     }
 
+    /// A contact on a door, as the server reports one: the door open is someone there, said as a door's.
+    static func door(_ id: String, name: String? = nil, open: Bool = false) -> Device {
+        Device(
+            id: id, name: name ?? id, kind: "sensor",
+            capabilities: ["occupied": Capability(type: "boolean", access: "r", door: true)], state: ["occupied": .bool(open)])
+    }
+
     /// A sensor that only measures the air, as an Aranet4 does: a tile of its own, and no presence rule.
     static func airSensor(_ id: String, name: String? = nil, co2: Double = 520) -> Device {
         Device(

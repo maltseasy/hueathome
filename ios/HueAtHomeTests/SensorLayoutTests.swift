@@ -47,7 +47,9 @@ struct SensorLayoutTests {
         let ahead = moment(-240)
         let empty = sensor(occupied: false, offAt: ahead)
         #expect(SensorLayout.seen(empty, offAfterMs: nil, now: now) == "No one there")
-        #expect(SensorLayout.seen(empty, offAfterMs: 0, now: now) == "No one there")
+        // A wait of none is a wait too: one changed to it while the room counts down lets that count run out.
+        #expect(SensorLayout.seen(empty, offAfterMs: 0, now: now) == "No one there · off in 4:00")
+        #expect(SensorLayout.seen(sensor(occupied: false), offAfterMs: 0, now: now) == "No one there")
         #expect(SensorLayout.seen(empty, offAfterMs: 300_000, now: now) == "No one there · off in 4:00")
         #expect(SensorLayout.seen(empty, offAfterMs: 300_000, now: now.addingTimeInterval(1)) == "No one there · off in 3:59")
         // The server's time is the one counted to, whenever the sensor last saw someone.
@@ -89,6 +91,9 @@ struct SensorLayoutTests {
         let end = try #require(SensorLayout.countdownEnd(sensor(occupied: false, offAt: moment(-240)), offAfterMs: 300_000))
         #expect(end == now.addingTimeInterval(240))
         #expect(SensorLayout.countdownEnd(sensor(occupied: true, offAt: moment(-240)), offAfterMs: 300_000) == nil)
+        // Whenever the wait is a number, none included; never without a wait.
+        #expect(SensorLayout.countdownEnd(sensor(occupied: false, offAt: moment(-240)), offAfterMs: 0) == end)
+        #expect(SensorLayout.countdownEnd(sensor(occupied: false, offAt: moment(-240)), offAfterMs: nil) == nil)
         #expect(SensorLayout.minutes(272_000) == "4:32")
         #expect(SensorLayout.minutes(59_999) == "0:59")
         #expect(SensorLayout.minutes(3_605_000) == "60:05")
@@ -254,6 +259,18 @@ struct SensorLayoutTests {
         #expect(feed.map(\.words) == ["Someone there", "No one there · Light 10 lx · Temperature 20 °C"])
         #expect(feed.map(\.big) == [true, true])
         #expect(feed.map(\.at) == [100, 300].map { now.addingTimeInterval(-$0) })
+    }
+
+    @Test func aDoorsTileAndFeedSayDoorOpenAndDoorClosedAndItsChartOpen() {
+        let door = Device.door("d", name: "Hall door", open: true)
+        #expect(SensorLayout.headline(door) == "Door open" && SensorLayout.spoken(door) == "Hall door, Door open")
+        #expect(SensorLayout.seen(.door("d"), offAfterMs: 0, now: now) == "Door closed")
+        // The band of its chart keeps the one word, as on the page.
+        #expect(SensorLayout.band(of: door) == "Open" && SensorLayout.band(of: sensor()) == "Someone there")
+        let list = [point(300, ["occupied": false]), point(200, ["occupied": true]), point(100, ["occupied": false])]
+        #expect(SensorLayout.feed(door, list).map(\.words) == ["Door closed", "Door open", "Door closed"])
+        // The band is drawn while it stood open.
+        #expect(SensorLayout.chart(list, key: nil, now: now).map(\.someone) == [0, 1, 0, 0])
     }
 
     /// A sensor that sees people read its air every half minute, and its feed showed eight such rows with no one

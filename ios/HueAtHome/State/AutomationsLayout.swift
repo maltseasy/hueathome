@@ -95,8 +95,8 @@ enum AutomationsLayout {
     /// How long a lamp takes to get there, in minutes; none is at once.
     static let fades = [0, 1, 5, 15, 30]
     /// How long a room waits with no one in it before switching off, in milliseconds as a rule keeps
-    /// `offAfterMs`; none is never (`AFTER` in web/Sensor.jsx).
-    static let waits: [Int?] = [nil, 10_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000]
+    /// `offAfterMs`; none is never, and 0 at once (`AFTER` in web/Sensor.jsx).
+    static let waits: [Int?] = [nil, 0, 10_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000]
     /// How dark the sensor must find a room for its presence to switch it on, by the rule's `darkBelowLx`: "any" is
     /// no limit (`DARK` in web/Sensor.jsx).
     static let darkness = [
@@ -117,9 +117,10 @@ enum AutomationsLayout {
     /// The label of a timer's length: "5 min", "2 hours".
     static func timerLabel(_ minutes: Int) -> String { Words.duration(ms: minutes * 60_000) }
 
-    /// The label of a wait: "Never", "10 s", "5 min", "1 hour".
+    /// The label of a wait: "Never", "At once", "10 s", "5 min", "1 hour".
     static func waitLabel(_ ms: Int?) -> String {
-        ms.map { Words.duration(ms: $0) } ?? "Never"
+        guard let ms else { return "Never" }
+        return ms == 0 ? "At once" : Words.duration(ms: ms)
     }
 
     /// The label of a fade: "At once", "5 min".
@@ -296,13 +297,20 @@ enum AutomationsLayout {
         }
     }
 
+    /// Whether doors alone watch a room: its rule is then worded for a door (`byDoor` in web/api.js).
+    static func byDoor(_ room: LightGroup, in snapshot: Snapshot) -> Bool {
+        let watching = snapshot.devices.filter { room.deviceIds.contains($0.id) && $0.isPresence }
+        return !watching.isEmpty && watching.allSatisfy(\.isDoor)
+    }
+
     /// The rooms that follow a presence sensor, each with what is in it and what its sensor says. Of several
-    /// sensors, the one that sees someone speaks for the room, else one that says no one, else the first
-    /// (`Watched`).
+    /// sensors, the one that sees someone speaks for the room, else one that says no one, else the first; one
+    /// that sees people before a door, whose words are a door's (`Watched`).
     static func watched(_ snapshot: Snapshot) -> [WatchedRoom] {
         snapshot.groups.compactMap { room in
             let inside = snapshot.devices.filter { room.deviceIds.contains($0.id) }
-            let sensors = inside.filter(\.isPresence)
+            let watching = inside.filter(\.isPresence)
+            let sensors = watching.filter { !$0.isDoor } + watching.filter(\.isDoor)
             let seeing = sensors.first { $0.reachable && $0.state.occupied == true }
             let saying = sensors.first { $0.reachable && $0.state.occupied != nil }
             guard let sensor = seeing ?? saying ?? sensors.first else { return nil }

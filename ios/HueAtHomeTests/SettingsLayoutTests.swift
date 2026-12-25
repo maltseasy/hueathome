@@ -54,6 +54,15 @@ struct SettingsLayoutTests {
         #expect(SettingsLayout.roomLine(snapshot.groups[2], in: snapshot).state == "Off")
     }
 
+    @Test func aRoomOnlyADoorWatchesSaysWhatItsDoorDoes() {
+        let snapshot = Snapshot(
+            devices: [.light("a", name: "Strip"), .door("d", open: true)],
+            groups: [.room("c", "Storage closet", ["a", "d"], presence: Presence(on: true, offAfterMs: 0))])
+        #expect(SettingsLayout.roomLine(snapshot.groups[0], in: snapshot).sensor == "Sensor: On when the door opens, off as it closes")
+        let seen = SettingsLayout.now(.door("d", open: true))
+        #expect(seen.state == "Door open" && seen.mark == .ok)
+    }
+
     @Test func theServerFactsCountDevicesRoomsAndAutomationsAndWhatDoesNotAnswer() {
         var snapshot = Snapshot(
             devices: [.light("a"), .light("b", reachable: false), .part("p", of: "a", name: "Ring")],

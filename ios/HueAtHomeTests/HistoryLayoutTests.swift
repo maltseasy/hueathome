@@ -26,6 +26,15 @@ struct HistoryLayoutTests {
         #expect(HistoryLayout.said(["on": true, "brightness": 40, "color": "#00ff00", "speed": 5]) == "On, 40%, colour, speed 5")
     }
 
+    @Test func whatADoorSawIsSaidAsADoors() {
+        #expect(HistoryLayout.said(["occupied": true], door: true) == "Opened")
+        #expect(HistoryLayout.said(["occupied": false], door: true) == "Closed")
+        // Only the door itself can say it: nobody changed it elsewhere.
+        #expect(HistoryLayout.told(entry("changed", ["occupied": true]), of: .door("d")) == "Opened")
+        #expect(HistoryLayout.told(entry("changed", ["occupied": false]), of: .door("d")) == "Closed")
+        #expect(HistoryLayout.told(entry("changed", ["occupied": true]), of: .sensor("s")) == "Someone there")
+    }
+
     @Test func aWhiteSaysItsWarmthAndNotItsColour() {
         #expect(HistoryLayout.said(["kelvin": 3000, "color": "#ffd9a8"], locale: Locale(identifier: "en_GB")) == "3,000 K")
     }

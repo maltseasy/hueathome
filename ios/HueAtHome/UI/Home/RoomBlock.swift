@@ -74,7 +74,8 @@ struct NewsLine: View {
         let more = HomeLayout.news(device)
         Button(action: onOpen) {
             HStack(spacing: Theme.s04) {
-                CarbonIcon(name: !device.isSensor ? .humidity : device.isPresence ? .pedestrian : .sensor)
+                // A door is no walking person: Carbon has no door, so it has the sensor's sign.
+                CarbonIcon(name: !device.isSensor ? .humidity : device.isPresence && !device.isDoor ? .pedestrian : .sensor)
                     .foregroundStyle(someone ? Theme.supportSuccess.color : Theme.iconSecondary.color)
                 VStack(alignment: .leading, spacing: Theme.s01) {
                     Group {
@@ -129,7 +130,10 @@ struct SensorTile: View {
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: Theme.s03) {
                 HStack(alignment: .top, spacing: Theme.s05) {
-                    CarbonIcon(name: sensor.isButton ? .radioButtonChecked : sensor.isPresence ? .pedestrian : .sensor)
+                    // A door has the sensor's sign too.
+                    CarbonIcon(
+                        name: sensor.isButton
+                            ? .radioButtonChecked : sensor.isPresence && !sensor.isDoor ? .pedestrian : .sensor)
                         .foregroundStyle(someone ? Theme.iconInverse.color : Theme.iconPrimary.color)
                         .frame(width: Theme.square, height: Theme.square)
                         .background(someone ? Theme.supportSuccess.color : Theme.layerAccent.color)

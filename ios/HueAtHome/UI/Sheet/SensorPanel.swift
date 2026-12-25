@@ -91,7 +91,8 @@ struct SensorPanel<Between: View>: View {
             TimelineView(.periodic(from: .now, by: 10)) { context in
                 HourChart(
                     points: SensorLayout.chart(list, key: SensorLayout.mainKey(of: sensor), now: context.date),
-                    now: context.date, presence: sensor.isPresence, line: SensorLayout.chartLabel(of: sensor),
+                    now: context.date, presence: sensor.isPresence, band: SensorLayout.band(of: sensor),
+                    line: SensorLayout.chartLabel(of: sensor),
                     summary: SensorLayout.headline(sensor))
             }
         }
@@ -106,21 +107,24 @@ struct SensorPanel<Between: View>: View {
     }
 }
 
-/// The last hour: who was there as bands, and the sensor's main reading as a line.
+/// The last hour: who was there (or when a door stood open) as bands, and the sensor's main reading as a line.
 private struct HourChart: View {
     var points: [SensorLayout.ChartPoint]
     var now: Date
     /// Whether it sees people: a sensor that only measures has no bands.
     var presence: Bool
+    /// The bands' name in the legend: "Someone there", or a door's "Open".
+    var band: String
     /// The line's name in the legend: "Light (lx)"; nil for a sensor that measures no number.
     var line: String?
     /// What it says now: what it sees, or for a sensor that only measures, its main reading.
     var summary: String
 
-    private static let someone = "Someone there"
-    /// The first two colours of Carbon's chart palette, which the page's chart takes in this order.
-    private static let purple = Color(hex: "#6929c4") ?? .purple
-    private static let cyan = Color(hex: "#1192e8") ?? .cyan
+    /// The colours of Carbon's charts on its dark theme, as the page's chart has them: a band and a line
+    /// in the first two of its palette, one series alone in its pale purple.
+    private static let purple = Color(hex: "#8a3ffc") ?? .purple
+    private static let teal = Color(hex: "#08bdba") ?? .teal
+    private static let alone = Color(hex: "#d4bbff") ?? .purple
 
     var body: some View {
         // Swift Charts has one scale up the side: the reading is drawn as a share of its highest, and the
@@ -131,10 +135,10 @@ private struct HourChart: View {
                 AreaMark(
                     x: .value("Time", points[index].at), y: .value("Someone", points[index].someone),
                     // Two points of one moment lie over each other, never one on top of the other.
-                    series: .value("Series", Self.someone), stacking: .unstacked
+                    series: .value("Series", band), stacking: .unstacked
                 )
                 .interpolationMethod(.stepEnd)
-                .foregroundStyle(by: .value("Series", Self.someone))
+                .foregroundStyle(by: .value("Series", band))
                 .opacity(0.5)
             }
             if let line {
@@ -149,8 +153,8 @@ private struct HourChart: View {
             }
         }
         .chartForegroundStyleScale(
-            domain: (presence ? [Self.someone] : []) + (line.map { [$0] } ?? []),
-            range: presence && line != nil ? [Self.purple, Self.cyan] : [Self.purple])
+            domain: (presence ? [band] : []) + (line.map { [$0] } ?? []),
+            range: presence && line != nil ? [Self.purple, Self.teal] : [Self.alone])
         .chartXScale(domain: now.addingTimeInterval(-SensorLayout.hour)...now)
         .chartYScale(domain: 0...1)
         .chartXAxis {

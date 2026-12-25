@@ -17,8 +17,10 @@ struct AutomationsLayoutTests {
     @Test func thePresenceWaitsAreThePagesInMilliseconds() {
         #expect(
             AutomationsLayout.waits.map(AutomationsLayout.waitLabel)
-                == ["Never", "10 s", "30 s", "1 min", "2 min", "5 min", "10 min", "15 min", "30 min", "1 hour"])
-        #expect(AutomationsLayout.waits[5] == 300_000)
+                == ["Never", "At once", "10 s", "30 s", "1 min", "2 min", "5 min", "10 min", "15 min", "30 min", "1 hour"])
+        // Never is no wait at all, and at once a wait of none: the two must not be one choice.
+        #expect(AutomationsLayout.waits[0] == nil && AutomationsLayout.waits[1] == 0)
+        #expect(AutomationsLayout.waits[6] == 300_000)
         // Every wait a rule could have been given before is still a choice.
         for minutes in [1, 2, 5, 10, 15, 30, 60] { #expect(AutomationsLayout.waits.contains(minutes * 60_000)) }
     }
@@ -157,6 +159,36 @@ struct AutomationsLayoutTests {
         #expect(speaks(door: false, sofa: true) == "Sofa")
         #expect(speaks(door: true, sofa: true) == "Door")
         #expect(speaks(door: false, sofa: false) == "Door")
+    }
+
+    @Test func ofARoomsSensorsOneThatSeesPeopleSpeaksBeforeADoor() {
+        func speaks(door: Bool, sofa: Bool, sofaAnswers: Bool = true) -> String? {
+            var sensor = Device.sensor("s", name: "Sofa", occupied: sofa)
+            sensor.reachable = sofaAnswers
+            return AutomationsLayout.watched(
+                Snapshot(
+                    // The door comes first in the server's order.
+                    devices: [.door("d", name: "Door", open: door), sensor, .door("w", name: "Window")],
+                    groups: [.room("r", "Living", ["d", "s", "w"], presence: Presence(on: true, offAfterMs: 300_000))])
+            ).first?.sensor.name
+        }
+        #expect(speaks(door: true, sofa: true) == "Sofa")
+        #expect(speaks(door: false, sofa: false) == "Sofa")
+        // One that sees someone still speaks before one that sees no one, a door too.
+        #expect(speaks(door: true, sofa: false) == "Door")
+        // Of doors alone, and of what answers, the server's order.
+        #expect(speaks(door: false, sofa: false, sofaAnswers: false) == "Door")
+        #expect(speaks(door: true, sofa: true, sofaAnswers: false) == "Door")
+    }
+
+    @Test func aRoomIsByDoorOnlyWhereDoorsAloneWatchIt() {
+        let snapshot = Snapshot(
+            devices: [.light("a"), .door("d"), .door("w"), .sensor("s")],
+            groups: [
+                .room("c", "Closet", ["a", "d"]), .room("p", "Porch", ["d", "w"]), .room("l", "Living", ["a", "d", "s"]),
+                .room("b", "Bedroom", ["a", "s"]), .room("g", "Garage", ["a"]),
+            ])
+        #expect(snapshot.groups.map { AutomationsLayout.byDoor($0, in: snapshot) } == [true, true, false, false, false])
     }
 
     @Test func aTimeOfDayRoundTripsThroughTheWheel() {

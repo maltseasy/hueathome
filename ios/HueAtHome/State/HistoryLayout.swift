@@ -5,8 +5,8 @@ enum HistoryLayout {
     private static let who = ["page": "from the page", "iPhone app": "from the iPhone app", "API": "by the API"]
 
     /// What a step set, in a few words and in this order: "On, 80%", "Off", "2,700 K", "colour", "Sleep, to 50%",
-    /// "Tank empty" (`said`).
-    static func said(_ set: Values?, locale: Locale = .current) -> String {
+    /// "Tank empty"; what a `door` saw as a door's, "Opened" and "Closed" (`said`).
+    static func said(_ set: Values?, door: Bool = false, locale: Locale = .current) -> String {
         guard let set else { return "Changed" }
         var words: [String] = []
         if let on = set["on"] { words.append(on == .bool(true) ? "On" : "Off") }
@@ -19,7 +19,10 @@ enum HistoryLayout {
         if let effect = set.effect, !effect.isEmpty { words.append(effect == "none" ? "no effect" : Words.capitalised(effect)) }
         if set["segments"] != nil, set["segments"] != .null { words.append("segment colours") }
         if let speed = set["speed"] { words.append("speed \(Words.plain(speed))") }
-        if let occupied = set["occupied"] { words.append(occupied == .bool(true) ? "Someone there" : "No one there") }
+        if let occupied = set["occupied"] {
+            let seen = door ? ["Opened", "Closed"] : ["Someone there", "No one there"]
+            words.append(seen[occupied == .bool(true) ? 0 : 1])
+        }
         // A humidifier's: a mode this app does not know is said as it is.
         if let mode = set.mode, !mode.isEmpty { words.append(Humidifier.name(of: mode) ?? mode) }
         if let target = set["targetHumidity"] { words.append("to \(Words.plain(target))%") }
@@ -84,7 +87,8 @@ enum HistoryLayout {
         case "back": return "Answering again"
         case "changed":
             let own = (entry.set.map { Array($0.keys) } ?? []).allSatisfy { device?.capabilities[$0]?.access == "r" }
-            return sentence(said(entry.set, locale: locale) + (own ? "" : ", changed elsewhere"))
+            let words = said(entry.set, door: device?.isDoor == true, locale: locale)
+            return sentence(words + (own ? "" : ", changed elsewhere"))
         default:
             let by = entry.by.map { who[$0] ?? "by \($0)" } ?? "by nobody"
             return sentence("\(said(entry.set, locale: locale)) \(by)\(entry.error != nil ? ": failed" : "")")

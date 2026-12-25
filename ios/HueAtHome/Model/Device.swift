@@ -16,6 +16,8 @@ struct Capability: Decodable, Equatable {
     var count: Int?
     /// What a reading is called in the words of whatever reports it ("Temperature").
     var label: String?
+    /// An `occupied` that is a door's contact: the door open is someone there, said as a door's.
+    var door: Bool?
 
     var isWritable: Bool { access != "r" }
 }
@@ -126,8 +128,13 @@ struct Device: Decodable, Equatable, Identifiable {
     var isHumidifier: Bool { kind == "humidifier" }
 
     /// A presence sensor: one that sees people, where another sensor only measures (the air, say). A room
-    /// follows only this kind (`isPresence` in web/api.js).
+    /// follows only this kind (`isPresence` in web/api.js). A contact on a door is one too: while the door is
+    /// open, someone is there.
     var isPresence: Bool { capabilities["occupied"] != nil }
+
+    /// A door (or a window) with a contact on it: what it sees is said as a door's, "Door open" and "Door closed"
+    /// (`isDoor` in web/api.js).
+    var isDoor: Bool { capabilities["occupied"]?.door == true }
 
     /// A button: a sensor that is only pressed. A press is an event, never in `state`; each of its `presses` runs
     /// the automations that wait for it (`isButton` in web/api.js).
