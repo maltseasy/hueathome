@@ -118,6 +118,25 @@ extension LiveStore {
         return done
     }
 
+    // ---- scene collections ----
+
+    /// A new scene collection: `{name, groups, along, scenes}` as `POST /collections` takes it.
+    @discardableResult
+    func addCollection(_ body: JSONValue) async -> Bool {
+        await call("POST", "/collections", body)
+    }
+
+    @discardableResult
+    func updateCollection(_ id: String, _ body: JSONValue) async -> Bool {
+        await call("PATCH", "/collections/\(id)", body)
+    }
+
+    /// Takes a collection away, and the automations for it with it.
+    @discardableResult
+    func removeCollection(_ id: String) async -> Bool {
+        await call("DELETE", "/collections/\(id)")
+    }
+
     // ---- integrations ----
 
     /// Asks an integration to do something: pair a bridge, look for lamps, sign in to Dreo. Only the fields

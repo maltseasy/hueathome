@@ -25,6 +25,25 @@ struct PressList: View {
     @State private var editing: Editing?
 
     var body: some View {
+        VStack(alignment: .leading, spacing: Theme.s03) {
+            // The scene collection it has picked: where its presses for "where picked" are done now.
+            if let picked = AutomationsLayout.picked(by: button, in: snapshot) {
+                Text(picked)
+                    .type(.label01)
+                    .foregroundStyle(Theme.textSecondary.color)
+                    .accessibilityIdentifier("picked-collection")
+            }
+            list
+        }
+        .sheet(item: $editing) { editing in
+            switch editing {
+            case .new(let press): AutomationSheet(store: store, automation: nil, press: press) { self.editing = nil }
+            case .saved(let id): AutomationSheet(store: store, automation: id) { self.editing = nil }
+            }
+        }
+    }
+
+    private var list: some View {
         ListBlock {
             ForEach(presses) { item in
                 if let automation = item.automation {
@@ -35,12 +54,6 @@ struct PressList: View {
                         words: Words.pressedParts(item.press, by: snapshot.devices.first { $0.id == button })
                     ) { editing = .new(ButtonPress(button: button, press: item.press)) }
                 }
-            }
-        }
-        .sheet(item: $editing) { editing in
-            switch editing {
-            case .new(let press): AutomationSheet(store: store, automation: nil, press: press) { self.editing = nil }
-            case .saved(let id): AutomationSheet(store: store, automation: id) { self.editing = nil }
             }
         }
     }

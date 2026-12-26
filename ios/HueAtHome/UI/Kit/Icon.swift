@@ -6,6 +6,8 @@ struct CarbonIcon: View {
     enum Name: String {
         case power, home, time, settings, add, close, checkmark, sensor, pedestrian, humidity, edit
         case arrowLeft = "arrow-left"
+        case arrowUp = "arrow-up"
+        case arrowDown = "arrow-down"
         case radioButtonChecked = "radio-button-checked"
         case chevronRight = "chevron-right"
         case chevronDown = "chevron-down"

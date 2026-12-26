@@ -88,19 +88,19 @@ Everything is in the **Settings** tab.
 
 The page uses `/api/v1`, and so can anything else on the network.
 
-| Request                                     | What it does                                                            |
-| ------------------------------------------- | ----------------------------------------------------------------------- |
-| `GET /state`                                | `home`, `integrations`, `devices`, `groups`, `automations`, `scenes`    |
-| `POST /location`, `DELETE /location`        | A phone says its owner left home or came back; or forgets (see below)   |
-| `GET /events`                               | Server-Sent Events: `state` once, then `change` `{type, id, value}`     |
-| `POST /actions`                             | `{actions: [{device \| group, set}]}`                                   |
-| `GET /history`                              | What happened, latest first: `?device=<id>&limit=<n>` (see below)       |
-| `GET /devices`, `/groups`, `/automations`   | A collection (also `/scenes`), or one document with `/:id`              |
-| `GET /devices/:id/hour`                     | A sensor's changes in the last hour: `{hour: [{at, reachable, state}]}` |
-| `POST`, `PATCH`, `DELETE` on the same paths | Rooms, automations, scenes, a light's name                              |
-| `POST /scenes/:id/play`, `/scenes/:id/stop` | Shows a scene on its lights; stops one whose colours move               |
-| `POST /scenes/draft`, `/capture`, `/try`    | A scene written, taken from the lights, tried unsaved (see below)       |
-| `POST /integrations/:id/:action`            | `pair`, `search`, `unpair`, `scan`, `join`, `stopJoin`, `signIn`, …     |
+| Request                                     | What it does                                                                        |
+| ------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `GET /state`                                | `home`, `integrations`, `devices`, `groups`, `automations`, `scenes`, `collections` |
+| `POST /location`, `DELETE /location`        | A phone says its owner left home or came back; or forgets (see below)               |
+| `GET /events`                               | Server-Sent Events: `state` once, then `change` `{type, id, value}`                 |
+| `POST /actions`                             | `{actions: [{device \| group, set}]}`                                               |
+| `GET /history`                              | What happened, latest first: `?device=<id>&limit=<n>` (see below)                   |
+| `GET /devices`, `/groups`, `/automations`   | A list (also `/scenes`, `/collections`), or one document with `/:id`                |
+| `GET /devices/:id/hour`                     | A sensor's changes in the last hour: `{hour: [{at, reachable, state}]}`             |
+| `POST`, `PATCH`, `DELETE` on the same paths | Rooms, automations, scenes, scene collections, a light's name                       |
+| `POST /scenes/:id/play`, `/scenes/:id/stop` | Shows a scene on its lights; stops one whose colours move                           |
+| `POST /scenes/draft`, `/capture`, `/try`    | A scene written, taken from the lights, tried unsaved (see below)                   |
+| `POST /integrations/:id/:action`            | `pair`, `search`, `unpair`, `scan`, `join`, `stopJoin`, `signIn`, …                 |
 
 `set` takes `on`, `brightness` (1–100), `kelvin`, `color` (`#rrggbb`), `effect`, `speed`, `segments` and
 `transitionMs`; for a humidifier `mode` (`manual`, `auto`, `sleep`), `targetHumidity` (30–90, for the mode it is
@@ -137,6 +137,16 @@ look or an off for one of its lights, or all of them off; nothing moves after a 
 answers `{colors, lights}`, saving and showing nothing (503 `not_set_up` without a writer or a key);
 `POST /scenes/capture` `{group}` answers `{lights}` as they are now; `POST /scenes/try` `{lights, brightness?}`
 shows them unsaved.
+
+A scene collection is `{id, name, groups, along, scenes, pickedBy}`: the rooms whose lights it switches (`groups`:
+ids, or `all`), rooms whose lights only follow along (`along`: they blink and take a white or a dimming while they
+are on, and are never switched by it), and its scenes in the order they are gone through, each `{scene: <id>}` or a
+white `{name, set: {kelvin, brightness?}}`. An automation's step may be for one in place of a `device` or `group`:
+`collection` with its id, or `picked` for the one the pressing button picked last (only in an automation a button
+starts). A step that names one by its id makes it that button's (`pickedBy`); with an empty `set` and nothing else
+it only picks it, and its lights that are on dip and come back, twice. `scene: "next" | "previous"` goes a scene on
+or back, starting from the lights as they are (back from there is off), and `keep: "new"` saves the lights it
+switches as a new scene at its end. `set`, `toggle`, `dim` and `scene: "random"` do there what they do for a room.
 
 A device says which one it is: `model`, its make and model (`null` if unknown), and `address`, its hardware
 address. One may carry a `note`: what the scene writer should know that its capabilities do not say.

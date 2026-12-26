@@ -69,7 +69,8 @@ sheet (renamed at its title; a room's has its scenes and a tile for each thing i
 and a device's the way back to its room; brightness, the presets in one row, white, a colour field, a lamp's ring
 segments and parts, the switch-off timer, effects that open in place, a sensor's readings and last hour, presence
 rules; under Details the room, the history, what the device is and removing it), the scene builder, Automations
-(with leaving home and coming back: the app keeps the home location and reports each crossing) and Settings with
+(with leaving home and coming back: the app keeps the home location and reports each crossing; and the scene
+collections, each opened to change its rooms and scenes) and Settings with
 recent activity. It taps back on power,
 each tenth of a dimming drag, an armed confirm and a failed command, and says when its install expires (the
 `ExpirationDate` in its provisioning profile). What the page decides (what a tile says, what a sheet offers,

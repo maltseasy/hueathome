@@ -5,7 +5,9 @@ import Foundation
 /// "random"` beside its `set`) what it switches on gets colours picked anew each time. With `dim` (percent of full,
 /// up or down, never 0, and an empty `set`) the lights that are on move that much from where each is: a knob's turn.
 /// With `scene` a saved scene's id it shows that scene; with `keep` it keeps the lights of that scene's room as they
-/// are then in that scene.
+/// are then in that scene. One for a scene collection (`collection`: its id, or `picked`, the one the pressing button
+/// picked last) that asks for nothing else picks it; with `scene` `next` or `previous` it goes a scene on or back in
+/// it, and with `keep` `new` its lights become a new scene at its end.
 struct AutomationStep: Equatable {
     var group: String?
     var device: String?
@@ -16,6 +18,10 @@ struct AutomationStep: Equatable {
     var dim: Int?
     var shows: String?
     var keeps: String?
+    var collection: String?
+
+    /// It asks for nothing: for a scene collection, that picks it (`bare` in web/Automations.jsx).
+    var isBare: Bool { !toggle && !scene && dim == nil && shows == nil && keeps == nil && set.isEmpty }
 }
 
 /// One press of one button: what an automation waits for (`when: {button, press}`).
@@ -184,7 +190,7 @@ enum AutomationsLayout {
                 group: object["group"]?.stringValue, device: object["device"]?.stringValue,
                 set: object["set"]?.objectValue ?? [:], toggle: object["toggle"]?.boolValue == true,
                 scene: scene == "random", dim: object["dim"]?.intValue, shows: scene == "random" ? nil : scene,
-                keeps: object["keep"]?.stringValue)
+                keeps: object["keep"]?.stringValue, collection: object["collection"]?.stringValue)
         }
     }
 
@@ -196,13 +202,23 @@ enum AutomationsLayout {
 
     /// What one step does: "Office on · 60% · fades over 15 min", "Humidifier on · Auto to 50%", "Bedroom on and off",
     /// "Bedroom on · random scene", "Bedroom on · Bright", "Bedroom on · 60% · 2700 K", "Whole home dimmer by 10%",
-    /// "Shows Evening", "Keeps the lights in Evening".
+    /// "Shows Evening", "Keeps the lights in Evening"; for a scene collection "Picks Upstairs", "Upstairs next scene",
+    /// "Where picked kept as a scene", "Where picked dimmer by 20%".
     static func doesText(_ step: AutomationStep, in snapshot: Snapshot) -> String {
         func saved(_ id: String) -> String { snapshot.scenes.first { $0.id == id }?.name ?? "a deleted scene" }
-        if let keeps = step.keeps { return "Keeps the lights in \(saved(keeps))" }
-        if let shows = step.shows { return "Shows \(saved(shows))" }
         let name: String?
-        if step.group == "all" {
+        if let collection = step.collection {
+            let known = collection == "picked" ? wherePicked : snapshot.collections.first { $0.id == collection }?.name
+            let named = known ?? "A deleted collection"
+            if step.isBare { return "Picks \(named)" }
+            if step.keeps != nil { return "\(named) kept as a scene" }
+            if let shows = step.shows { return "\(named) \(shows) scene" }
+            name = named
+        } else if let keeps = step.keeps {
+            return "Keeps the lights in \(saved(keeps))"
+        } else if let shows = step.shows {
+            return "Shows \(saved(shows))"
+        } else if step.group == "all" {
             name = Targets.allLightsName
         } else if let group = step.group {
             name = snapshot.groups.first { $0.id == group }?.name
@@ -235,21 +251,25 @@ enum AutomationsLayout {
     /// Whether the form can show an automation whole, so that saving it unchanged changes nothing: one step that
     /// switches, dims, fades or sets a humidifier, at a time, after a timer, on leaving or arriving or at a press;
     /// with a white only where it switches on and is no random scene; or one that moves the brightness and sets
-    /// nothing (`simple`). One that shows a saved scene, or keeps the lights in one, it cannot.
+    /// nothing; or one of a scene collection's own (`simple`). One that shows a saved scene, or keeps the lights in
+    /// one, it cannot.
     static func isSimple(_ automation: Automation) -> Bool {
         let when = automation.when
         guard when.time?.isEmpty == false || when.at?.isEmpty == false || when.location != nil || when.button != nil
         else { return false }
         guard automation.actions?.arrayValue?.count == 1, let step = steps(automation).first else { return false }
         let keys = Set(step.set.keys)
-        return step.shows == nil && step.keeps == nil && keys.isSubset(of: simpleKeys) && (step.dim == nil || keys.isEmpty)
+        // What a collection's step asks for in ways this build has no words for is left as it is.
+        let own = step.collection != nil && ["next", "previous", nil].contains(step.shows) && ["new", nil].contains(step.keeps)
+        return (own || (step.shows == nil && step.keeps == nil)) && keys.isSubset(of: simpleKeys)
+            && (step.dim == nil || keys.isEmpty)
             && (step.set["kelvin"] == nil || (step.set["on"]?.boolValue == true && !step.scene))
     }
 
     /// Under what an automation the form cannot show does: why it can only be paused or deleted (`Editor` in
     /// web/Automations.jsx).
     static func readOnlyHelp(_ automation: Automation) -> String {
-        steps(automation).contains { $0.shows != nil || $0.keeps != nil }
+        steps(automation).contains { $0.collection == nil && ($0.shows != nil || $0.keeps != nil) }
             ? "The scene itself is changed under its room’s scenes. This can be paused or deleted here."
             : "Made through the API, with more than this page can change. It can be paused or deleted here."
     }
@@ -350,6 +370,26 @@ enum AutomationsLayout {
         }
     }
 
+    /// What stands for the collection a press's button picked last.
+    static let wherePicked = "Where picked"
+
+    /// The scene collection a button has picked: where its presses for "where picked" are done now (`Presses`).
+    static func picked(by button: String, in snapshot: Snapshot) -> String? {
+        snapshot.collections.first { $0.pickedBy.contains(button) }.map { "Picked: \($0.name)" }
+    }
+
+    /// Under what only a scene collection's step does (`Form` in web/Automations.jsx).
+    static func ownHelp(_ way: AutomationForm.Way) -> String? {
+        switch way {
+        case .pick:
+            "Its lights that are on dip and come back, twice. What this button’s other presses do “where picked” is then done there."
+        case .keep: "The lights it switches, as they are now, become a new scene at its end. They dip to say so."
+        case .next, .previous:
+            "One scene on or back in the collection. The first step starts from the lights as they are: back from the first scene is that look again, and back from it is off."
+        default: nil
+        }
+    }
+
     /// Under "Colours" once a random scene is chosen (`helper` in web/Automations.jsx).
     static let randomSceneHelp = "New colours each time it runs, on the lights that take colour."
 
@@ -436,6 +476,8 @@ enum AutomationsLayout {
 /// humidifier, how bright or in which mode, how slowly.
 struct AutomationForm: Equatable {
     static let allLights = "group:all"
+    /// The scene collection the pressing button picked last.
+    static let picked = "collection:picked"
 
     var name = ""
     var timer = false
@@ -443,8 +485,11 @@ struct AutomationForm: Equatable {
     var days: Set<String> = Set(AutomationsLayout.days)
     /// A timer's length in minutes; nil while none is chosen, as for a saved timer, which then keeps its time.
     var minutes: Int? = 30
-    /// `group:<id>` or `device:<id>`.
+    /// `group:<id>`, `device:<id>` or `collection:<id>`.
     var target = Self.allLights
+    /// What only a scene collection's step does, where it does that: pick it, go a scene on or back, keep its lights
+    /// as a new scene. It then sets nothing.
+    var own: Way?
     var on = true
     /// It switches what it reaches off instead where any of that is on ("On and off"): a button's.
     var toggle = false
@@ -509,6 +554,10 @@ struct AutomationForm: Equatable {
             automation.when.press.map { ButtonPress(button: button, press: $0) }
         }
         toggle = step?.toggle ?? false
+        if let step, step.collection != nil {
+            let stepped = [Way.next, .previous].first { $0.rawValue == step.shows }
+            own = step.keeps != nil ? .keep : stepped ?? (step.isBare ? .pick : nil)
+        }
         moves = (step?.dim ?? 0).signum()
         by = step?.dim.map(abs) ?? by
         scene = step?.scene ?? false
@@ -518,7 +567,8 @@ struct AutomationForm: Equatable {
         days = Set(automation.when.days ?? AutomationsLayout.days)
         minutes = timer ? nil : 30
         rings = automation.when.at
-        target = step?.group.map { "group:\($0)" } ?? "device:\(step?.device ?? "")"
+        target =
+            step?.collection.map { "collection:\($0)" } ?? step?.group.map { "group:\($0)" } ?? "device:\(step?.device ?? "")"
         on = set["on"]?.boolValue != false
         brightness = set.brightness
         fadeMs = set["transitionMs"]?.intValue ?? 0
@@ -543,9 +593,17 @@ struct AutomationForm: Equatable {
     /// What it does with what it reaches (`what` in web/Automations.jsx).
     enum Way: String, Equatable {
         case toggle, on, off, brighter, dimmer
+        /// A scene collection's own.
+        case pick, next, previous, keep
+
+        static let own: [Way] = [.pick, .next, .previous, .keep]
 
         var label: String {
             switch self {
+            case .pick: "Pick it"
+            case .next: "Next scene"
+            case .previous: "Previous scene"
+            case .keep: "Keep as a scene"
             case .toggle: "On and off"
             case .on: "Switch on"
             case .off: "Switch off"
@@ -556,8 +614,9 @@ struct AutomationForm: Equatable {
     }
 
     var way: Way {
-        get { moves > 0 ? .brighter : moves < 0 ? .dimmer : toggle ? .toggle : on ? .on : .off }
+        get { own ?? (moves > 0 ? .brighter : moves < 0 ? .dimmer : toggle ? .toggle : on ? .on : .off) }
         set {
+            own = Way.own.contains(newValue) ? newValue : nil
             moves = newValue == .brighter ? 1 : newValue == .dimmer ? -1 : 0
             toggle = newValue == .toggle
             on = newValue != .off
@@ -571,14 +630,32 @@ struct AutomationForm: Equatable {
         if moves != 0 && isHumidifier(places) { target = Self.allLights }
     }
 
-    /// The ways to choose from: every one for a press; at a time, on and off, and whatever else a saved one does.
-    var ways: [Way] {
+    /// What can be done with anything: every way for a press; at a time, on and off, and whatever else a saved one
+    /// does (`plain`).
+    private var plain: [Way] {
         let all: [Way] = [.toggle, .on, .off, .brighter, .dimmer]
         return trigger != nil ? all : all.filter { [.on, .off, way].contains($0) }
     }
 
-    /// Whether it switches something on: not off, and not a move of the brightness (`on` in `Form`).
-    var switchesOn: Bool { moves == 0 && on }
+    /// Whether a way can be done at a target: a collection's own only at a collection, and the one a button has
+    /// picked is not picked again (`fits`).
+    static func fits(_ way: Way, _ target: String) -> Bool {
+        !Way.own.contains(way) || (target.hasPrefix("collection:") && !(way == .pick && target == picked))
+    }
+
+    /// The ways to choose from, and for a scene collection what only it does.
+    var ways: [Way] { (plain + Way.own).filter { Self.fits($0, target) } }
+
+    /// Aims it elsewhere: it keeps what it does where that can be done there (`aim`).
+    mutating func aim(_ target: String) {
+        let first = plain.first
+        self.target = target
+        if !Self.fits(way, target), let first { way = first }
+    }
+
+    /// Whether it switches something on: not off, not a move of the brightness and not a collection's own (`on` in
+    /// `Form`).
+    var switchesOn: Bool { moves == 0 && own == nil && on }
 
     /// Whether it dresses the lights it switches on in a random scene: not what is switched off, not a humidifier
     /// (`dressed`).
@@ -646,6 +723,17 @@ struct AutomationForm: Equatable {
         snapshot.devices.filter { $0.parent == nil && $0.isLight }.map { Place(value: "device:\($0.id)", label: $0.name) }
     }
 
+    /// The scene collections; a press may also be for the one its button has picked.
+    static func collections(_ snapshot: Snapshot, pressed: Bool = true) -> [Place] {
+        (pressed && !snapshot.collections.isEmpty ? [Place(value: picked, label: AutomationsLayout.wherePicked)] : [])
+            + snapshot.collections.map { Place(value: "collection:\($0.id)", label: $0.name) }
+    }
+
+    /// Everything a step can be for: what a target is named by.
+    static func everywhere(_ snapshot: Snapshot) -> [Place] {
+        places(snapshot) + collections(snapshot) + lights(snapshot) + humidifiers(snapshot)
+    }
+
     /// The humidifiers, which take a mode and its level where a light takes a brightness.
     static func humidifiers(_ snapshot: Snapshot) -> [Place] {
         snapshot.devices.filter { $0.parent == nil && $0.isHumidifier }
@@ -668,9 +756,11 @@ struct AutomationForm: Equatable {
     }
 
     /// "Bedroom on", "Bedroom on and off", "Bedroom brighter"; for a random scene "Bedroom random scene" or "Bedroom
-    /// random scene or off", for a white "Bedroom bright" or "Bedroom white or off"; nil when the target is not among
-    /// these places.
+    /// random scene or off", for a white "Bedroom bright" or "Bedroom white or off"; for a scene collection "Picks
+    /// Upstairs", "Upstairs next scene"; nil when the target is not among these places.
     private func does(_ places: [Place]) -> String? {
+        guard let label = places.first(where: { $0.value == target })?.label else { return nil }
+        if way == .pick { return "Picks \(label)" }
         let looks = dressed(places) ? "random scene" : white(places) ? (preset?.lowercased() ?? "white") : nil
         let how: String
         switch (looks, way) {
@@ -681,8 +771,11 @@ struct AutomationForm: Equatable {
         case (nil, .off): how = "off"
         case (nil, .brighter): how = "brighter"
         case (nil, .dimmer): how = "dimmer"
+        case (nil, .next): how = "next scene"
+        case (nil, .previous): how = "previous scene"
+        case (nil, .keep), (nil, .pick): how = "kept as a scene"
         }
-        return places.first { $0.value == target }.map { "\($0.label) \(how)" }
+        return "\(label) \(how)"
     }
 
     /// The time is left out where it would not fit in a name: the row shows it anyway (`nameFor`).
@@ -703,7 +796,7 @@ struct AutomationForm: Equatable {
         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let chosen = NameField.limited(typed.isEmpty ? named : typed)
         var set: [String: JSONValue] = ["on": .bool(on)]
-        if moves != 0 {
+        if moves != 0 || own != nil {
             set = [:]
         } else if isHumidifier(places) {
             if on {
@@ -719,6 +812,8 @@ struct AutomationForm: Equatable {
         guard parts.count == 2 else { return nil }
         var step: [String: JSONValue] = [parts[0]: .string(parts[1]), "set": .object(set)]
         if way == .toggle { step["toggle"] = .bool(true) }
+        if way == .next || way == .previous { step["scene"] = .string(way.rawValue) }
+        if way == .keep { step["keep"] = .string("new") }
         if moves != 0 { step["dim"] = .number(Double(moves * by)) }
         if dressed(places) { step["scene"] = .string("random") }
         var body: [String: JSONValue] = ["name": .string(chosen), "actions": .array([.object(step)])]

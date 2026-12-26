@@ -29,7 +29,7 @@ struct AutomationSheet: View {
         self.onDone = onDone
         let shown = store.shown
         let saved = automation.flatMap { id in shown?.automations.first { $0.id == id } }
-        let places = shown.map { AutomationForm.places($0) + AutomationForm.lights($0) + AutomationForm.humidifiers($0) } ?? []
+        let places = shown.map(AutomationForm.everywhere) ?? []
         let form =
             saved.map { AutomationForm($0, places: places) } ?? location.map(AutomationForm.init(location:))
             ?? press.map { AutomationForm(press: $0, in: shown) } ?? AutomationForm()
@@ -68,7 +68,7 @@ struct AutomationSheet: View {
     /// at the right: Carbon's side panel head. The form keeps a new name until Save; one made through the API, which
     /// the form cannot show, is renamed at once.
     private func header(_ saved: Automation?, _ shown: Snapshot?) -> some View {
-        let places = shown.map { AutomationForm.places($0) + AutomationForm.lights($0) + AutomationForm.humidifiers($0) } ?? []
+        let places = shown.map(AutomationForm.everywhere) ?? []
         let typed = form.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let named = [typed, form.suggestedName(places), location.map(LeavingArrivingLayout.name)].compactMap { $0 }.first { !$0.isEmpty }
         let made = saved.flatMap { AutomationsLayout.isSimple($0) ? nil : $0 }
@@ -114,7 +114,8 @@ struct AutomationSheet: View {
         let places = AutomationForm.places(shown)
         let lights = AutomationForm.lights(shown)
         let humidifiers = AutomationForm.humidifiers(shown)
-        let all = places + lights + humidifiers
+        let collections = AutomationForm.collections(shown, pressed: form.trigger != nil)
+        let all = AutomationForm.everywhere(shown)
         let humid = form.isHumidifier(all)
         return VStack(spacing: 0) {
             ScrollView {
@@ -142,7 +143,16 @@ struct AutomationSheet: View {
                                 spokenName: "How much"
                             ) { form.by = $0 }
                         }
+                        if let help = AutomationsLayout.ownHelp(form.way) {
+                            Text(help)
+                                .type(.label01)
+                                .foregroundStyle(Theme.textSecondary.color)
+                        }
                         choice("Rooms", places, wide: false)
+                        if !collections.isEmpty {
+                            choice("Or a scene collection", collections, wide: false)
+                                .accessibilityIdentifier("automation-collections")
+                        }
                         choice("Or one light", lights, wide: true)
                         if !humidifiers.isEmpty && form.moves == 0 { choice("Or a humidifier", humidifiers, wide: true) }
                         if form.switchesOn && humid { humidifier }
@@ -173,7 +183,7 @@ struct AutomationSheet: View {
                             }
                             if form.white(all) { PresetRow(chosen: form.preset) { form.choose(preset: $0) } }
                         }
-                        if !humid && form.moves == 0 {
+                        if !humid && form.moves == 0 && form.own == nil {
                             Choice(
                                 label: "Fade",
                                 options: AutomationsLayout.fades.map {
@@ -204,7 +214,8 @@ struct AutomationSheet: View {
         }
     }
 
-    /// What it does with what it reaches: five tiles for a press, where a switch of two or three would cut them short.
+    /// What it does with what it reaches: tiles for a press or a scene collection, where a switch of two or three
+    /// would cut them short.
     @ViewBuilder private func ways(among places: [AutomationForm.Place]) -> some View {
         let chosen = form.ways
         let options = chosen.map { ChoiceOption(value: $0.rawValue, label: $0.label) }
@@ -271,7 +282,7 @@ struct AutomationSheet: View {
     private func choice(_ label: String, _ places: [AutomationForm.Place], wide: Bool) -> some View {
         Choice(
             label: label, wide: wide, options: places.map { ChoiceOption(value: $0.value, label: $0.label) }, value: form.target
-        ) { form.target = $0 }
+        ) { form.aim($0) }
     }
 
     /// A humidifier's mode, and the level that mode takes.

@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Everything that runs by itself: rooms that follow their sensor, each with its rule to change right
-/// there, each button's presses, then what runs at a time as rows that open to edit (`Automations` in
-/// web/Automations.jsx).
+/// there, the scene collections, each button's presses, then what runs at a time as rows that open to edit
+/// (`Automations` in web/Automations.jsx).
 struct AutomationsScreen: View {
     let store: LiveStore
 
@@ -46,8 +46,11 @@ struct AutomationsScreen: View {
                             }
                         }
                     }
+                    // What a pad's keys pick and step through: listed once there is a button, or one of them.
+                    let collected = !buttons.isEmpty || !snapshot.collections.isEmpty
+                    if collected { CollectionsBlock(store: store, snapshot: snapshot, first: watched.isEmpty) }
                     if !buttons.isEmpty {
-                        SectionHeading("Buttons", first: watched.isEmpty)
+                        SectionHeading("Buttons")
                         VStack(alignment: .leading, spacing: Theme.s06) {
                             ForEach(buttons) { block in
                                 VStack(alignment: .leading, spacing: Theme.s03) {
@@ -62,7 +65,7 @@ struct AutomationsScreen: View {
                         }
                     }
                     LeavingArrivingBlock(
-                        store: store, snapshot: snapshot, first: watched.isEmpty && buttons.isEmpty,
+                        store: store, snapshot: snapshot, first: watched.isEmpty && !collected,
                         onEdit: { rule in editing = rule.automation.map(Editing.saved) ?? .located(rule.kind) },
                         onHome: { settingHome = true })
                     let timed = AutomationsLayout.timed(snapshot.automations)
